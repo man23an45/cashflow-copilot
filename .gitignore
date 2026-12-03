@@ -9,3 +9,6 @@ node_modules/
 data/samples/*
 !data/samples/.gitkeep
 .DS_Store
+frontend/next-env.d.ts
+*.tsbuildinfo
+.env.local

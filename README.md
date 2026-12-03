@@ -27,6 +27,14 @@ The LLM explains; the engine computes. Every number shown to a user comes from t
    uvicorn app.api.main:app --reload                 # run the HTTP API on :8000
    ```
 
+3. Frontend (Node 20+), in a second terminal:
+   ```bash
+   cd frontend
+   cp .env.example .env.local
+   npm install
+   npm run dev                                   # http://localhost:3000
+   ```
+
 ## Chat API
 - `POST /sessions` → `{session_id}`
 - `POST /sessions/{id}/statements` (multipart `file`, CSV) → import report
@@ -37,4 +45,5 @@ The LLM explains; the engine computes. Every number shown to a user comes from t
   rule-based categoriser, first summary functions. PDF statements next, once real
   samples arrive. Test fixtures are synthetic.
 - Phase 3 (chatbot) started early: Claude tool-use agent with 5 cashflow tools,
-  guardrail system prompt, terminal chat and FastAPI endpoints. Chat UI next.
+  guardrail system prompt, terminal chat, FastAPI endpoints and a Next.js chat UI
+  (upload statements, suggested questions, "figures from your data" panel).
