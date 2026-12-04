@@ -31,6 +31,9 @@ def ask(tools, q):
     ("Will I run short below 5 lakh in the next 60 days?", "get_forecast", "drops below ₹5,00,000.00"),
     ("What if Acme pays 20 days late?", "run_what_if", "Delayed Acme Traders by 20 days"),
     ("What if I spend ₹1.5 lakh on 10 Dec?", "run_what_if", "₹1,50,000.00 on 10 Dec 2026"),
+    ("will it be okay if i lend a buyer 50,000", "run_what_if", "balance stays positive"),
+    ("can I afford to buy a laptop for 1.2L?", "run_what_if", "₹1,20,000.00"),
+    ("Will I run short in the next 30 days?", "get_forecast", "next 30 days"),
 ])
 def test_rules_routes_questions(tools, q, tool, snippet):
     r = ask(tools, q)

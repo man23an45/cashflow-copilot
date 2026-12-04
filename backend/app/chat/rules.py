@@ -35,6 +35,10 @@ CATEGORY_WORDS = [
     (r"office|supplies|amazon|flipkart", "Office & supplies"),
 ]
 
+# "can I afford to lend 50k", "is it okay if I buy a laptop for 1.2L", "if we receive 2L"...
+MONEY_VERBS = (r"\b(spend|spent|buy|purchase|pay|lend|lent|led|loan|give|invest|afford|hire|donate|"
+               r"advance|withdraw|receive|get paid|comes? in|win|earn)\b")
+
 HELP = (
     "I'm in free mode (no AI), so I understand questions like these:\n"
     "- **How much cash do I have?**\n"
@@ -94,7 +98,8 @@ class RulesProvider(Provider):
         first, last = date.fromisoformat(cov["from"]), date.fromisoformat(cov["to"])
 
         try:
-            if re.search(r"what if|delay|postpone|late|\bskip\b|if i (spend|buy|pay|hire|get|receive)", t):
+            if re.search(r"what if|delay|postpone|late|\bskip\b", t) or (
+                    re.search(MONEY_VERBS, t) and _amount(re.sub(r"\d+\s*(days?|weeks?)", "", t))):
                 return self._what_if(t, last, calls)
             if re.search(r"forecast|predict|projection|run (out|short)|next \d* ?(day|week|month)|"
                          r"in \d+ days|will i|coming (week|month)|future|enough (cash|money)|"
@@ -297,9 +302,11 @@ class RulesProvider(Provider):
                 return Reply("Tell me what to change, for example: **what if Acme pays 15 days late?**, "
                              "**what if I stop the Google subscription?** or **what if I spend ₹1.5 lakh "
                              "on 10 Dec?**", calls)
-            incoming = bool(re.search(r"receive|get paid|comes? in|win|earn|inflow|new client", t))
+            incoming = bool(re.search(r"receive|get paid|comes? in|\bwin\b|earn|inflow|new client", t))
             when = _date_in(t, last) or last + timedelta(days=7)
-            changes.append({"kind": "one_off", "name": "Planned " + ("receipt" if incoming else "payment"),
+            label = ("loan to someone" if re.search(r"\b(lend|lent|led|loan)\b", t) else
+                     "receipt" if incoming else "payment")
+            changes.append({"kind": "one_off", "name": "Planned " + label,
                             "amount": float(amt if incoming else -amt), "date": when.isoformat()})
         out = self._run("run_what_if", {"changes": changes, "days": 30}, calls)
         if "error" in out:
@@ -307,7 +314,16 @@ class RulesProvider(Provider):
         s = out["scenario"]
         low = date.fromisoformat(s["lowest_on"])
         what = s["assumptions"][-1]
+        verdict = ""
+        if re.search(r"okay|ok\b|fine|afford|safe|can i|should i|enough", t):
+            lowest = Decimal(s["lowest_balance"]["value"])
+            if lowest < 0:
+                verdict = "⚠ **Not on current numbers:** your balance would go negative. "
+            else:
+                verdict = (f"**Your balance stays positive** (lowest about {s['lowest_balance']['display']}). "
+                           "Whether that's comfortable depends on the cash buffer you want to keep. ")
         return Reply(
+            verdict +
             f"**{what}.** Over the next 30 days:\n"
             f"- Lowest balance: **{s['lowest_balance']['display']}** around {low:%d %b} "
             f"(normally {out['baseline']['lowest_balance']['display']})\n"
