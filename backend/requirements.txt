@@ -1,8 +1,13 @@
-anthropic>=0.40
-fastapi>=0.110
-uvicorn>=0.29
-python-multipart>=0.0.9
+# Pinned to versions tested together. opentelemetry-api 1.46 breaks FastAPI's
+# built-in telemetry hook (get_logger signature change), so it stays below 1.46.
+fastapi==0.165.1
+starlette==1.7.0
+pydantic==2.13.5
+opentelemetry-api==1.45.0
+uvicorn==0.54.0
+python-multipart==0.0.32
+httpx==0.29.0
+anthropic==2.17.0
 # tests
 pytest>=8
-httpx>=0.27
 # later phases: pdfplumber, psycopg[binary]
