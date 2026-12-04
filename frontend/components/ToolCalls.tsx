@@ -8,6 +8,9 @@ const LABELS: Record<string, string> = {
   get_cashflow_summary: "Summarised cash flow",
   list_transactions: "Listed transactions",
   get_largest_transactions: "Found largest transactions",
+  get_recurring_items: "Detected recurring payments",
+  get_forecast: "Projected future balance",
+  run_what_if: "Ran a what-if scenario",
 };
 
 function describeInput(input: Record<string, unknown>): string {
@@ -31,7 +34,7 @@ export function ToolCalls({ calls }: { calls: ToolCall[] }) {
               {LABELS[c.name] ?? c.name}
               <span className="muted">{describeInput(c.input)}</span>
             </div>
-            <pre>{JSON.stringify(c.output, null, 2)}</pre>
+            <pre>{JSON.stringify(c.output, (k, v) => (k === "chart" ? undefined : v), 2)}</pre>
           </li>
         ))}
       </ol>

@@ -1,4 +1,18 @@
-"""Settings from environment variables, with a tiny .env loader (no extra deps)."""
+"""Settings from environment variables, with a tiny .env loader (no extra deps).
+
+Choosing the AI "brain" (LLM_PROVIDER):
+
+  rules       No AI, free. Default when no key is set.
+  anthropic   Claude. Needs ANTHROPIC_API_KEY. Model: CLAUDE_MODEL.
+  gemini      Google Gemini (has a free tier). Needs GEMINI_API_KEY and LLM_MODEL.
+  groq        Groq-hosted open models (free tier). Needs GROQ_API_KEY.
+  openrouter  OpenRouter (has free models). Needs OPENROUTER_API_KEY.
+  ollama      Models on your own computer, free. Needs LLM_MODEL; Ollama running.
+  openai      OpenAI. Needs OPENAI_API_KEY and LLM_MODEL.
+  custom      Any OpenAI-compatible API: LLM_BASE_URL, LLM_API_KEY, LLM_MODEL.
+
+LLM_MODEL overrides the default model for any provider.
+"""
 from __future__ import annotations
 
 import os
@@ -18,5 +32,32 @@ def load_env(path: Path | None = None) -> None:
 
 load_env()
 MODEL = os.environ.get("CLAUDE_MODEL", "claude-sonnet-5-5")
-MAX_TOKENS = int(os.environ.get("CLAUDE_MAX_TOKENS", "1500"))
+MAX_TOKENS = int(os.environ.get("CLAUDE_MAX_TOKENS", os.environ.get("LLM_MAX_TOKENS", "1500")))
 MAX_TOOL_ROUNDS = 8
+
+# name: (base_url, key env var, default model or "")
+PRESETS: dict[str, tuple[str, str, str]] = {
+    "gemini": ("https://generativelanguage.googleapis.com/v1beta/openai", "GEMINI_API_KEY", ""),
+    "groq": ("https://api.groq.com/openai/v1", "GROQ_API_KEY", "llama-3.3-70b-versatile"),
+    "openrouter": ("https://openrouter.ai/api/v1", "OPENROUTER_API_KEY", "openrouter/free"),
+    "ollama": ("http://localhost:11434/v1", "", ""),
+    "openai": ("https://api.openai.com/v1", "OPENAI_API_KEY", ""),
+    "custom": ("", "LLM_API_KEY", ""),
+}
+
+
+def provider_settings() -> dict[str, str]:
+    env = os.environ
+    choice = env.get("LLM_PROVIDER", "").strip().lower()
+    if not choice:
+        choice = "anthropic" if env.get("ANTHROPIC_API_KEY") else "rules"
+    if choice == "anthropic":
+        return {"provider": "anthropic", "label": "anthropic",
+                "model": env.get("LLM_MODEL") or MODEL}
+    if choice in PRESETS:
+        base, key_var, model = PRESETS[choice]
+        return {"provider": "openai_compat", "label": choice,
+                "base_url": env.get("LLM_BASE_URL") or base,
+                "api_key": (env.get(key_var) if key_var else "") or env.get("LLM_API_KEY", "") or "none",
+                "model": env.get("LLM_MODEL") or model}
+    return {"provider": "rules", "label": "rules"}

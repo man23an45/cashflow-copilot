@@ -1,7 +1,20 @@
-"""Cashflow Copilot: Claude for the conversation, tools for every number."""
+"""Cashflow Copilot conversation layer.
+
+Three interchangeable "brains" answer questions, all using the same tools, so
+every number still comes from tested code:
+
+- RulesProvider: no AI, free. Matches common questions to tools and writes
+  the answer from a template. Always available; the default with no keys.
+- AnthropicProvider: Claude via the Anthropic API.
+- OpenAICompatProvider: any OpenAI-compatible chat API with tool calling,
+  which covers Google Gemini, Groq, OpenRouter, Ollama and OpenAI itself.
+
+Pick one with LLM_PROVIDER (see app/config.py).
+"""
 from __future__ import annotations
 
 import json
+from dataclasses import dataclass, field
 from datetime import date
 from typing import Any
 
@@ -24,56 +37,168 @@ data, say what period you do have.
 4. If no statements are loaded, ask the user to upload a bank statement CSV.
 5. Be brief: lead with the answer in one or two sentences, then at most a few supporting \
 bullets. Plain language, no jargon.
-6. You explain cash flow; you do not give tax-filing, legal, investment or loan advice. For \
+6. Forecasts are estimates: mention the main assumption (recurring items on usual dates, \
+irregular activity averaged) in one short line.
+7. You explain cash flow; you do not give tax-filing, legal, investment or loan advice. For \
 those, give the relevant figures and suggest they check with their CA or advisor.
-7. Categories come from automatic rules and can be wrong. If something looks miscategorised, \
+8. Categories come from automatic rules and can be wrong. If something looks miscategorised, \
 say so plainly.
 """
 
+MAX_RESULT_CHARS = 12000
 
-class CashflowCopilot:
-    """One conversation. Keeps message history; pass a fake client in tests."""
 
-    def __init__(self, store: TransactionStore, client: Any | None = None,
-                 model: str | None = None) -> None:
-        self.tools = ToolRunner(store)
-        self.model = model or config.MODEL
-        self.messages: list[dict[str, Any]] = []
-        self.tool_calls: list[dict[str, Any]] = []   # audit trail for the UI and tests
+def system_prompt() -> str:
+    return SYSTEM_PROMPT.format(today=date.today().isoformat())
+
+
+def for_model(output: dict[str, Any]) -> str:
+    """Tool output as sent to a language model: drop UI-only chart data, cap size."""
+    trimmed = {k: v for k, v in output.items() if k != "chart"}
+    text = json.dumps(trimmed, ensure_ascii=False)
+    return text if len(text) <= MAX_RESULT_CHARS else text[:MAX_RESULT_CHARS] + "…(truncated)"
+
+
+@dataclass
+class Reply:
+    text: str
+    tool_calls: list[dict[str, Any]] = field(default_factory=list)
+
+
+class Provider:
+    name = "base"
+
+    def __init__(self, tools: ToolRunner) -> None:
+        self.tools = tools
+
+    def respond(self, history: list[dict[str, str]]) -> Reply:
+        """history: [{"role": "user"|"assistant", "content": str}, ...], last one is the user."""
+        raise NotImplementedError
+
+    def _run(self, name: str, args: dict[str, Any], calls: list[dict[str, Any]]) -> dict[str, Any]:
+        output = self.tools.run(name, args)
+        calls.append({"name": name, "input": args, "output": output})
+        return output
+
+
+class AnthropicProvider(Provider):
+    name = "anthropic"
+
+    def __init__(self, tools: ToolRunner, client: Any | None = None, model: str | None = None):
+        super().__init__(tools)
         if client is None:
-            import anthropic  # imported lazily so tests need no key
+            import anthropic  # lazy: not needed in rules mode
             client = anthropic.Anthropic()
         self.client = client
+        self.model = model or config.MODEL
+        self.last_messages: list[dict[str, Any]] = []
 
-    def system_prompt(self) -> str:
-        return SYSTEM_PROMPT.format(today=date.today().isoformat())
-
-    def ask(self, user_message: str) -> str:
-        self.messages.append({"role": "user", "content": user_message})
+    def respond(self, history: list[dict[str, str]]) -> Reply:
+        messages: list[dict[str, Any]] = [dict(m) for m in history]
+        calls: list[dict[str, Any]] = []
         for _ in range(config.MAX_TOOL_ROUNDS):
             response = self.client.messages.create(
-                model=self.model,
-                max_tokens=config.MAX_TOKENS,
-                system=self.system_prompt(),
-                tools=TOOL_SCHEMAS,
-                messages=self.messages,
+                model=self.model, max_tokens=config.MAX_TOKENS, system=system_prompt(),
+                tools=TOOL_SCHEMAS, messages=messages,
             )
             content = [_block_to_dict(b) for b in response.content]
-            self.messages.append({"role": "assistant", "content": content})
+            messages.append({"role": "assistant", "content": content})
             if response.stop_reason != "tool_use":
-                return "".join(b["text"] for b in content if b["type"] == "text").strip()
+                self.last_messages = messages
+                text = "".join(b["text"] for b in content if b["type"] == "text").strip()
+                return Reply(text, calls)
             results = []
             for block in content:
-                if block["type"] != "tool_use":
-                    continue
-                output = self.tools.run(block["name"], block["input"])
-                self.tool_calls.append({"name": block["name"], "input": block["input"],
-                                        "output": output})
-                results.append({"type": "tool_result", "tool_use_id": block["id"],
-                                "content": json.dumps(output, ensure_ascii=False),
-                                "is_error": "error" in output})
-            self.messages.append({"role": "user", "content": results})
-        return "Sorry, I couldn't finish working that out. Could you ask in a simpler way?"
+                if block["type"] == "tool_use":
+                    out = self._run(block["name"], block["input"], calls)
+                    results.append({"type": "tool_result", "tool_use_id": block["id"],
+                                    "content": for_model(out), "is_error": "error" in out})
+            messages.append({"role": "user", "content": results})
+        self.last_messages = messages
+        return Reply("Sorry, I couldn't finish working that out. Could you ask in a simpler way?", calls)
+
+
+class OpenAICompatProvider(Provider):
+    """Chat Completions API with tools, as offered by Gemini, Groq, OpenRouter, Ollama, OpenAI."""
+    name = "openai_compat"
+
+    def __init__(self, tools: ToolRunner, base_url: str, api_key: str, model: str,
+                 http: Any | None = None, label: str | None = None):
+        super().__init__(tools)
+        if not model:
+            raise ValueError("Set LLM_MODEL to the model id for your provider.")
+        self.url = base_url.rstrip("/") + "/chat/completions"
+        self.api_key = api_key
+        self.model = model
+        self.label = label or "openai_compat"
+        if http is None:
+            import httpx
+            http = httpx.Client(timeout=60)
+        self.http = http
+        self.tool_defs = [{"type": "function", "function": {
+            "name": t["name"], "description": t["description"], "parameters": t["input_schema"]}}
+            for t in TOOL_SCHEMAS]
+
+    def respond(self, history: list[dict[str, str]]) -> Reply:
+        messages: list[dict[str, Any]] = [{"role": "system", "content": system_prompt()}]
+        messages += [dict(m) for m in history]
+        calls: list[dict[str, Any]] = []
+        headers = {"Authorization": f"Bearer {self.api_key}", "Content-Type": "application/json"}
+        for _ in range(config.MAX_TOOL_ROUNDS):
+            r = self.http.post(self.url, headers=headers, json={
+                "model": self.model, "messages": messages, "tools": self.tool_defs,
+                "max_tokens": config.MAX_TOKENS})
+            if r.status_code >= 400:
+                raise RuntimeError(f"{self.label} API error {r.status_code}: {r.text[:300]}")
+            msg = r.json()["choices"][0]["message"]
+            tool_calls = msg.get("tool_calls") or []
+            if not tool_calls:
+                return Reply((msg.get("content") or "").strip(), calls)
+            # pass the assistant turn back unchanged (keeps provider extras such as
+            # Gemini thought signatures that some APIs require on the next call)
+            messages.append({**msg, "content": msg.get("content") or ""})
+            for tc in tool_calls:
+                try:
+                    args = json.loads(tc["function"].get("arguments") or "{}")
+                except json.JSONDecodeError:
+                    args = {}
+                out = self._run(tc["function"]["name"], args, calls)
+                messages.append({"role": "tool", "tool_call_id": tc["id"], "content": for_model(out)})
+        return Reply("Sorry, I couldn't finish working that out. Could you ask in a simpler way?", calls)
+
+
+def make_provider(store: TransactionStore, client: Any | None = None) -> Provider:
+    """Build the provider chosen by environment settings."""
+    from app.chat.rules import RulesProvider  # local import avoids a cycle
+
+    tools = ToolRunner(store)
+    if client is not None:
+        return AnthropicProvider(tools, client=client)
+    p = config.provider_settings()
+    if p["provider"] == "anthropic":
+        return AnthropicProvider(tools, model=p["model"])
+    if p["provider"] == "openai_compat":
+        return OpenAICompatProvider(tools, p["base_url"], p["api_key"], p["model"], label=p["label"])
+    return RulesProvider(tools)
+
+
+class CashflowCopilot:
+    """One conversation (used by the terminal chat and tests)."""
+
+    def __init__(self, store: TransactionStore, client: Any | None = None,
+                 provider: Provider | None = None, model: str | None = None) -> None:
+        if provider is None and client is not None:
+            provider = AnthropicProvider(ToolRunner(store), client=client, model=model)
+        self.provider = provider or make_provider(store)
+        self.history: list[dict[str, str]] = []
+        self.tool_calls: list[dict[str, Any]] = []
+
+    def ask(self, user_message: str) -> str:
+        self.history.append({"role": "user", "content": user_message})
+        reply = self.provider.respond(self.history)
+        self.history.append({"role": "assistant", "content": reply.text})
+        self.tool_calls.extend(reply.tool_calls)
+        return reply.text
 
 
 def _block_to_dict(block: Any) -> dict[str, Any]:

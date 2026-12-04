@@ -138,3 +138,54 @@ button, input { font: inherit; color: inherit; }
   .sidebar { border-right: 0; border-bottom: 1px solid var(--line); max-height: 40dvh; }
   .disclaimer { display: none; }
 }
+
+/* --- v0.2: badge, sample button, forecast chart --- */
+:root { --chart-line: #0f7a5c; --chart-alert: #9a5b00; }
+@media (prefers-color-scheme: dark) { :root { --chart-line: #2fae86; --chart-alert: #f0b45a; } }
+
+.badge {
+  display: inline-block; margin-top: 10px; padding: 3px 10px; border-radius: 999px;
+  font-size: 12px; font-weight: 600; background: var(--bg); color: var(--muted); border: 1px solid var(--line);
+}
+.badge.ai { background: var(--accent-soft); color: var(--accent); border-color: transparent; }
+.link { background: none; border: 0; padding: 0; margin-top: 10px; color: var(--accent); cursor: pointer; text-decoration: underline; font-size: 14px; }
+.link.inline { margin: 0; font-size: inherit; }
+.link:disabled { opacity: 0.5; }
+button.primary {
+  border: 0; border-radius: var(--radius); background: var(--accent); color: #fff;
+  font-weight: 600; padding: 12px 20px; margin-bottom: 20px; cursor: pointer;
+}
+button.primary:disabled { opacity: 0.6; }
+
+.fchart { margin: 12px 0 4px; }
+.fchart figcaption { font-size: 13px; font-weight: 600; margin-bottom: 4px; }
+.fchart-plot { position: relative; }
+.fchart svg { width: 100%; height: auto; display: block; touch-action: pan-y; }
+.fchart .grid { stroke: var(--line); stroke-width: 1; }
+.fchart .axis { fill: var(--muted); font-size: 11px; }
+.fchart .line { fill: none; stroke: var(--chart-line); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.fchart .dot { fill: var(--chart-line); stroke: var(--panel); stroke-width: 2; }
+.fchart .dot.ring { r: 5; }
+.fchart .label { fill: var(--ink); font-size: 11px; font-weight: 600; }
+.fchart .alert-line { stroke: var(--chart-alert); stroke-width: 1.5; stroke-dasharray: 5 4; }
+.fchart .alert-label { fill: var(--ink); font-size: 11px; }
+.fchart .crosshair { stroke: var(--muted); stroke-width: 1; }
+.fchart-tip {
+  position: absolute; top: 0; transform: translateX(-50%); pointer-events: none;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 4px 8px;
+  font-size: 12px; display: grid; gap: 1px; white-space: nowrap; box-shadow: 0 2px 8px rgb(0 0 0 / 0.08);
+}
+.fchart-tip strong { font-size: 13px; }
+.fchart-tip span { color: var(--muted); }
+.fchart-table { font-size: 12px; color: var(--muted); margin-top: 4px; }
+.fchart-table summary { cursor: pointer; }
+.fchart-table table { border-collapse: collapse; margin-top: 6px; }
+.fchart-table td, .fchart-table th { padding: 2px 12px 2px 0; text-align: left; }
+.fchart-table td:last-child { text-align: right; font-variant-numeric: tabular-nums; color: var(--ink); }
+.composer input { min-width: 0; }
+@media (max-width: 760px) {
+  .composer { padding: 12px; }
+  .thread { padding: 16px 12px; }
+  .msg { max-width: 100%; }
+  .sidebar { padding: 16px; gap: 10px; }
+}

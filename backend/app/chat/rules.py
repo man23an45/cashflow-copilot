@@ -1,0 +1,315 @@
+"""Free mode: answer common questions without any AI model.
+
+Questions are matched to tools with simple patterns, and answers are written
+from templates using the tools' figures. It understands far less than a
+language model, so unmatched questions get a short list of things to try.
+"""
+from __future__ import annotations
+
+import calendar
+import re
+from datetime import date, timedelta
+from decimal import Decimal
+from typing import Any
+
+from app.chat.agent import Provider, Reply
+
+MONTHS = {m.lower(): i for i, m in enumerate(calendar.month_name) if m}
+MONTHS.update({m.lower(): i for i, m in enumerate(calendar.month_abbr) if m})
+MONTHS["sept"] = 9
+
+CATEGORY_WORDS = [
+    (r"salar|wage|payroll|staff", "Salaries & wages"),
+    (r"\brent\b|lease", "Rent"),
+    (r"\bgst\b|\btax|tds", "Taxes & GST"),
+    (r"\bemi\b|loan", "Loan EMI & repayments"),
+    (r"marketing|\bads?\b|advert", "Marketing & ads"),
+    (r"software|subscription|saas|tools?\b", "Software & subscriptions"),
+    (r"electric|utilit|internet|broadband|phone|mobile bill", "Utilities & telecom"),
+    (r"travel|uber|ola\b|flight|fuel|petrol", "Travel & transport"),
+    (r"food|swiggy|zomato|meal|lunch", "Food & meals"),
+    (r"bank charge|charges|fees", "Bank charges"),
+    (r"\batm\b|cash withdraw", "Cash withdrawal"),
+    (r"interest", "Interest income"),
+    (r"refund", "Refunds & reversals"),
+    (r"office|supplies|amazon|flipkart", "Office & supplies"),
+]
+
+HELP = (
+    "I'm in free mode (no AI), so I understand questions like these:\n"
+    "- **How much cash do I have?**\n"
+    "- **How did November go?** or **summary of last month**\n"
+    "- **What were my biggest expenses?** / **Who paid me?**\n"
+    "- **How much did I spend on salaries?** (or rent, GST, marketing…)\n"
+    "- **What are my recurring payments?**\n"
+    "- **Forecast the next 60 days** / **Will I run short below ₹2 lakh?**\n"
+    "- **What if Acme pays 15 days late?** / **What if I spend ₹1.5 lakh on 10 Dec?**"
+)
+
+
+def _amount(text: str) -> Decimal | None:
+    """'₹1.5 lakh' -> 150000, '2L' -> 200000, '50k' -> 50000, '1,20,000' -> 120000."""
+    m = re.search(r"(?:₹|rs\.?|inr)?\s*(\d[\d,]*(?:\.\d+)?)\s*(lakhs?|lacs?|l\b|k\b|thousand|cr\b|crores?)?",
+                  text, re.IGNORECASE)
+    if not m:
+        return None
+    n = Decimal(m.group(1).replace(",", ""))
+    unit = (m.group(2) or "").lower()
+    if unit.startswith(("lakh", "lac")) or unit == "l":
+        n *= 100000
+    elif unit in ("k", "thousand"):
+        n *= 1000
+    elif unit.startswith("cr"):
+        n *= 10000000
+    return n
+
+
+def _money_after(text: str, words: str) -> Decimal | None:
+    m = re.search(rf"(?:{words})\s*(?:of|is|at|=)?\s*((?:₹|rs\.?|inr)?\s*\d[\d,]*(?:\.\d+)?\s*"
+                  rf"(?:lakhs?|lacs?|l\b|k\b|thousand|cr\b|crores?)?)", text, re.IGNORECASE)
+    return _amount(m.group(1)) if m else None
+
+
+def _date_in(text: str, today: date) -> date | None:
+    for m in re.finditer(r"(\d{1,2})(?:st|nd|rd|th)?\s+([a-z]{3,9})", text, re.IGNORECASE):
+        if m.group(2).lower() not in MONTHS:
+            continue
+        mon = MONTHS[m.group(2).lower()]
+        year = today.year if mon >= today.month else today.year + 1
+        return date(year, mon, min(int(m.group(1)), calendar.monthrange(year, mon)[1]))
+    return None
+
+
+class RulesProvider(Provider):
+    name = "rules"
+
+    def respond(self, history: list[dict[str, str]]) -> Reply:
+        q = history[-1]["content"].strip()
+        t = q.lower()
+        calls: list[dict[str, Any]] = []
+        cov = self.tools.get_data_coverage()
+        if not cov["loaded"]:
+            return Reply("Please upload a bank statement CSV first (or try the sample data), "
+                         "then ask me about your cash flow.", calls)
+        first, last = date.fromisoformat(cov["from"]), date.fromisoformat(cov["to"])
+
+        try:
+            if re.search(r"what if|delay|postpone|late|\bskip\b|if i (spend|buy|pay|hire|get|receive)", t):
+                return self._what_if(t, last, calls)
+            if re.search(r"forecast|predict|projection|run (out|short)|next \d* ?(day|week|month)|"
+                         r"in \d+ days|will i|coming (week|month)|future|enough (cash|money)|"
+                         r"\b(30|60|90) days?\b|low cash|dip below|fall below", t):
+                return self._forecast(t, calls)
+            if re.search(r"recurring|subscriptions?\b|regular (payment|bill|cost)|fixed (cost|expense)|"
+                         r"every month|monthly (bill|payment|cost)", t):
+                return self._recurring(calls)
+            if re.search(r"balance|how much (cash|money) (do|have|is)|cash (do i have|right now|today|"
+                         r"in (the |my )?(bank|account))|current cash", t):
+                return self._cash(calls)
+            start, end, label = self._period(t, first, last)
+            if re.search(r"biggest|largest|\btop\b|highest|major", t):
+                inflow = bool(re.search(r"income|receipt|received|paid me|client|customer|inflow|earn", t))
+                return self._largest("inflow" if inflow else "outflow", start, end, label, calls)
+            if re.search(r"who paid|paid me|received|receipts|\bincome\b|inflows?|customers|clients|"
+                         r"money (in|came)", t):
+                return self._inflows(start, end, label, calls)
+            for pattern, category in CATEGORY_WORDS:
+                if re.search(pattern, t):
+                    return self._category(category, start, end, label, calls)
+            if re.search(r"summary|overall|how (did|was|is)|spen[dt]|expenses?|cash ?flow|profit|net|"
+                         r"month|week|quarter|year|money (out|go)", t) or start:
+                return self._summary(start, end, label, calls)
+        except ValueError as exc:
+            return Reply(str(exc), calls)
+        return Reply(HELP, calls)
+
+    # ---- period parsing -------------------------------------------------
+    def _period(self, t: str, first: date, last: date) -> tuple[str | None, str | None, str]:
+        def month_range(y: int, m: int) -> tuple[str, str, str]:
+            s, e = date(y, m, 1), date(y, m, calendar.monthrange(y, m)[1])
+            return s.isoformat(), e.isoformat(), f"{calendar.month_name[m]} {y}"
+        if "last month" in t or "previous month" in t:
+            prev = date(last.year, last.month, 1) - timedelta(days=1)
+            # if the latest month is complete, "last month" means the latest month in the data
+            if last.day >= 28:
+                return month_range(last.year, last.month)
+            return month_range(prev.year, prev.month)
+        if "this month" in t:
+            return month_range(last.year, last.month)
+        for word in sorted(MONTHS, key=len, reverse=True):
+            if re.search(rf"\b{word}\b", t):
+                m = MONTHS[word]
+                y = last.year if m <= last.month else last.year - 1
+                return month_range(y, m)
+        mdays = re.search(r"last (\d+) days", t)
+        if mdays:
+            s = last - timedelta(days=int(mdays.group(1)) - 1)
+            return s.isoformat(), last.isoformat(), f"the last {mdays.group(1)} days"
+        return None, None, f"{first:%d %b %Y} to {last:%d %b %Y}"
+
+    # ---- answers ----------------------------------------------------------
+    def _cash(self, calls) -> Reply:
+        out = self._run("get_cash_position", {}, calls)
+        if "error" in out:
+            return Reply(out["error"], calls)
+        d = date.fromisoformat(out["as_of"])
+        return Reply(f"Your bank balance was **{out['balance']['display']}** on {d:%d %b %Y}, "
+                     "the latest date in your statements.", calls)
+
+    def _summary(self, start, end, label, calls) -> Reply:
+        args = {k: v for k, v in (("start_date", start), ("end_date", end)) if v}
+        out = self._run("get_cashflow_summary", args, calls)
+        if "error" in out:
+            return Reply(f"{out['error']} Your data covers {label}.", calls)
+        grew = not out["net"]["value"].startswith("-")
+        spend = [(k, v) for k, v in out["by_category"].items() if v["value"].startswith("-")][:4]
+        lines = [f"For **{label}**: money in **{out['money_in']['display']}**, money out "
+                 f"**{out['money_out']['display']}**, so cash {'grew' if grew else 'fell'} by "
+                 f"**{out['net']['display'].lstrip('-')}**."]
+        if spend:
+            lines.append("Biggest spending areas:")
+            lines += [f"- {k}: {v['display'].lstrip('-')}" for k, v in spend]
+        if out["closing_balance"]:
+            lines.append(f"Closing balance: {out['closing_balance']['display']}.")
+        return Reply("\n".join(lines), calls)
+
+    def _largest(self, direction, start, end, label, calls) -> Reply:
+        args = {"direction": direction, "n": 5}
+        args.update({k: v for k, v in (("start_date", start), ("end_date", end)) if v})
+        out = self._run("get_largest_transactions", args, calls)
+        if "error" in out:
+            return Reply(out["error"], calls)
+        if not out["transactions"]:
+            return Reply(f"No {'money in' if direction == 'inflow' else 'payments'} in {label}.", calls)
+        title = "Largest amounts received" if direction == "inflow" else "Biggest payments"
+        lines = [f"{title} for **{label}**:"]
+        for tx in out["transactions"]:
+            d = date.fromisoformat(tx["date"])
+            lines.append(f"- {d:%d %b}: **{tx['amount']['display'].lstrip('-')}** · {tx['category']} "
+                         f"· {tx['description'][:45]}")
+        return Reply("\n".join(lines), calls)
+
+    def _inflows(self, start, end, label, calls) -> Reply:
+        args = {"direction": "inflow", "limit": 8}
+        args.update({k: v for k, v in (("start_date", start), ("end_date", end)) if v})
+        out = self._run("list_transactions", args, calls)
+        if "error" in out:
+            return Reply(out["error"], calls)
+        lines = [f"You received **{out['total_of_matched']['display']}** across {out['matched']} "
+                 f"payments in **{label}**. Most recent:"]
+        for tx in out["transactions"]:
+            d = date.fromisoformat(tx["date"])
+            lines.append(f"- {d:%d %b}: {tx['amount']['display']} · {tx['description'][:50]}")
+        return Reply("\n".join(lines), calls)
+
+    def _category(self, category, start, end, label, calls) -> Reply:
+        args = {"category": category, "limit": 6}
+        args.update({k: v for k, v in (("start_date", start), ("end_date", end)) if v})
+        out = self._run("list_transactions", args, calls)
+        if "error" in out:
+            return Reply(out["error"], calls)
+        if out["matched"] == 0:
+            return Reply(f"I found nothing categorised as {category} in {label}.", calls)
+        verb = "received" if not out["total_of_matched"]["value"].startswith("-") else "spent"
+        lines = [f"You {verb} **{out['total_of_matched']['display'].lstrip('-')}** on {category} "
+                 f"in **{label}** ({out['matched']} transactions)."]
+        for tx in out["transactions"]:
+            d = date.fromisoformat(tx["date"])
+            lines.append(f"- {d:%d %b}: {tx['amount']['display'].lstrip('-')} · {tx['description'][:50]}")
+        return Reply("\n".join(lines), calls)
+
+    def _recurring(self, calls) -> Reply:
+        out = self._run("get_recurring_items", {}, calls)
+        if "error" in out:
+            return Reply(out["error"], calls)
+        if not out["items"]:
+            return Reply("I couldn't spot recurring payments yet. I need at least two months of "
+                         "statements to see a pattern.", calls)
+        outs = [i for i in out["items"] if i["direction"] == "outflow"]
+        ins = [i for i in out["items"] if i["direction"] == "inflow"]
+        lines = [f"Your regular monthly payments add up to about **{out['monthly_fixed_out']['display']}**."]
+        for i in outs[:8]:
+            nd = date.fromisoformat(i["next_due"]) if i["next_due"] else None
+            lines.append(f"- {i['name']}: {i['typical_amount']['display'].lstrip('-')}"
+                         f"{' (varies)' if i['amount_varies'] else ''}"
+                         f"{f', next around {nd:%d %b}' if nd else ''}")
+        if ins:
+            lines.append(f"Regular money coming in: about **{out['monthly_regular_in']['display']}** a month "
+                         f"from {', '.join(i['name'] for i in ins[:4])}.")
+        return Reply("\n".join(lines), calls)
+
+    def _forecast(self, t: str, calls) -> Reply:
+        m = re.search(r"(\d+)\s*days?", t)
+        days = int(m.group(1)) if m else (90 if "quarter" in t or "3 months" in t else
+                                          60 if "2 months" in t else 7 if "week" in t else 30)
+        days = max(1, min(days, 180))
+        threshold = _money_after(t, r"below|under|less than|threshold|minimum|min")
+        args: dict[str, Any] = {"days": days}
+        if threshold is not None:
+            args["min_balance"] = float(threshold)
+        if re.search(r"worst|conservative|no new (client|income|payment)", t):
+            args["conservative"] = True
+        out = self._run("get_forecast", args, calls)
+        if "error" in out:
+            return Reply(out["error"], calls)
+        until = date.fromisoformat(out["until"])
+        low = date.fromisoformat(out["lowest_on"])
+        lines = [f"Over the next {days} days (to {until:%d %b %Y}) your balance is projected to go from "
+                 f"{out['start_balance']['display']} to **{out['end_balance']['display']}**.",
+                 f"- Lowest point: **{out['lowest_balance']['display']}** around {low:%d %b}"]
+        if out["min_balance_alert"]:
+            if out["first_date_below_alert"]:
+                b = date.fromisoformat(out["first_date_below_alert"])
+                lines.append(f"- ⚠ It drops below {out['min_balance_alert']['display']} around **{b:%d %b}**")
+            else:
+                lines.append(f"- It stays above {out['min_balance_alert']['display']} the whole time")
+        lines.append(f"- Regular payments due: {out['recurring_out']['display']}; regular money expected: "
+                     f"{out['recurring_in']['display']}")
+        lines.append("Estimate: " + out["assumptions"][2].rstrip(".").lower() +
+                     "; recurring items on their usual dates.")
+        return Reply("\n".join(lines), calls)
+
+    def _what_if(self, t: str, last: date, calls) -> Reply:
+        rec = self.tools.get_recurring_items()
+        names = [i["name"] for i in rec.get("items", [])]
+        target = next((n for n in names
+                       if any(w in t for w in n.lower().split() if len(w) > 3 and w not in
+                              {"salary", "payment", "challan"})), None)
+        if target is None:
+            for pattern, category in CATEGORY_WORDS:
+                if re.search(pattern, t) and any(i["category"] == category for i in rec.get("items", [])):
+                    target = category
+                    break
+        days_m = re.search(r"(\d+)\s*(days?|weeks?)", t)
+        changes: list[dict[str, Any]] = []
+        if target and re.search(r"delay|late|postpone|push", t):
+            n = int(days_m.group(1)) if days_m else 15
+            if days_m and days_m.group(2).startswith("week"):
+                n *= 7
+            changes.append({"kind": "delay", "name": target, "days": n})
+        elif target and re.search(r"stop|cancel|remove|skip|don't pay|lose", t):
+            changes.append({"kind": "remove", "name": target})
+        else:
+            cleaned = re.sub(r"\d+\s*(days?|weeks?)", "", t)
+            cleaned = re.sub(r"\b(on|by)\s+\d{1,2}(st|nd|rd|th)?\s+[a-z]{3,9}", "", cleaned)
+            amt = _amount(cleaned)
+            if amt is None:
+                return Reply("Tell me what to change, for example: **what if Acme pays 15 days late?**, "
+                             "**what if I stop the Google subscription?** or **what if I spend ₹1.5 lakh "
+                             "on 10 Dec?**", calls)
+            incoming = bool(re.search(r"receive|get paid|comes? in|win|earn|inflow|new client", t))
+            when = _date_in(t, last) or last + timedelta(days=7)
+            changes.append({"kind": "one_off", "name": "Planned " + ("receipt" if incoming else "payment"),
+                            "amount": float(amt if incoming else -amt), "date": when.isoformat()})
+        out = self._run("run_what_if", {"changes": changes, "days": 30}, calls)
+        if "error" in out:
+            return Reply(out["error"] + " Ask **what are my recurring payments?** to see the names I use.", calls)
+        s = out["scenario"]
+        low = date.fromisoformat(s["lowest_on"])
+        what = s["assumptions"][-1]
+        return Reply(
+            f"**{what}.** Over the next 30 days:\n"
+            f"- Lowest balance: **{s['lowest_balance']['display']}** around {low:%d %b} "
+            f"(normally {out['baseline']['lowest_balance']['display']})\n"
+            f"- Balance on {date.fromisoformat(s['until']):%d %b}: {s['end_balance']['display']} "
+            f"(normally {out['baseline']['end_balance']['display']})", calls)

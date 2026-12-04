@@ -1,32 +1,30 @@
 """Chat with Cashflow Copilot in the terminal.
 
-    python -m app.chat path/to/statement.csv [more.csv ...]
+    python -m app.chat [statement.csv ...]     # no files = built-in sample data
 
-Needs ANTHROPIC_API_KEY in the project's .env file.
+Uses the provider chosen in .env (LLM_PROVIDER); free rules mode by default.
 """
 from __future__ import annotations
 
-import os
 import sys
+from pathlib import Path
 
+from app import config
 from app.chat.agent import CashflowCopilot
 from app.store import TransactionStore
 
+SAMPLE = Path(__file__).resolve().parents[1] / "sample_data" / "sample_statement.csv"
+
 
 def main(paths: list[str]) -> int:
-    if not os.environ.get("ANTHROPIC_API_KEY"):
-        from app import config  # noqa: F401  (loads .env)
-    if not os.environ.get("ANTHROPIC_API_KEY"):
-        print("Add ANTHROPIC_API_KEY to the .env file in the project folder first.")
-        return 1
     store = TransactionStore()
-    for p in paths:
+    for p in paths or [str(SAMPLE)]:
         r = store.add_csv(p)
-        print(f"Loaded {len(r.transactions)} transactions from {p}")
+        print(f"Loaded {len(r.transactions)} transactions from {Path(p).name}")
         for w in r.warnings:
             print(f"  warning: {w}")
     bot = CashflowCopilot(store)
-    print("Ask about your cash flow (Ctrl+C to quit).\n")
+    print(f"Answering with: {config.provider_settings()['label']}. Ctrl+C to quit.\n")
     try:
         while True:
             q = input("you › ").strip()

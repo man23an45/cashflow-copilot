@@ -1,99 +1,127 @@
-"""HTTP API for the chat UI.
+"""HTTP API for the chat UI. Stateless, so it runs on serverless hosts (Vercel).
 
-    uvicorn app.api.main:app --reload
+The browser keeps the statements and chat history and sends them with each
+question; the server re-imports them (fast) and answers. Nothing is stored on
+the server. Phase 4 adds login and a database.
 
-Sessions live in memory for now (one store + conversation per session id).
-Phase 4 adds login and a database.
+    uvicorn app.api.main:app --reload      # http://localhost:8000/api/health
 """
 from __future__ import annotations
 
-import uuid
-from dataclasses import dataclass, field
+import os
+from pathlib import Path
 from typing import Any, Callable
 
-from fastapi import FastAPI, File, HTTPException, UploadFile
+from fastapi import APIRouter, FastAPI, File, HTTPException, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from app.chat.agent import CashflowCopilot
+from app import config
+from app.chat.agent import Provider, make_provider
 from app.store import TransactionStore
 
-MAX_UPLOAD_BYTES = 5 * 1024 * 1024
+MAX_STATEMENT_BYTES = 2 * 1024 * 1024        # per file
+MAX_TOTAL_BYTES = 4 * 1024 * 1024            # per request (Vercel caps bodies at 4.5 MB)
+MAX_HISTORY = 20
+SAMPLE = Path(__file__).resolve().parents[1] / "sample_data" / "sample_statement.csv"
 
 
-@dataclass
-class Session:
-    store: TransactionStore = field(default_factory=TransactionStore)
-    bot: CashflowCopilot | None = None
+class Statement(BaseModel):
+    name: str = Field(max_length=200)
+    text: str
+
+
+class Turn(BaseModel):
+    role: str = Field(pattern="^(user|assistant)$")
+    content: str = Field(max_length=8000)
 
 
 class ChatIn(BaseModel):
-    session_id: str
-    message: str
+    message: str = Field(min_length=1, max_length=2000)
+    statements: list[Statement] = Field(default_factory=list, max_length=12)
+    history: list[Turn] = Field(default_factory=list)
 
 
 class ChatOut(BaseModel):
     reply: str
     tool_calls: list[dict[str, Any]]
+    provider: str
 
 
-def create_app(client_factory: Callable[[], Any] | None = None) -> FastAPI:
-    app = FastAPI(title="Cashflow Copilot API", version="0.1.0")
-    app.add_middleware(CORSMiddleware, allow_origins=["http://localhost:3000"],
-                       allow_methods=["*"], allow_headers=["*"])
-    sessions: dict[str, Session] = {}
+def _decode(raw: bytes) -> str:
+    for enc in ("utf-8-sig", "cp1252"):
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("latin-1")
 
-    def get(session_id: str) -> Session:
-        if session_id not in sessions:
-            raise HTTPException(404, "Unknown session; create one with POST /sessions.")
-        return sessions[session_id]
 
-    @app.get("/health")
+def _store_from(statements: list[Statement]) -> TransactionStore:
+    total = sum(len(s.text) for s in statements)
+    if total > MAX_TOTAL_BYTES:
+        raise HTTPException(413, "Statements are too large together (4 MB max).")
+    store = TransactionStore()
+    for s in statements:
+        try:
+            store.add_csv_text(s.text, source=s.name)
+        except ValueError as exc:
+            raise HTTPException(422, f"{s.name}: {exc}") from exc
+    return store
+
+
+def create_app(provider_factory: Callable[[TransactionStore], Provider] | None = None) -> FastAPI:
+    app = FastAPI(title="Cashflow Copilot API", version="0.2.0",
+                  docs_url="/api/docs", openapi_url="/api/openapi.json")
+    origins = [o.strip() for o in os.environ.get("ALLOWED_ORIGINS", "http://localhost:3000").split(",")]
+    app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["*"], allow_headers=["*"])
+    api = APIRouter(prefix="/api")
+    factory = provider_factory or make_provider
+
+    @api.get("/health")
     def health() -> dict[str, str]:
-        return {"status": "ok"}
+        return {"status": "ok", "provider": config.provider_settings()["label"]}
 
-    @app.post("/sessions")
-    def new_session() -> dict[str, str]:
-        sid = uuid.uuid4().hex
-        sessions[sid] = Session()
-        return {"session_id": sid}
+    @api.get("/sample")
+    def sample() -> dict[str, str]:
+        return {"name": "sample-statement-sep-nov-2026.csv", "text": SAMPLE.read_text()}
 
-    @app.post("/sessions/{session_id}/statements")
-    async def upload(session_id: str, file: UploadFile = File(...)) -> dict[str, Any]:
-        s = get(session_id)
+    @api.post("/statements/parse")
+    async def parse(file: UploadFile = File(...)) -> dict[str, Any]:
         raw = await file.read()
-        if len(raw) > MAX_UPLOAD_BYTES:
-            raise HTTPException(413, "File too large (5 MB max).")
+        if len(raw) > MAX_STATEMENT_BYTES:
+            raise HTTPException(413, "File too large (2 MB max).")
         if not (file.filename or "").lower().endswith(".csv"):
             raise HTTPException(415, "Only CSV statements are supported so far.")
-        text = next((raw.decode(enc) for enc in ("utf-8-sig", "cp1252", "latin-1")
-                     if _decodes(raw, enc)), "")
+        text = _decode(raw)
+        store = TransactionStore()
         try:
-            result = s.store.add_csv_text(text, source=file.filename or "upload.csv")
+            result = store.add_csv_text(text, source=file.filename or "statement.csv")
         except ValueError as exc:
             raise HTTPException(422, str(exc)) from exc
-        return {"imported": len(result.transactions), "skipped_rows": result.skipped_rows,
-                "warnings": result.warnings, "columns": result.columns,
-                "total_loaded": len(s.store.transactions)}
+        txs = result.transactions
+        return {
+            "name": file.filename, "text": text,
+            "imported": len(txs), "skipped_rows": result.skipped_rows,
+            "warnings": result.warnings, "columns": result.columns,
+            "from": txs[0].date.isoformat() if txs else None,
+            "to": txs[-1].date.isoformat() if txs else None,
+        }
 
-    @app.post("/chat", response_model=ChatOut)
+    @api.post("/chat", response_model=ChatOut)
     def chat(body: ChatIn) -> ChatOut:
-        s = get(body.session_id)
-        if s.bot is None:
-            s.bot = CashflowCopilot(s.store, client=client_factory() if client_factory else None)
-        before = len(s.bot.tool_calls)
-        reply = s.bot.ask(body.message)
-        return ChatOut(reply=reply, tool_calls=s.bot.tool_calls[before:])
+        store = _store_from(body.statements)
+        provider = factory(store)
+        history = [t.model_dump() for t in body.history[-MAX_HISTORY:]]
+        history.append({"role": "user", "content": body.message})
+        try:
+            reply = provider.respond(history)
+        except RuntimeError as exc:          # upstream AI API error
+            raise HTTPException(502, str(exc)) from exc
+        return ChatOut(reply=reply.text, tool_calls=reply.tool_calls, provider=provider.name)
 
+    app.include_router(api)
     return app
-
-
-def _decodes(raw: bytes, enc: str) -> bool:
-    try:
-        raw.decode(enc)
-        return True
-    except UnicodeDecodeError:
-        return False
 
 
 app = create_app()
