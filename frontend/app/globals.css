@@ -160,7 +160,7 @@ button.primary:disabled { opacity: 0.6; }
 .fchart { margin: 12px 0 4px; }
 .fchart figcaption { font-size: 13px; font-weight: 600; margin-bottom: 4px; }
 .fchart-plot { position: relative; }
-.fchart svg { width: 100%; height: auto; display: block; touch-action: pan-y; }
+.fchart svg { width: 100%; height: auto; max-width: 100%; display: block; touch-action: pan-y; }
 .fchart .grid { stroke: var(--line); stroke-width: 1; }
 .fchart .axis { fill: var(--muted); font-size: 11px; }
 .fchart .line { fill: none; stroke: var(--chart-line); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }

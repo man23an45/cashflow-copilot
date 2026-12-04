@@ -4,11 +4,11 @@
 // Single series: no legend box (the title names it). Hover crosshair + tooltip,
 // direct labels on the lowest point and the end, optional dashed alert line,
 // and a table view so no value depends on hovering.
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 
 type Point = { date: string; balance: string };
 
-const W = 640, H = 200, PAD_L = 64, PAD_R = 16, PAD_T = 16, PAD_B = 28;
+const H = 200, PAD_L = 56, PAD_R = 12, PAD_T = 16, PAD_B = 28;
 
 function inr(n: number): string {
   return "₹" + Math.round(n).toLocaleString("en-IN");
@@ -29,6 +29,16 @@ function day(iso: string): string {
 export function ForecastChart({ points, alert }: { points: Point[]; alert?: number | null }) {
   const [hover, setHover] = useState<number | null>(null);
   const svgRef = useRef<SVGSVGElement>(null);
+  const boxRef = useRef<HTMLDivElement>(null);
+  // Draw at the real pixel width so text stays 11px on phones instead of shrinking.
+  const [W, setW] = useState(640);
+  useEffect(() => {
+    const el = boxRef.current;
+    if (!el) return;
+    const ro = new ResizeObserver(([e]) => setW(Math.max(280, Math.round(e.contentRect.width))));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, []);
 
   const geo = useMemo(() => {
     const vals = points.map((p) => Number(p.balance));
@@ -44,7 +54,7 @@ export function ForecastChart({ points, alert }: { points: Point[]; alert?: numb
     let lowIdx = 0;
     vals.forEach((v, i) => { if (v < vals[lowIdx]) lowIdx = i; });
     return { vals, x, y, path, ticks, lowIdx };
-  }, [points, alert]);
+  }, [points, alert, W]);
 
   if (points.length < 2) return null;
   const { vals, x, y, path, ticks, lowIdx } = geo;
@@ -65,8 +75,8 @@ export function ForecastChart({ points, alert }: { points: Point[]; alert?: numb
   return (
     <figure className="fchart">
       <figcaption>Projected bank balance</figcaption>
-      <div className="fchart-plot">
-        <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} role="img"
+      <div className="fchart-plot" ref={boxRef}>
+        <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} width={W} height={H} role="img"
              aria-label={`Projected balance from ${inr(vals[0])} to ${inr(vals[last])}, lowest ${inr(vals[lowIdx])} on ${day(points[lowIdx].date)}`}>
           {ticks.map((t, k) => (
             <g key={k}>

@@ -156,12 +156,12 @@ export default function Home() {
         <section>
           <h2>Statements</h2>
           <label className={`drop ${uploading ? "busy" : ""}`}>
-            <input ref={fileRef} type="file" accept=".csv,text/csv" multiple disabled={uploading}
+            <input ref={fileRef} type="file" accept=".csv,text/csv" multiple disabled={uploading || !ready}
                    onChange={(e) => void onFiles(e.target.files)} />
             {uploading ? "Importing…" : "Upload bank statement (CSV)"}
           </label>
           {!statements.length && (
-            <button className="link" onClick={() => void useSample()} disabled={uploading}>
+            <button className="link" onClick={() => void useSample()} disabled={uploading || !ready}>
               No statement handy? Try sample data
             </button>
           )}
@@ -198,13 +198,13 @@ export default function Home() {
             <div className="empty">
               <h2>{statements.length ? "What would you like to know?" : "Upload a statement or try the sample data"}</h2>
               {!statements.length && (
-                <button className="primary" onClick={() => void useSample()} disabled={uploading}>
+                <button className="primary" onClick={() => void useSample()} disabled={uploading || !ready}>
                   Try with sample data
                 </button>
               )}
               <div className="suggestions">
                 {SUGGESTIONS.map((s) => (
-                  <button key={s} disabled={!statements.length || busy} onClick={() => void ask(s)}>{s}</button>
+                  <button key={s} disabled={!ready || !statements.length || busy} onClick={() => void ask(s)}>{s}</button>
                 ))}
               </div>
             </div>
