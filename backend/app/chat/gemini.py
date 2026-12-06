@@ -28,14 +28,17 @@ def pick_model(models: list[dict[str, Any]]) -> str | None:
         name = m.get("name", "").removeprefix("models/")
         if "generateContent" not in m.get("supportedGenerationMethods", []):
             continue
-        if re.search(r"image|tts|audio|live|embed|vision|thinking-exp|learnlm|gemma|robotics|computer", name):
+        if re.search(r"image|tts|audio|live|embed|vision|thinking|learnlm|gemma|robotics|computer|"
+                     r"research|aqa|nano|banana|veo|imagen|lyria|agent|customtools", name):
             continue
         usable.append(name)
 
     def rank(name: str) -> tuple:
-        version = tuple(int(x) for x in re.findall(r"\d+", name.split("-")[1])) if "-" in name else ()
-        return ("flash" in name, "preview" not in name and "exp" not in name,
-                "lite" not in name, version, name)
+        plain = re.fullmatch(r"gemini-(\d+(?:\.\d+)?)-flash", name)          # e.g. gemini-3.1-flash
+        nums = re.findall(r"\d+(?:\.\d+)?", name)
+        version = tuple(int(x) for x in nums[0].split(".")) if nums else ()
+        return (bool(plain), "flash" in name, "preview" not in name and "exp" not in name,
+                "latest" not in name, "lite" not in name, version, name)
 
     return max(usable, key=rank) if usable else None
 
@@ -50,12 +53,47 @@ class GeminiProvider(Provider):
         self.api_key = api_key
         if http is None:
             import httpx
-            http = httpx.Client(timeout=60)
+            # Vercel functions should answer well inside a minute; fail fast and fall back.
+            http = httpx.Client(timeout=httpx.Timeout(25.0, connect=5.0))
         self.http = http
         self.model = model or _model_cache.get(api_key[-6:], "")
         self.tool_decl = [{"functionDeclarations": [
             {"name": t["name"], "description": t["description"],
              "parametersJsonSchema": t["input_schema"]} for t in TOOL_SCHEMAS]}]
+
+    thinking = True
+
+    def _gen_config(self) -> dict[str, Any]:
+        cfg: dict[str, Any] = {"maxOutputTokens": config.MAX_TOKENS}
+        if self.thinking:
+            # Short answers from tool results need little reasoning; keep it fast.
+            if re.match(r"gemini-2\.", self.model):
+                cfg["thinkingConfig"] = {"thinkingBudget": 0 if "pro" not in self.model else 128}
+            else:
+                cfg["thinkingConfig"] = {"thinkingLevel": "low"}
+        return cfg
+
+    def check(self) -> dict[str, Any]:
+        """Diagnostics for /api/ai-check: which model, how fast, any error (never the key)."""
+        import time
+        out: dict[str, Any] = {"provider": "gemini"}
+        t0 = time.time()
+        try:
+            out["model"] = self._ensure_model()
+            out["pick_seconds"] = round(time.time() - t0, 2)
+            t1 = time.time()
+            r = self.http.post(f"{BASE}/models/{self.model}:generateContent", headers=self.headers, json={
+                "contents": [{"role": "user", "parts": [{"text": "Reply with the single word: ok"}]}],
+                "generationConfig": self._gen_config()})
+            out["generate_seconds"] = round(time.time() - t1, 2)
+            out["status"] = r.status_code
+            out["ok"] = r.status_code < 400
+            if not out["ok"]:
+                out["error"] = r.text[:400]
+        except Exception as exc:  # report, don't raise
+            out["ok"] = False
+            out["error"] = repr(exc)[:400]
+        return out
 
     @property
     def headers(self) -> dict[str, str]:
@@ -71,6 +109,7 @@ class GeminiProvider(Provider):
         if not chosen:
             raise RuntimeError("No Gemini model available to this key supports text generation.")
         self.model = _model_cache[self.api_key[-6:]] = chosen
+        print(f"Gemini model chosen: {chosen}")
         return chosen
 
     def respond(self, history: list[dict[str, str]]) -> Reply:
@@ -84,8 +123,11 @@ class GeminiProvider(Provider):
                 "systemInstruction": {"parts": [{"text": system_prompt()}]},
                 "contents": contents,
                 "tools": self.tool_decl,
-                "generationConfig": {"maxOutputTokens": config.MAX_TOKENS},
+                "generationConfig": self._gen_config(),
             })
+            if r.status_code == 400 and self.thinking and "think" in r.text.lower():
+                self.thinking = False          # this model rejects our thinking setting: retry plain
+                continue
             if r.status_code >= 400:
                 raise RuntimeError(f"Gemini API error {r.status_code}: {r.text[:300]}")
             cands = r.json().get("candidates") or []

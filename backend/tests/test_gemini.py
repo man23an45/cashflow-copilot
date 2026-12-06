@@ -93,3 +93,27 @@ def test_api_falls_back_to_free_mode_on_ai_error(tools):
                                   "statements": [{"name": "s.csv", "text": text}]}).json()
     assert r["provider"] == "rules"
     assert "free mode" in r["reply"] and "₹5,18,359.25" in r["reply"]
+
+
+def test_pick_model_skips_specialised_models():
+    models = [model("deep-research-pro-preview"), model("gemini-flash-latest"),
+              model("gemini-3.1-flash"), model("gemini-3.1-flash-thinking")]
+    assert pick_model(models) == "gemini-3.1-flash"
+
+
+def test_thinking_setting_retried_without_when_rejected(tools):
+    http = FakeHTTP(replies=[
+        (400, {"error": {"message": "thinkingLevel is not supported for this model"}}),
+        (200, {"candidates": [{"content": {"parts": [{"text": "ok"}]}}]}),
+    ])
+    p = GeminiProvider(tools, "AQ.k", model="gemini-3.1-flash", http=http)
+    assert p.respond([{"role": "user", "content": "hi"}]).text == "ok"
+    assert "thinkingConfig" in http.posts[0]["json"]["generationConfig"]
+    assert "thinkingConfig" not in http.posts[1]["json"]["generationConfig"]
+
+
+def test_check_reports_without_key(tools):
+    http = FakeHTTP(models=[model("gemini-3.1-flash")],
+                    replies=[(200, {"candidates": [{"content": {"parts": [{"text": "ok"}]}}]})])
+    out = GeminiProvider(tools, "AQ.secret-key", http=http).check()
+    assert out["ok"] and out["model"] == "gemini-3.1-flash" and "secret" not in str(out)

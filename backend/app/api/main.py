@@ -84,6 +84,17 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
     def health() -> dict[str, str]:
         return {"status": "ok", "provider": config.provider_settings()["label"]}
 
+    @api.get("/ai-check")
+    def ai_check() -> dict[str, Any]:
+        """Is the configured AI reachable? Reports model and timing, never the key."""
+        try:
+            provider = factory(TransactionStore())
+        except Exception as exc:
+            return {"ok": False, "error": repr(exc)[:300]}
+        if hasattr(provider, "check"):
+            return provider.check()
+        return {"ok": True, "provider": provider.name}
+
     @api.get("/sample")
     def sample() -> dict[str, str]:
         return {"name": "sample-statement-sep-nov-2026.csv", "text": SAMPLE.read_text()}
