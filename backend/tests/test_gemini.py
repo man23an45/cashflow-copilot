@@ -117,3 +117,29 @@ def test_check_reports_without_key(tools):
                     replies=[(200, {"candidates": [{"content": {"parts": [{"text": "ok"}]}}]})])
     out = GeminiProvider(tools, "AQ.secret-key", http=http).check()
     assert out["ok"] and out["model"] == "gemini-3.1-flash" and "secret" not in str(out)
+
+
+def test_falls_back_to_next_model_when_overloaded(tools):
+    from app.chat import gemini
+    gemini._model_cache.clear()
+    http = FakeHTTP(models=[model("gemini-3.8-flash"), model("gemini-3.6-flash"), model("gemini-3.5-flash")],
+                    replies=[(503, {"error": {"message": "high demand"}}),
+                             (200, {"candidates": [{"content": {"parts": [{"text": "ok"}]}}]})])
+    p = GeminiProvider(tools, "AQ.key-abcdef", http=http)
+    assert p.respond([{"role": "user", "content": "hi"}]).text == "ok"
+    assert [x["url"].split("/models/")[1].split(":")[0] for x in http.posts] == ["gemini-3.8-flash", "gemini-3.6-flash"]
+    # next request starts with the model that worked
+    http2 = FakeHTTP(models=[model("gemini-3.8-flash"), model("gemini-3.6-flash")],
+                     replies=[(200, {"candidates": [{"content": {"parts": [{"text": "again"}]}}]})])
+    GeminiProvider(tools, "AQ.key-abcdef", http=http2).respond([{"role": "user", "content": "hi"}])
+    assert "gemini-3.6-flash" in http2.posts[0]["url"]
+    gemini._model_cache.clear()
+
+
+def test_all_models_failing_raises(tools):
+    from app.chat import gemini
+    gemini._model_cache.clear()
+    http = FakeHTTP(models=[model("gemini-3.8-flash"), model("gemini-3.6-flash")],
+                    replies=[(503, {}), (429, {})])
+    with pytest.raises(RuntimeError, match="unavailable"):
+        GeminiProvider(tools, "AQ.k2", http=http).respond([{"role": "user", "content": "hi"}])

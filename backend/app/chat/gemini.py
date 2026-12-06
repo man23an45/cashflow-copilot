@@ -18,11 +18,13 @@ from app.chat.agent import Provider, Reply, for_model, system_prompt
 from app.chat.tools import TOOL_SCHEMAS, ToolRunner
 
 BASE = "https://generativelanguage.googleapis.com/v1beta"
-_model_cache: dict[str, str] = {}
+_model_cache: dict[str, str] = {}          # key suffix -> model that last worked
+RETRYABLE = {404, 429, 500, 503, 504}      # overloaded, rate-limited or retired model
+MAX_FALLBACKS = 4
 
 
-def pick_model(models: list[dict[str, Any]]) -> str | None:
-    """Prefer the newest stable Flash model that supports generateContent."""
+def rank_models(models: list[dict[str, Any]]) -> list[str]:
+    """Usable text models, best first: newest stable plain Flash, then others."""
     usable = []
     for m in models:
         name = m.get("name", "").removeprefix("models/")
@@ -40,7 +42,12 @@ def pick_model(models: list[dict[str, Any]]) -> str | None:
         return (bool(plain), "flash" in name, "preview" not in name and "exp" not in name,
                 "latest" not in name, "lite" not in name, version, name)
 
-    return max(usable, key=rank) if usable else None
+    return sorted(usable, key=rank, reverse=True)
+
+
+def pick_model(models: list[dict[str, Any]]) -> str | None:
+    ranked = rank_models(models)
+    return ranked[0] if ranked else None
 
 
 class GeminiProvider(Provider):
@@ -53,10 +60,12 @@ class GeminiProvider(Provider):
         self.api_key = api_key
         if http is None:
             import httpx
-            # Vercel functions should answer well inside a minute; fail fast and fall back.
-            http = httpx.Client(timeout=httpx.Timeout(25.0, connect=5.0))
+            # Fail fast on a slow model and move to the next one (see _generate).
+            http = httpx.Client(timeout=httpx.Timeout(12.0, connect=5.0))
         self.http = http
-        self.model = model or _model_cache.get(api_key[-6:], "")
+        self.pinned = model                      # LLM_MODEL set: use only that model
+        self.model = model
+        self._ranked: list[str] | None = None
         self.tool_decl = [{"functionDeclarations": [
             {"name": t["name"], "description": t["description"],
              "parametersJsonSchema": t["input_schema"]} for t in TOOL_SCHEMAS]}]
@@ -110,38 +119,65 @@ class GeminiProvider(Provider):
     def headers(self) -> dict[str, str]:
         return {"x-goog-api-key": self.api_key, "Content-Type": "application/json"}
 
+    def _candidates(self) -> list[str]:
+        if self.pinned:
+            return [self.pinned]
+        if self._ranked is None:
+            r = self.http.get(f"{BASE}/models?pageSize=200", headers=self.headers)
+            if r.status_code >= 400:
+                raise RuntimeError(f"Gemini API error {r.status_code} listing models: {r.text[:300]}")
+            self._ranked = rank_models(r.json().get("models", []))
+            if not self._ranked:
+                raise RuntimeError("No Gemini model available to this key supports text generation.")
+        cached = _model_cache.get(self.api_key[-6:])
+        order = ([cached] if cached in self._ranked else []) + [m for m in self._ranked if m != cached]
+        return order[:MAX_FALLBACKS]
+
     def _ensure_model(self) -> str:
-        if self.model:
-            return self.model
-        r = self.http.get(f"{BASE}/models?pageSize=200", headers=self.headers)
-        if r.status_code >= 400:
-            raise RuntimeError(f"Gemini API error {r.status_code} listing models: {r.text[:300]}")
-        chosen = pick_model(r.json().get("models", []))
-        if not chosen:
-            raise RuntimeError("No Gemini model available to this key supports text generation.")
-        self.model = _model_cache[self.api_key[-6:]] = chosen
-        print(f"Gemini model chosen: {chosen}")
-        return chosen
+        if not self.model:
+            self.model = self._candidates()[0]
+        return self.model
+
+    def _generate(self, body_for: Any) -> dict[str, Any]:
+        """POST generateContent, moving to the next model if one is overloaded or gone."""
+        import httpx
+        errors = []
+        for model in self._candidates():
+            self.model = model
+            for _ in range(2):                       # second try only if thinking was rejected
+                try:
+                    r = self.http.post(f"{BASE}/models/{model}:generateContent",
+                                       headers=self.headers, json=body_for())
+                except httpx.TimeoutException:
+                    errors.append(f"{model}: timeout")
+                    break
+                if r.status_code == 400 and self.thinking and "think" in r.text.lower():
+                    self.thinking = False
+                    continue
+                if r.status_code in RETRYABLE:
+                    errors.append(f"{model}: {r.status_code}")
+                    break
+                if r.status_code >= 400:
+                    raise RuntimeError(f"Gemini API error {r.status_code}: {r.text[:300]}")
+                if _model_cache.get(self.api_key[-6:]) != model:
+                    print(f"Gemini model in use: {model}")
+                _model_cache[self.api_key[-6:]] = model
+                return r.json()
+        raise RuntimeError("Gemini models unavailable: " + "; ".join(errors))
 
     def respond(self, history: list[dict[str, str]]) -> Reply:
-        model = self._ensure_model()
         contents: list[dict[str, Any]] = [
             {"role": "model" if m["role"] == "assistant" else "user", "parts": [{"text": m["content"]}]}
             for m in history]
         calls: list[dict[str, Any]] = []
         for _ in range(config.MAX_TOOL_ROUNDS):
-            r = self.http.post(f"{BASE}/models/{model}:generateContent", headers=self.headers, json={
+            data = self._generate(lambda: {
                 "systemInstruction": {"parts": [{"text": system_prompt()}]},
                 "contents": contents,
                 "tools": self.tool_decl,
                 "generationConfig": self._gen_config(),
             })
-            if r.status_code == 400 and self.thinking and "think" in r.text.lower():
-                self.thinking = False          # this model rejects our thinking setting: retry plain
-                continue
-            if r.status_code >= 400:
-                raise RuntimeError(f"Gemini API error {r.status_code}: {r.text[:300]}")
-            cands = r.json().get("candidates") or []
+            cands = data.get("candidates") or []
             if not cands:
                 return Reply("Sorry, I couldn't answer that one. Could you rephrase it?", calls)
             content = cands[0].get("content") or {"role": "model", "parts": []}
