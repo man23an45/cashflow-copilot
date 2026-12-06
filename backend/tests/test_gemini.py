@@ -21,18 +21,27 @@ def tools():
 
 
 class FakeHTTP:
-    def __init__(self, models=None, replies=()):
+    """replies: list of (status, body) served in order, or a dict model -> (status, body)."""
+    def __init__(self, models=None, replies=(), by_model=None):
+        import threading
         self.models = models or []
         self.replies = list(replies)
+        self.by_model = by_model or {}
         self.gets, self.posts = [], []
+        self.lock = threading.Lock()
 
     def get(self, url, headers):
         self.gets.append({"url": url, "headers": headers})
         return SimpleNamespace(status_code=200, json=lambda: {"models": self.models}, text="")
 
     def post(self, url, headers, json, timeout=None):
-        self.posts.append({"url": url, "headers": headers, "json": copy.deepcopy(json)})
-        status, body = self.replies.pop(0)
+        with self.lock:
+            self.posts.append({"url": url, "headers": headers, "json": copy.deepcopy(json)})
+            name = url.split("/models/")[1].split(":")[0]
+            if name in self.by_model:
+                status, body = self.by_model[name]
+            else:
+                status, body = self.replies.pop(0)
         return SimpleNamespace(status_code=status, json=lambda: body, text=str(body))
 
 
@@ -50,6 +59,8 @@ def test_pick_model_prefers_newest_stable_flash():
 
 
 def test_tool_loop_native_format(tools):
+    from app.chat import gemini
+    gemini._model_cache.clear()
     sig = "opaque-thought-signature"
     http = FakeHTTP(models=[model("gemini-3.1-flash")], replies=[
         (200, {"candidates": [{"content": {"role": "model", "parts": [
@@ -113,26 +124,41 @@ def test_thinking_setting_retried_without_when_rejected(tools):
 
 
 def test_check_reports_without_key(tools):
+    from app.chat import gemini
+    gemini._model_cache.clear()
     http = FakeHTTP(models=[model("gemini-3.1-flash")],
                     replies=[(200, {"candidates": [{"content": {"parts": [{"text": "ok"}]}}]})])
     out = GeminiProvider(tools, "AQ.secret-key", http=http).check()
     assert out["ok"] and out["model"] == "gemini-3.1-flash" and "secret" not in str(out)
 
 
-def test_falls_back_to_next_model_when_overloaded(tools):
+OK = (200, {"candidates": [{"content": {"parts": [{"text": "ok"}]}}]})
+
+
+def test_first_request_races_models_and_remembers_winner(tools):
     from app.chat import gemini
     gemini._model_cache.clear()
-    http = FakeHTTP(models=[model("gemini-3.8-flash"), model("gemini-3.6-flash"), model("gemini-3.5-flash")],
-                    replies=[(503, {"error": {"message": "high demand"}}),
-                             (200, {"candidates": [{"content": {"parts": [{"text": "ok"}]}}]})])
+    http = FakeHTTP(models=[model("gemini-3.8-flash"), model("gemini-3.7-flash"), model("gemini-3.6-flash")],
+                    by_model={"gemini-3.8-flash": (503, {"error": "high demand"}),
+                              "gemini-3.7-flash": (503, {}), "gemini-3.6-flash": OK})
     p = GeminiProvider(tools, "AQ.key-abcdef", http=http)
     assert p.respond([{"role": "user", "content": "hi"}]).text == "ok"
-    assert [x["url"].split("/models/")[1].split(":")[0] for x in http.posts] == ["gemini-3.8-flash", "gemini-3.6-flash"]
-    # next request starts with the model that worked
-    http2 = FakeHTTP(models=[model("gemini-3.8-flash"), model("gemini-3.6-flash")],
-                     replies=[(200, {"candidates": [{"content": {"parts": [{"text": "again"}]}}]})])
+    assert gemini._model_cache["abcdef"] == "gemini-3.6-flash"
+    # the next request goes straight to the winner, no race and no model listing
+    http2 = FakeHTTP(by_model={"gemini-3.6-flash": OK})
     GeminiProvider(tools, "AQ.key-abcdef", http=http2).respond([{"role": "user", "content": "hi"}])
-    assert "gemini-3.6-flash" in http2.posts[0]["url"]
+    assert len(http2.posts) == 1 and "gemini-3.6-flash" in http2.posts[0]["url"] and http2.gets == []
+    gemini._model_cache.clear()
+
+
+def test_known_model_failing_falls_back(tools):
+    from app.chat import gemini
+    gemini._model_cache.clear()
+    gemini._model_cache["k3k3k3"] = "gemini-3.6-flash"
+    http = FakeHTTP(models=[model("gemini-3.8-flash"), model("gemini-3.6-flash")],
+                    by_model={"gemini-3.6-flash": (503, {}), "gemini-3.8-flash": OK})
+    assert GeminiProvider(tools, "AQ.k3k3k3", http=http).respond([{"role": "user", "content": "x"}]).text == "ok"
+    assert gemini._model_cache["k3k3k3"] == "gemini-3.8-flash"
     gemini._model_cache.clear()
 
 
@@ -140,6 +166,7 @@ def test_all_models_failing_raises(tools):
     from app.chat import gemini
     gemini._model_cache.clear()
     http = FakeHTTP(models=[model("gemini-3.8-flash"), model("gemini-3.6-flash")],
-                    replies=[(503, {}), (429, {})])
+                    by_model={"gemini-3.8-flash": (503, {}), "gemini-3.6-flash": (429, {})})
     with pytest.raises(RuntimeError, match="unavailable"):
         GeminiProvider(tools, "AQ.k2", http=http).respond([{"role": "user", "content": "hi"}])
+    gemini._model_cache.clear()

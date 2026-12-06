@@ -21,6 +21,7 @@ BASE = "https://generativelanguage.googleapis.com/v1beta"
 _model_cache: dict[str, str] = {}          # key suffix -> model that last worked
 RETRYABLE = {404, 429, 500, 503, 504}      # overloaded, rate-limited or retired model
 MAX_FALLBACKS = 4
+RACE_WIDTH = 3                             # models tried in parallel before one is known to work
 
 
 def rank_models(models: list[dict[str, Any]]) -> list[str]:
@@ -63,7 +64,8 @@ class GeminiProvider(Provider):
             # Fail fast on a slow model and move to the next one (see _generate).
             http = httpx.Client(timeout=httpx.Timeout(12.0, connect=5.0))
         self.http = http
-        self.pinned = model                      # LLM_MODEL set: use only that model
+        self.pinned = model                      # LLM_MODEL: tried first, others as fallback
+        self.strict = False                      # True = never fall back (tests, diagnostics)
         self.model = model
         self._ranked: list[str] | None = None
         self.tool_decl = [{"functionDeclarations": [
@@ -120,7 +122,7 @@ class GeminiProvider(Provider):
         return {"x-goog-api-key": self.api_key, "Content-Type": "application/json"}
 
     def _candidates(self) -> list[str]:
-        if self.pinned:
+        if self.pinned and self.strict:
             return [self.pinned]
         if self._ranked is None:
             r = self.http.get(f"{BASE}/models?pageSize=200", headers=self.headers)
@@ -129,20 +131,80 @@ class GeminiProvider(Provider):
             self._ranked = rank_models(r.json().get("models", []))
             if not self._ranked:
                 raise RuntimeError("No Gemini model available to this key supports text generation.")
-        cached = _model_cache.get(self.api_key[-6:])
-        order = ([cached] if cached in self._ranked else []) + [m for m in self._ranked if m != cached]
+        cached = _model_cache.get(self.api_key[-6:]) or self.pinned
+        order = ([cached] if cached else []) + [m for m in self._ranked if m != cached]
         return order[:MAX_FALLBACKS]
+
+    def _ordered_models(self):
+        """Known-good or configured model first (no listing needed), then ranked fallbacks."""
+        first = _model_cache.get(self.api_key[-6:]) or self.pinned
+        count = 0
+        if first:
+            yield first
+            count += 1
+        if self.pinned and self.strict:
+            return
+        for m in self._candidates():
+            if m != first and count < MAX_FALLBACKS:
+                count += 1
+                yield m
 
     def _ensure_model(self) -> str:
         if not self.model:
             self.model = self._candidates()[0]
         return self.model
 
+    def _race(self, models: list[str], body: dict[str, Any]) -> dict[str, Any] | None:
+        """Send the same request to several models at once; keep the first good answer.
+
+        Used only until a working model is known on this server instance, so an
+        overloaded "newest" model costs one parallel request instead of a timeout
+        per question.
+        """
+        import httpx
+        from concurrent.futures import FIRST_COMPLETED, ThreadPoolExecutor, wait
+
+        def call(model: str):
+            try:
+                r = self.http.post(f"{BASE}/models/{model}:generateContent", headers=self.headers, json=body)
+                return model, r
+            except (httpx.HTTPError, Exception):   # timeout or network error: treat as no answer
+                return model, None
+
+        pool = ThreadPoolExecutor(max_workers=len(models))
+        pending = {pool.submit(call, m) for m in models}
+        try:
+            while pending:
+                done, pending = wait(pending, return_when=FIRST_COMPLETED)
+                for fut in done:
+                    model, r = fut.result()
+                    if r is not None and r.status_code < 400:
+                        self.model = model
+                        _model_cache[self.api_key[-6:]] = model
+                        print(f"Gemini model in use: {model}")
+                        return r.json()
+            return None
+        finally:
+            pool.shutdown(wait=False, cancel_futures=True)
+
     def _generate(self, body_for: Any) -> dict[str, Any]:
         """POST generateContent, moving to the next model if one is overloaded or gone."""
         import httpx
         errors = []
-        for model in self._candidates():
+        if not self.pinned and self.api_key[-6:] not in _model_cache:
+            body = body_for()
+            if self.thinking:
+                data = self._race(self._candidates()[:RACE_WIDTH], body)
+                if data is not None:
+                    return data
+                self.thinking = False      # maybe the thinking setting was rejected everywhere
+                data = self._race(self._candidates()[:RACE_WIDTH], body_for())
+            else:
+                data = self._race(self._candidates()[:RACE_WIDTH], body)
+            if data is not None:
+                return data
+            errors.append("no model answered the first request")
+        for model in self._ordered_models():
             self.model = model
             for _ in range(2):                       # second try only if thinking was rejected
                 try:

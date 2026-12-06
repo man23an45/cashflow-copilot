@@ -94,6 +94,8 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
             return {"ok": False, "error": repr(exc)[:300]}
         if hasattr(provider, "check"):
             provider.thinking = thinking
+            if model:
+                provider.strict = True
             return provider.check(model=model[:80], list_models=models, timeout=min(timeout, 55))
         return {"ok": True, "provider": provider.name}
 
