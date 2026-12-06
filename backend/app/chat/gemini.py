@@ -73,10 +73,21 @@ class GeminiProvider(Provider):
                 cfg["thinkingConfig"] = {"thinkingLevel": "low"}
         return cfg
 
-    def check(self) -> dict[str, Any]:
+    def available_models(self) -> list[str]:
+        r = self.http.get(f"{BASE}/models?pageSize=200", headers=self.headers)
+        if r.status_code >= 400:
+            return []
+        return sorted(m["name"].removeprefix("models/") for m in r.json().get("models", [])
+                      if "generateContent" in m.get("supportedGenerationMethods", []))
+
+    def check(self, model: str = "", list_models: bool = False, timeout: float = 25) -> dict[str, Any]:
         """Diagnostics for /api/ai-check: which model, how fast, any error (never the key)."""
         import time
         out: dict[str, Any] = {"provider": "gemini"}
+        if model:
+            self.model = model
+        if list_models:
+            out["models"] = self.available_models()
         t0 = time.time()
         try:
             out["model"] = self._ensure_model()
@@ -84,7 +95,7 @@ class GeminiProvider(Provider):
             t1 = time.time()
             r = self.http.post(f"{BASE}/models/{self.model}:generateContent", headers=self.headers, json={
                 "contents": [{"role": "user", "parts": [{"text": "Reply with the single word: ok"}]}],
-                "generationConfig": self._gen_config()})
+                "generationConfig": self._gen_config()}, timeout=timeout)
             out["generate_seconds"] = round(time.time() - t1, 2)
             out["status"] = r.status_code
             out["ok"] = r.status_code < 400

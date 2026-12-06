@@ -30,7 +30,7 @@ class FakeHTTP:
         self.gets.append({"url": url, "headers": headers})
         return SimpleNamespace(status_code=200, json=lambda: {"models": self.models}, text="")
 
-    def post(self, url, headers, json):
+    def post(self, url, headers, json, timeout=None):
         self.posts.append({"url": url, "headers": headers, "json": copy.deepcopy(json)})
         status, body = self.replies.pop(0)
         return SimpleNamespace(status_code=status, json=lambda: body, text=str(body))

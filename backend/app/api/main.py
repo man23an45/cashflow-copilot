@@ -85,14 +85,16 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
         return {"status": "ok", "provider": config.provider_settings()["label"]}
 
     @api.get("/ai-check")
-    def ai_check() -> dict[str, Any]:
+    def ai_check(model: str = "", models: bool = False, thinking: bool = True,
+                 timeout: float = 25) -> dict[str, Any]:
         """Is the configured AI reachable? Reports model and timing, never the key."""
         try:
             provider = factory(TransactionStore())
         except Exception as exc:
             return {"ok": False, "error": repr(exc)[:300]}
         if hasattr(provider, "check"):
-            return provider.check()
+            provider.thinking = thinking
+            return provider.check(model=model[:80], list_models=models, timeout=min(timeout, 55))
         return {"ok": True, "provider": provider.name}
 
     @api.get("/sample")
