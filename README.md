@@ -25,12 +25,13 @@ Set `LLM_PROVIDER` in `.env` locally, or in Vercel → Project → Settings → 
 | `LLM_PROVIDER` | Cost | Needs |
 |---|---|---|
 | *(unset)* / `rules` | Free, no AI | nothing; understands common questions only |
-| `gemini` | Free tier, then paid | `GEMINI_API_KEY`, `LLM_MODEL` |
+| `gemini` | Free tier, then paid | `GEMINI_API_KEY` (new `AQ.` keys work); `LLM_MODEL` optional |
 | `groq` | Free tier, then paid | `GROQ_API_KEY` |
 | `openrouter` | Free models available | `OPENROUTER_API_KEY` |
 | `ollama` | Free, runs on your computer (local only) | Ollama running, `LLM_MODEL` |
 | `anthropic` | Paid | `ANTHROPIC_API_KEY` |
 
+If the AI service fails, the app answers that question in free mode instead of erroring.
 See `backend/app/config.py` for all options.
 
 ## Run locally

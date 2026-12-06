@@ -4,7 +4,8 @@ Choosing the AI "brain" (LLM_PROVIDER):
 
   rules       No AI, free. Default when no key is set.
   anthropic   Claude. Needs ANTHROPIC_API_KEY. Model: CLAUDE_MODEL.
-  gemini      Google Gemini (has a free tier). Needs GEMINI_API_KEY and LLM_MODEL.
+  gemini      Google Gemini (has a free tier). Needs GEMINI_API_KEY; LLM_MODEL optional
+              (the newest Flash model the key can use is picked automatically).
   groq        Groq-hosted open models (free tier). Needs GROQ_API_KEY.
   openrouter  OpenRouter (has free models). Needs OPENROUTER_API_KEY.
   ollama      Models on your own computer, free. Needs LLM_MODEL; Ollama running.
@@ -50,7 +51,19 @@ def provider_settings() -> dict[str, str]:
     env = os.environ
     choice = env.get("LLM_PROVIDER", "").strip().lower()
     if not choice:
-        choice = "anthropic" if env.get("ANTHROPIC_API_KEY") else "rules"
+        choice = ("anthropic" if env.get("ANTHROPIC_API_KEY") else
+                  "gemini" if env.get("GEMINI_API_KEY") else "rules")
+    if choice == "gemini":
+        return {"provider": "gemini", "label": "gemini",
+                "api_key": env.get("GEMINI_API_KEY") or env.get("LLM_API_KEY", ""),
+                "model": env.get("LLM_MODEL", "")}
+    if choice == "gemini_openai":   # Gemini's OpenAI-compatible route (older AIza keys only)
+        choice = "gemini"
+        base, key_var, model = PRESETS["gemini"]
+        return {"provider": "openai_compat", "label": "gemini",
+                "base_url": env.get("LLM_BASE_URL") or base,
+                "api_key": env.get(key_var) or env.get("LLM_API_KEY", ""),
+                "model": env.get("LLM_MODEL") or model}
     if choice == "anthropic":
         return {"provider": "anthropic", "label": "anthropic",
                 "model": env.get("LLM_MODEL") or MODEL}

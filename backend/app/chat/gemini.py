@@ -1,0 +1,109 @@
+"""Google Gemini via its native REST API (generateContent with function calling).
+
+Native rather than Gemini's OpenAI-compatible route because the newer AI Studio
+keys (prefix "AQ.") are accepted on the native endpoint via the x-goog-api-key
+header but rejected on the OpenAI-compatible one.
+
+If LLM_MODEL is not set, the newest stable "flash" model that this key can use
+is picked from the models list.
+"""
+from __future__ import annotations
+
+import json
+import re
+from typing import Any
+
+from app import config
+from app.chat.agent import Provider, Reply, for_model, system_prompt
+from app.chat.tools import TOOL_SCHEMAS, ToolRunner
+
+BASE = "https://generativelanguage.googleapis.com/v1beta"
+_model_cache: dict[str, str] = {}
+
+
+def pick_model(models: list[dict[str, Any]]) -> str | None:
+    """Prefer the newest stable Flash model that supports generateContent."""
+    usable = []
+    for m in models:
+        name = m.get("name", "").removeprefix("models/")
+        if "generateContent" not in m.get("supportedGenerationMethods", []):
+            continue
+        if re.search(r"image|tts|audio|live|embed|vision|thinking-exp|learnlm|gemma|robotics|computer", name):
+            continue
+        usable.append(name)
+
+    def rank(name: str) -> tuple:
+        version = tuple(int(x) for x in re.findall(r"\d+", name.split("-")[1])) if "-" in name else ()
+        return ("flash" in name, "preview" not in name and "exp" not in name,
+                "lite" not in name, version, name)
+
+    return max(usable, key=rank) if usable else None
+
+
+class GeminiProvider(Provider):
+    name = "gemini"
+
+    def __init__(self, tools: ToolRunner, api_key: str, model: str = "", http: Any | None = None):
+        super().__init__(tools)
+        if not api_key:
+            raise ValueError("Set GEMINI_API_KEY.")
+        self.api_key = api_key
+        if http is None:
+            import httpx
+            http = httpx.Client(timeout=60)
+        self.http = http
+        self.model = model or _model_cache.get(api_key[-6:], "")
+        self.tool_decl = [{"functionDeclarations": [
+            {"name": t["name"], "description": t["description"],
+             "parametersJsonSchema": t["input_schema"]} for t in TOOL_SCHEMAS]}]
+
+    @property
+    def headers(self) -> dict[str, str]:
+        return {"x-goog-api-key": self.api_key, "Content-Type": "application/json"}
+
+    def _ensure_model(self) -> str:
+        if self.model:
+            return self.model
+        r = self.http.get(f"{BASE}/models?pageSize=200", headers=self.headers)
+        if r.status_code >= 400:
+            raise RuntimeError(f"Gemini API error {r.status_code} listing models: {r.text[:300]}")
+        chosen = pick_model(r.json().get("models", []))
+        if not chosen:
+            raise RuntimeError("No Gemini model available to this key supports text generation.")
+        self.model = _model_cache[self.api_key[-6:]] = chosen
+        return chosen
+
+    def respond(self, history: list[dict[str, str]]) -> Reply:
+        model = self._ensure_model()
+        contents: list[dict[str, Any]] = [
+            {"role": "model" if m["role"] == "assistant" else "user", "parts": [{"text": m["content"]}]}
+            for m in history]
+        calls: list[dict[str, Any]] = []
+        for _ in range(config.MAX_TOOL_ROUNDS):
+            r = self.http.post(f"{BASE}/models/{model}:generateContent", headers=self.headers, json={
+                "systemInstruction": {"parts": [{"text": system_prompt()}]},
+                "contents": contents,
+                "tools": self.tool_decl,
+                "generationConfig": {"maxOutputTokens": config.MAX_TOKENS},
+            })
+            if r.status_code >= 400:
+                raise RuntimeError(f"Gemini API error {r.status_code}: {r.text[:300]}")
+            cands = r.json().get("candidates") or []
+            if not cands:
+                return Reply("Sorry, I couldn't answer that one. Could you rephrase it?", calls)
+            content = cands[0].get("content") or {"role": "model", "parts": []}
+            parts = content.get("parts") or []
+            fcalls = [p["functionCall"] for p in parts if "functionCall" in p]
+            if not fcalls:
+                text = "".join(p.get("text", "") for p in parts if not p.get("thought")).strip()
+                return Reply(text or "Sorry, I couldn't answer that one.", calls)
+            # send the model turn back unchanged (keeps thought signatures Gemini requires)
+            contents.append({"role": "model", "parts": parts})
+            responses = []
+            for fc in fcalls:
+                out = self._run(fc["name"], fc.get("args") or {}, calls)
+                text = for_model(out)
+                payload = json.loads(text) if not text.endswith("(truncated)") else {"result": text}
+                responses.append({"functionResponse": {"name": fc["name"], "response": payload}})
+            contents.append({"role": "user", "parts": responses})
+        return Reply("Sorry, I couldn't finish working that out. Could you ask in a simpler way?", calls)

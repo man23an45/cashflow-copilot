@@ -91,5 +91,8 @@ def test_provider_selection(monkeypatch, tools):
     s = config.provider_settings()
     assert s["base_url"] == "https://api.groq.com/openai/v1" and s["model"] == "llama-3.3-70b-versatile"
     monkeypatch.setenv("LLM_PROVIDER", "gemini")
-    monkeypatch.setenv("LLM_MODEL", "some-gemini-model")
-    assert config.provider_settings()["base_url"].startswith("https://generativelanguage.googleapis.com")
+    monkeypatch.setenv("GEMINI_API_KEY", "AQ.test")
+    s = config.provider_settings()
+    assert s["provider"] == "gemini" and s["api_key"] == "AQ.test" and s["model"] == ""
+    monkeypatch.delenv("LLM_PROVIDER")
+    assert config.provider_settings()["provider"] == "gemini"     # picked up from the key alone

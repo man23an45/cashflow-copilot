@@ -18,6 +18,8 @@ from pydantic import BaseModel, Field
 
 from app import config
 from app.chat.agent import Provider, make_provider
+from app.chat.rules import RulesProvider
+from app.chat.tools import ToolRunner
 from app.store import TransactionStore
 
 MAX_STATEMENT_BYTES = 2 * 1024 * 1024        # per file
@@ -111,14 +113,19 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
     @api.post("/chat", response_model=ChatOut)
     def chat(body: ChatIn) -> ChatOut:
         store = _store_from(body.statements)
-        provider = factory(store)
         history = [t.model_dump() for t in body.history[-MAX_HISTORY:]]
         history.append({"role": "user", "content": body.message})
         try:
+            provider = factory(store)
             reply = provider.respond(history)
-        except RuntimeError as exc:          # upstream AI API error
-            raise HTTPException(502, str(exc)) from exc
-        return ChatOut(reply=reply.text, tool_calls=reply.tool_calls, provider=provider.name)
+            name = provider.name
+        except Exception as exc:  # AI misconfigured or its API failed: answer in free mode
+            print(f"AI provider failed, using free mode: {exc!r}"[:500])
+            reply = RulesProvider(ToolRunner(store)).respond(history)
+            reply.text = ("(The AI service didn't respond, so this answer comes from free mode.)\n\n"
+                          + reply.text)
+            name = "rules"
+        return ChatOut(reply=reply.text, tool_calls=reply.tool_calls, provider=name)
 
     app.include_router(api)
     return app

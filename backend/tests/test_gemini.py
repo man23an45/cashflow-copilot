@@ -1,0 +1,95 @@
+import copy
+import json
+from types import SimpleNamespace
+
+import pytest
+from fastapi.testclient import TestClient
+
+from app.api.main import create_app
+from app.chat.gemini import GeminiProvider, pick_model
+from app.chat.tools import ToolRunner
+from app.store import TransactionStore
+
+SAMPLE = "app/sample_data/sample_statement.csv"
+
+
+@pytest.fixture
+def tools():
+    s = TransactionStore()
+    s.add_csv(SAMPLE)
+    return ToolRunner(s)
+
+
+class FakeHTTP:
+    def __init__(self, models=None, replies=()):
+        self.models = models or []
+        self.replies = list(replies)
+        self.gets, self.posts = [], []
+
+    def get(self, url, headers):
+        self.gets.append({"url": url, "headers": headers})
+        return SimpleNamespace(status_code=200, json=lambda: {"models": self.models}, text="")
+
+    def post(self, url, headers, json):
+        self.posts.append({"url": url, "headers": headers, "json": copy.deepcopy(json)})
+        status, body = self.replies.pop(0)
+        return SimpleNamespace(status_code=status, json=lambda: body, text=str(body))
+
+
+def model(name, methods=("generateContent",)):
+    return {"name": f"models/{name}", "supportedGenerationMethods": list(methods)}
+
+
+def test_pick_model_prefers_newest_stable_flash():
+    models = [model("gemini-2.5-flash"), model("gemini-3.1-flash"), model("gemini-3.1-flash-lite"),
+              model("gemini-3.2-flash-preview"), model("gemini-3.1-pro"),
+              model("gemini-3.1-flash-image"), model("text-embedding-004", ("embedContent",))]
+    assert pick_model(models) == "gemini-3.1-flash"
+    assert pick_model([model("gemini-3.1-pro")]) == "gemini-3.1-pro"
+    assert pick_model([]) is None
+
+
+def test_tool_loop_native_format(tools):
+    sig = "opaque-thought-signature"
+    http = FakeHTTP(models=[model("gemini-3.1-flash")], replies=[
+        (200, {"candidates": [{"content": {"role": "model", "parts": [
+            {"functionCall": {"name": "get_cash_position", "args": {}}, "thoughtSignature": sig}]}}]}),
+        (200, {"candidates": [{"content": {"role": "model", "parts": [
+            {"text": "thinking...", "thought": True},
+            {"text": "You have ₹5,18,359.25."}]}}]}),
+    ])
+    p = GeminiProvider(tools, api_key="AQ.fake-key-123456", http=http)
+    r = p.respond([{"role": "user", "content": "cash?"}])
+    assert r.text == "You have ₹5,18,359.25."                   # thought parts hidden
+    assert r.tool_calls[0]["name"] == "get_cash_position"
+    first, second = http.posts
+    assert first["url"].endswith("/models/gemini-3.1-flash:generateContent")
+    assert first["headers"]["x-goog-api-key"] == "AQ.fake-key-123456"
+    assert "Authorization" not in first["headers"]
+    decl = first["json"]["tools"][0]["functionDeclarations"][0]
+    assert "parametersJsonSchema" in decl
+    model_turn, tool_turn = second["json"]["contents"][-2:]
+    assert model_turn["parts"][0]["thoughtSignature"] == sig      # sent back unchanged
+    fr = tool_turn["parts"][0]["functionResponse"]
+    assert fr["name"] == "get_cash_position" and fr["response"]["balance"]["value"] == "518359.25"
+
+
+def test_history_roles_mapped(tools):
+    http = FakeHTTP(replies=[(200, {"candidates": [{"content": {"parts": [{"text": "ok"}]}}]})])
+    GeminiProvider(tools, "AQ.k", model="m", http=http).respond(
+        [{"role": "user", "content": "a"}, {"role": "assistant", "content": "b"}, {"role": "user", "content": "c"}])
+    assert [c["role"] for c in http.posts[0]["json"]["contents"]] == ["user", "model", "user"]
+    assert http.gets == []                                        # model given, no lookup
+
+
+def test_api_falls_back_to_free_mode_on_ai_error(tools):
+    def factory(store):
+        http = FakeHTTP(replies=[(401, {"error": "ACCESS_TOKEN_TYPE_UNSUPPORTED"})])
+        return GeminiProvider(ToolRunner(store), "AQ.bad", model="m", http=http)
+
+    c = TestClient(create_app(provider_factory=factory))
+    text = open(SAMPLE).read()
+    r = c.post("/api/chat", json={"message": "How much cash do I have?",
+                                  "statements": [{"name": "s.csv", "text": text}]}).json()
+    assert r["provider"] == "rules"
+    assert "free mode" in r["reply"] and "₹5,18,359.25" in r["reply"]

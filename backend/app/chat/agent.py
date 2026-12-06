@@ -177,6 +177,9 @@ def make_provider(store: TransactionStore, client: Any | None = None) -> Provide
     p = config.provider_settings()
     if p["provider"] == "anthropic":
         return AnthropicProvider(tools, model=p["model"])
+    if p["provider"] == "gemini":
+        from app.chat.gemini import GeminiProvider
+        return GeminiProvider(tools, api_key=p["api_key"], model=p["model"])
     if p["provider"] == "openai_compat":
         return OpenAICompatProvider(tools, p["base_url"], p["api_key"], p["model"], label=p["label"])
     return RulesProvider(tools)
