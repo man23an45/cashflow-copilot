@@ -137,8 +137,9 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
         except Exception as exc:  # AI misconfigured or its API failed: answer in free mode
             print(f"AI provider failed, using free mode: {exc!r}"[:500])
             reply = RulesProvider(ToolRunner(store)).respond(history)
-            reply.text = ("(The AI service didn't respond, so this answer comes from free mode.)\n\n"
-                          + reply.text)
+            why = ("The AI's usage limit has been reached for now"
+                   if "quota" in str(exc).lower() else "The AI service didn't respond")
+            reply.text = f"({why}, so this answer comes from free mode.)\n\n" + reply.text
             name = "rules"
         return ChatOut(reply=reply.text, tool_calls=reply.tool_calls, provider=name)
 

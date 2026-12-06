@@ -42,7 +42,8 @@ class FakeHTTP:
                 status, body = self.by_model[name]
             else:
                 status, body = self.replies.pop(0)
-        return SimpleNamespace(status_code=status, json=lambda: body, text=str(body))
+        import json as _json
+        return SimpleNamespace(status_code=status, json=lambda: body, text=_json.dumps(body))
 
 
 def model(name, methods=("generateContent",)):
@@ -170,3 +171,38 @@ def test_all_models_failing_raises(tools):
     with pytest.raises(RuntimeError, match="unavailable"):
         GeminiProvider(tools, "AQ.k2", http=http).respond([{"role": "user", "content": "hi"}])
     gemini._model_cache.clear()
+
+
+def test_quota_error_stops_fallback_and_cools_down(tools):
+    from app.chat import gemini
+    gemini._model_cache.clear(); gemini._cooldown_until.clear()
+    quota = (429, {"error": {"message": "You exceeded your current quota", "details": [
+        {"@type": "type.googleapis.com/google.rpc.RetryInfo", "retryDelay": "42s"}]}})
+    http = FakeHTTP(models=[model("gemini-3.6-flash"), model("gemini-3.5-flash")],
+                    by_model={"gemini-3.6-flash": quota, "gemini-3.5-flash": OK})
+    p = GeminiProvider(tools, "AQ.quota1", model="gemini-3.6-flash", http=http)
+    with pytest.raises(gemini.QuotaExceeded):
+        p.respond([{"role": "user", "content": "hi"}])
+    assert len(http.posts) == 1                     # did not burn quota on other models
+    # within the cooldown no request is made at all
+    http2 = FakeHTTP(by_model={"gemini-3.6-flash": OK})
+    with pytest.raises(gemini.QuotaExceeded):
+        GeminiProvider(tools, "AQ.quota1", model="gemini-3.6-flash", http=http2).respond(
+            [{"role": "user", "content": "hi"}])
+    assert http2.posts == []
+    gemini._cooldown_until.clear()
+
+
+def test_api_explains_quota_fallback(tools):
+    from app.chat import gemini
+    gemini._cooldown_until.clear()
+
+    def factory(store):
+        http = FakeHTTP(by_model={"m": (429, {"error": {"message": "exceeded your current quota"}})})
+        return GeminiProvider(ToolRunner(store), "AQ.quota2", model="m", http=http)
+
+    c = TestClient(create_app(provider_factory=factory))
+    r = c.post("/api/chat", json={"message": "How much cash do I have?",
+                                  "statements": [{"name": "s.csv", "text": open(SAMPLE).read()}]}).json()
+    assert "usage limit" in r["reply"] and r["provider"] == "rules"
+    gemini._cooldown_until.clear()

@@ -22,6 +22,16 @@ _model_cache: dict[str, str] = {}          # key suffix -> model that last worke
 RETRYABLE = {404, 429, 500, 503, 504}      # overloaded, rate-limited or retired model
 MAX_FALLBACKS = 4
 RACE_WIDTH = 3                             # models tried in parallel before one is known to work
+_cooldown_until: dict[str, float] = {}     # key suffix -> time when quota errors may have cleared
+
+
+class QuotaExceeded(RuntimeError):
+    """Gemini says the key's quota is used up; don't retry other models for a while."""
+
+
+def _retry_seconds(body: str) -> float:
+    m = re.search(r'"retryDelay":\s*"(\d+(?:\.\d+)?)s"', body)
+    return min(float(m.group(1)), 3600.0) if m else 300.0
 
 
 def rank_models(models: list[dict[str, Any]]) -> list[str]:
@@ -178,6 +188,8 @@ class GeminiProvider(Provider):
                 done, pending = wait(pending, return_when=FIRST_COMPLETED)
                 for fut in done:
                     model, r = fut.result()
+                    if r is not None and r.status_code == 429 and "quota" in r.text.lower():
+                        _cooldown_until[self.api_key[-6:]] = __import__("time").time() + _retry_seconds(r.text)
                     if r is not None and r.status_code < 400:
                         self.model = model
                         _model_cache[self.api_key[-6:]] = model
@@ -189,7 +201,12 @@ class GeminiProvider(Provider):
 
     def _generate(self, body_for: Any) -> dict[str, Any]:
         """POST generateContent, moving to the next model if one is overloaded or gone."""
+        import time
+
         import httpx
+        k = self.api_key[-6:]
+        if _cooldown_until.get(k, 0) > time.time():
+            raise QuotaExceeded("Gemini quota exhausted; waiting before trying again.")
         errors = []
         if not self.pinned and self.api_key[-6:] not in _model_cache:
             body = body_for()
@@ -203,6 +220,8 @@ class GeminiProvider(Provider):
                 data = self._race(self._candidates()[:RACE_WIDTH], body)
             if data is not None:
                 return data
+            if _cooldown_until.get(k, 0) > time.time():
+                raise QuotaExceeded("Gemini quota exceeded on every model tried.")
             errors.append("no model answered the first request")
         for model in self._ordered_models():
             self.model = model
@@ -216,6 +235,10 @@ class GeminiProvider(Provider):
                 if r.status_code == 400 and self.thinking and "think" in r.text.lower():
                     self.thinking = False
                     continue
+                if r.status_code == 429 and "quota" in r.text.lower():
+                    # Quota is per project: other models will refuse too. Stop and cool down.
+                    _cooldown_until[k] = time.time() + _retry_seconds(r.text)
+                    raise QuotaExceeded(f"Gemini quota exceeded on {model}: {r.text[:200]}")
                 if r.status_code in RETRYABLE:
                     errors.append(f"{model}: {r.status_code}")
                     break
