@@ -17,7 +17,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from app import config
-from app.chat.agent import Provider, make_provider
+from app.chat.agent import Provider, answer, make_provider
 from app.chat.rules import RulesProvider
 from app.chat.tools import ToolRunner
 from app.store import TransactionStore
@@ -132,7 +132,7 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
         history.append({"role": "user", "content": body.message})
         try:
             provider = factory(store)
-            reply = provider.respond(history)
+            reply = answer(provider, history)
             name = provider.name
         except Exception as exc:  # AI misconfigured or its API failed: answer in free mode
             print(f"AI provider failed, using free mode: {exc!r}"[:500])

@@ -28,9 +28,10 @@ owners understand their cash flow from their own bank statements.
 Today's date is {today}.
 
 Rules you always follow:
-1. Every figure you state must come from a tool result in this conversation. Never estimate, \
-recall or calculate amounts yourself. If you need a total, a comparison or a period you don't \
-have, call a tool. If no tool can give it, say so.
+1. Every figure you state must come from a tool result in THIS turn, or appear word for word \
+in an earlier answer. Never estimate, recall, add, subtract or otherwise calculate amounts \
+yourself, not even simple sums. If you need a total, a comparison or a period, call a tool \
+again now. If no tool can give it, say so.
 2. Use the "display" strings from tool results for money (Indian format, e.g. ₹1,25,000.00).
 3. Say which period your answer covers. If the question is about dates outside the loaded \
 data, say what period you do have.
@@ -185,6 +186,39 @@ def make_provider(store: TransactionStore, client: Any | None = None) -> Provide
     return RulesProvider(tools)
 
 
+def answer(provider: Provider, history: list[dict[str, str]]) -> Reply:
+    """Get a reply and check that every rupee amount in it is traceable (see verify.py).
+
+    If not, give the model one chance to fix it; if it still can't, flag the answer.
+    Free rules mode only writes figures from tool results, so it is not re-checked.
+    """
+    from app.chat.verify import untraced
+
+    reply = provider.respond(history)
+    if provider.name == "rules":
+        return reply
+    prior = history[:-1] + [{"role": "user", "content": history[-1]["content"]}]
+    bad = untraced(reply.text, reply.tool_calls, prior)
+    if not bad:
+        return reply
+    print(f"Untraced amounts from {provider.name}: {bad}")
+    retry_history = history + [
+        {"role": "assistant", "content": reply.text},
+        {"role": "user", "content": (
+            "Check your last answer: these amounts did not come from a tool result: "
+            + ", ".join(bad) + ". Call the tools to get the figures you need, or leave them out. "
+            "Never calculate amounts yourself. Reply with the corrected answer only.")},
+    ]
+    second = provider.respond(retry_history)
+    calls = reply.tool_calls + second.tool_calls
+    still = untraced(second.text, calls, prior)
+    if still:
+        print(f"Still untraced after retry: {still}")
+        second.text += ("\n\n⚠ I couldn't verify these figures against your data, so treat them "
+                        "with caution: " + ", ".join(still) + ".")
+    return Reply(second.text, calls)
+
+
 class CashflowCopilot:
     """One conversation (used by the terminal chat and tests)."""
 
@@ -198,7 +232,7 @@ class CashflowCopilot:
 
     def ask(self, user_message: str) -> str:
         self.history.append({"role": "user", "content": user_message})
-        reply = self.provider.respond(self.history)
+        reply = answer(self.provider, self.history)
         self.history.append({"role": "assistant", "content": reply.text})
         self.tool_calls.extend(reply.tool_calls)
         return reply.text
