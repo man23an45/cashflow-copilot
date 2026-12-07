@@ -64,6 +64,7 @@ def for_model(output: dict[str, Any]) -> str:
 class Reply:
     text: str
     tool_calls: list[dict[str, Any]] = field(default_factory=list)
+    confident: bool = True      # free mode sets False when it didn't really answer
 
 
 class Provider:

@@ -39,6 +39,49 @@ CATEGORY_WORDS = [
 MONEY_VERBS = (r"\b(spend|spent|buy|purchase|pay|lend|lent|led|loan|give|invest|afford|hire|donate|"
                r"advance|withdraw|receive|get paid|comes? in|win|earn)\b")
 
+# Signs a question needs real understanding (reasons, advice, comparisons, several
+# parts, or a follow-up that leans on earlier messages): in hybrid mode these go to the AI.
+COMPLEX = re.compile(
+    r"\b(why|explain|compare|comparison|versus|vs\.?|should|advice|advise|recommend|suggest|"
+    r"reliab\w*|trend|pattern|unusual|anomal\w*|odd|wrong|mistake|reduce|cut down|save|improve|"
+    r"optimi[sz]e|hire|hiring|salary hike|raise|increment|per month|a month|monthly|every week|"
+    r"each month|loan|invest|tax|plan|strategy|risk|worried|concern|how come|what does|mean|"
+    r"which (client|customer|vendor|supplier|month|week|category)|most|least|average|percent|%|"
+    r"growth|grow|compared|than|both|all of|each|every)\b"
+)
+FOLLOW_UP = re.compile(r"^(and|also|what about|how about|same|then|ok|okay|so|but)\b|"
+                       r"\b(that|those|them|it|this one|these)\b")
+STRONG_INTENTS = [
+    re.compile(r"what if|delay|postpone|late|\bskip\b"),
+    re.compile(r"forecast|predict|projection|run (out|short)|next \d* ?(day|week|month)|in \d+ days|"
+               r"coming (week|month)|future|\b(30|60|90) days?\b|low cash|dip below|fall below"),
+    re.compile(r"recurring|subscriptions?\b|regular (payment|bill|cost)|fixed (cost|expense)"),
+    re.compile(r"balance|how much (cash|money) (do|have|is)|cash (do i have|right now|today)|current cash"),
+    re.compile(r"biggest|largest|\btop\b|highest|major"),
+    re.compile(r"who paid|paid me|received|receipts|\bincome\b|inflows?|customers|clients"),
+]
+
+
+def is_simple(question: str, has_history: bool = False) -> bool:
+    """True if free mode can answer this well on its own (one clear intent, no nuance)."""
+    t = question.lower().strip()
+    if len(t) > 140 or t.count("?") > 1 or COMPLEX.search(t):
+        return False
+    if has_history and len(t) < 60 and FOLLOW_UP.search(t):
+        return False
+    hits = [i for i, rx in enumerate(STRONG_INTENTS) if rx.search(t)]
+    if hits and hits[0] == 0:            # "what if …": naming a subscription or a period is fine
+        hits = [h for h in hits if h not in (1, 2)]
+    if len(hits) > 1:
+        return False
+    # "If Bluewave stops paying, will I…": a scenario free mode can't model unless it's the
+    # simple "what if…" / "can I afford to spend ₹X" shape it understands.
+    if re.search(r"\bif\b", t) and not re.match(r"\s*what if", t) and not (
+            re.search(MONEY_VERBS, t) and _amount(t)):
+        return False
+    return True
+
+
 HELP = (
     "I'm in free mode (no AI), so I understand questions like these:\n"
     "- **How much cash do I have?**\n"
@@ -125,8 +168,17 @@ class RulesProvider(Provider):
                          r"month|week|quarter|year|money (out|go)", t) or start:
                 return self._summary(start, end, label, calls)
         except ValueError as exc:
-            return Reply(str(exc), calls)
-        return Reply(HELP, calls)
+            return Reply(str(exc), calls, confident=False)
+        return Reply(HELP, calls, confident=False)
+
+    def respond_if_confident(self, history: list[dict[str, str]]) -> Reply | None:
+        """Hybrid mode: an instant free answer if this question is clearly one free mode
+        handles well; None means "send it to the AI"."""
+        q = history[-1]["content"].strip()
+        if not is_simple(q, has_history=len(history) > 1):
+            return None
+        reply = self.respond(history)
+        return reply if reply.confident else None
 
     # ---- period parsing -------------------------------------------------
     def _period(self, t: str, first: date, last: date) -> tuple[str | None, str | None, str]:
@@ -301,7 +353,7 @@ class RulesProvider(Provider):
             if amt is None:
                 return Reply("Tell me what to change, for example: **what if Acme pays 15 days late?**, "
                              "**what if I stop the Google subscription?** or **what if I spend ₹1.5 lakh "
-                             "on 10 Dec?**", calls)
+                             "on 10 Dec?**", calls, confident=False)
             incoming = bool(re.search(r"receive|get paid|comes? in|\bwin\b|earn|inflow|new client", t))
             when = _date_in(t, last) or last + timedelta(days=7)
             label = ("loan to someone" if re.search(r"\b(lend|lent|led|loan)\b", t) else
@@ -310,7 +362,8 @@ class RulesProvider(Provider):
                             "amount": float(amt if incoming else -amt), "date": when.isoformat()})
         out = self._run("run_what_if", {"changes": changes, "days": 30}, calls)
         if "error" in out:
-            return Reply(out["error"] + " Ask **what are my recurring payments?** to see the names I use.", calls)
+            return Reply(out["error"] + " Ask **what are my recurring payments?** to see the names I use.",
+                         calls, confident=False)
         s = out["scenario"]
         low = date.fromisoformat(s["lowest_on"])
         what = s["assumptions"][-1]

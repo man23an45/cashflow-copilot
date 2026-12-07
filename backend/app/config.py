@@ -13,6 +13,10 @@ Choosing the AI "brain" (LLM_PROVIDER):
   custom      Any OpenAI-compatible API: LLM_BASE_URL, LLM_API_KEY, LLM_MODEL.
 
 LLM_MODEL overrides the default model for any provider.
+
+LLM_HYBRID (default "true"): with an AI provider set, questions free mode handles
+well are answered instantly by free mode; only the rest go to the AI. Saves cost
+and time. Set "false" to send every question to the AI.
 """
 from __future__ import annotations
 
@@ -74,3 +78,8 @@ def provider_settings() -> dict[str, str]:
                 "api_key": (env.get(key_var) if key_var else "") or env.get("LLM_API_KEY", "") or "none",
                 "model": env.get("LLM_MODEL") or model}
     return {"provider": "rules", "label": "rules"}
+
+
+def hybrid_enabled() -> bool:
+    return (os.environ.get("LLM_HYBRID", "true").strip().lower() not in ("0", "false", "no", "off")
+            and provider_settings()["provider"] != "rules")

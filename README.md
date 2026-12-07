@@ -31,7 +31,12 @@ Set `LLM_PROVIDER` in `.env` locally, or in Vercel → Project → Settings → 
 | `ollama` | Free, runs on your computer (local only) | Ollama running, `LLM_MODEL` |
 | `anthropic` | Paid | `ANTHROPIC_API_KEY` |
 
-If the AI service fails, the app answers that question in free mode instead of erroring.
+**Hybrid mode (on by default when an AI is set):** questions free mode handles well
+(balance, summaries, categories, forecasts, simple what-ifs) are answered instantly
+for free; nuanced or follow-up questions go to the AI. Set `LLM_HYBRID=false` to
+send everything to the AI.
+
+If the AI service fails or hits its usage limit, the app answers in free mode instead of erroring.
 See `backend/app/config.py` for all options.
 
 ## Run locally

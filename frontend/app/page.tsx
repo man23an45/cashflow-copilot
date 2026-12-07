@@ -12,7 +12,7 @@ import {
 
 type Message =
   | { role: "user"; text: string }
-  | { role: "assistant"; text: string; toolCalls: ToolCall[] }
+  | { role: "assistant"; text: string; toolCalls: ToolCall[]; mode?: "free" | "ai" | "fallback" }
   | { role: "error"; text: string };
 
 const SUGGESTIONS = [
@@ -58,6 +58,7 @@ export default function Home() {
   const [statements, setStatements] = useState<Statement[]>([]);
   const [messages, setMessages] = useState<Message[]>([]);
   const [provider, setProvider] = useState<string | null>(null);
+  const [hybrid, setHybrid] = useState(false);
   const [input, setInput] = useState("");
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
@@ -70,7 +71,9 @@ export default function Home() {
     setStatements(saved.statements);
     setMessages(saved.messages);
     setReady(true);
-    health().then((h) => setProvider(h.provider)).catch(() => setNotice("Can't reach the server right now."));
+    health()
+      .then((h) => { setProvider(h.provider); setHybrid(!!h.hybrid); })
+      .catch(() => setNotice("Can't reach the server right now."));
   }, []);
 
   useEffect(() => { if (ready) save(statements, messages); }, [ready, statements, messages]);
@@ -124,7 +127,7 @@ export default function Home() {
     setBusy(true);
     try {
       const res = await sendMessage(q, statements, history);
-      setMessages((m) => [...m, { role: "assistant", text: res.reply, toolCalls: res.tool_calls }]);
+      setMessages((m) => [...m, { role: "assistant", text: res.reply, toolCalls: res.tool_calls, mode: res.mode }]);
     } catch (e) {
       setMessages((m) => [...m, { role: "error", text: (e as Error).message }]);
     } finally {
@@ -148,7 +151,7 @@ export default function Home() {
           <p className="muted">Ask about your money in plain language. Answers use only your statements.</p>
           {provider && (
             <span className={`badge ${provider === "rules" ? "" : "ai"}`}>
-              {provider === "rules" ? "Free mode · no AI" : `AI: ${provider}`}
+              {provider === "rules" ? "Free mode · no AI" : hybrid ? `Hybrid · free + ${provider}` : `AI: ${provider}`}
             </span>
           )}
         </div>
@@ -218,6 +221,8 @@ export default function Home() {
                 <RichText text={m.text} />
                 {chart && <ForecastChart points={chart.points} alert={chart.alert} />}
                 <ToolCalls calls={m.toolCalls} />
+                {m.mode === "free" && provider !== "rules" && <div className="answered-by">⚡ Instant answer · free mode</div>}
+                {m.mode === "ai" && <div className="answered-by">✦ Answered by AI ({provider})</div>}
               </div>
             );
           })}

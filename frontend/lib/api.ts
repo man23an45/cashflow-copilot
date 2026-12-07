@@ -38,7 +38,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return body as T;
 }
 
-export function health(): Promise<{ status: string; provider: string }> {
+export function health(): Promise<{ status: string; provider: string; hybrid?: boolean }> {
   return request("/api/health");
 }
 
@@ -57,7 +57,7 @@ export function sendMessage(
   message: string,
   statements: Statement[],
   history: Turn[],
-): Promise<{ reply: string; tool_calls: ToolCall[]; provider: string }> {
+): Promise<{ reply: string; tool_calls: ToolCall[]; provider: string; mode?: "free" | "ai" | "fallback" }> {
   return request("/api/chat", {
     method: "POST",
     headers: { "Content-Type": "application/json" },

@@ -48,6 +48,7 @@ class ChatOut(BaseModel):
     reply: str
     tool_calls: list[dict[str, Any]]
     provider: str
+    mode: str = "ai"          # "free" (answered by free mode), "ai", or "fallback" (AI failed)
 
 
 def _decode(raw: bytes) -> str:
@@ -72,7 +73,8 @@ def _store_from(statements: list[Statement]) -> TransactionStore:
     return store
 
 
-def create_app(provider_factory: Callable[[TransactionStore], Provider] | None = None) -> FastAPI:
+def create_app(provider_factory: Callable[[TransactionStore], Provider] | None = None,
+               hybrid: bool | None = None) -> FastAPI:
     app = FastAPI(title="Cashflow Copilot API", version="0.2.0",
                   docs_url="/api/docs", openapi_url="/api/openapi.json")
     origins = [o.strip() for o in os.environ.get("ALLOWED_ORIGINS", "http://localhost:3000").split(",")]
@@ -80,9 +82,12 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
     api = APIRouter(prefix="/api")
     factory = provider_factory or make_provider
 
+    def use_hybrid() -> bool:
+        return config.hybrid_enabled() if hybrid is None else hybrid
+
     @api.get("/health")
-    def health() -> dict[str, str]:
-        return {"status": "ok", "provider": config.provider_settings()["label"]}
+    def health() -> dict[str, Any]:
+        return {"status": "ok", "provider": config.provider_settings()["label"], "hybrid": use_hybrid()}
 
     @api.get("/ai-check")
     def ai_check(model: str = "", models: bool = False, thinking: bool = True,
@@ -130,10 +135,17 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
         store = _store_from(body.statements)
         history = [t.model_dump() for t in body.history[-MAX_HISTORY:]]
         history.append({"role": "user", "content": body.message})
+        if use_hybrid():
+            quick = RulesProvider(ToolRunner(store)).respond_if_confident(history)
+            if quick is not None:
+                return ChatOut(reply=quick.text, tool_calls=quick.tool_calls, provider="rules", mode="free")
+        mode = "ai"
         try:
             provider = factory(store)
             reply = answer(provider, history)
             name = provider.name
+            if name == "rules":
+                mode = "free"
         except Exception as exc:  # AI misconfigured or its API failed: answer in free mode
             print(f"AI provider failed, using free mode: {exc!r}"[:500])
             reply = RulesProvider(ToolRunner(store)).respond(history)
@@ -141,7 +153,8 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
                    if "quota" in str(exc).lower() else "The AI service didn't respond")
             reply.text = f"({why}, so this answer comes from free mode.)\n\n" + reply.text
             name = "rules"
-        return ChatOut(reply=reply.text, tool_calls=reply.tool_calls, provider=name)
+            mode = "fallback"
+        return ChatOut(reply=reply.text, tool_calls=reply.tool_calls, provider=name, mode=mode)
 
     app.include_router(api)
     return app
