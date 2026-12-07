@@ -20,6 +20,8 @@ from app import config
 from app.chat.agent import Provider, answer, make_provider
 from app.chat.rules import RulesProvider
 from app.chat.tools import ToolRunner
+from app.ledger import book as ledger
+from app.ledger.sample import SAMPLE_BOOK
 from app.store import TransactionStore
 
 MAX_STATEMENT_BYTES = 2 * 1024 * 1024        # per file
@@ -42,6 +44,12 @@ class ChatIn(BaseModel):
     message: str = Field(min_length=1, max_length=2000)
     statements: list[Statement] = Field(default_factory=list, max_length=12)
     history: list[Turn] = Field(default_factory=list)
+    book: ledger.Book | None = None          # stock, invoices, payments, log (kept in the browser)
+
+
+class ConfirmIn(BaseModel):
+    book: ledger.Book
+    pending: ledger.Pending
 
 
 class ChatOut(BaseModel):
@@ -49,6 +57,7 @@ class ChatOut(BaseModel):
     tool_calls: list[dict[str, Any]]
     provider: str
     mode: str = "ai"          # "free" (answered by free mode), "ai", or "fallback" (AI failed)
+    pending: ledger.Pending | None = None    # an entry waiting for the user's Confirm
 
 
 def _decode(raw: bytes) -> str:
@@ -60,11 +69,11 @@ def _decode(raw: bytes) -> str:
     return raw.decode("latin-1")
 
 
-def _store_from(statements: list[Statement]) -> TransactionStore:
+def _store_from(statements: list[Statement], book: ledger.Book | None = None) -> TransactionStore:
     total = sum(len(s.text) for s in statements)
     if total > MAX_TOTAL_BYTES:
         raise HTTPException(413, "Statements are too large together (4 MB max).")
-    store = TransactionStore()
+    store = TransactionStore(book=book)
     for s in statements:
         try:
             store.add_csv_text(s.text, source=s.name)
@@ -108,6 +117,21 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
     def sample() -> dict[str, str]:
         return {"name": "sample-statement-sep-nov-2026.csv", "text": SAMPLE.read_text()}
 
+    @api.get("/ledger/sample")
+    def ledger_sample() -> dict[str, Any]:
+        """A synthetic shop's records (stock, customers, suppliers, invoices, payments)."""
+        return SAMPLE_BOOK
+
+    @api.post("/ledger/confirm")
+    def ledger_confirm(body: ConfirmIn) -> dict[str, Any]:
+        """The ONLY way an entry is saved: the user pressed Confirm on a checked summary."""
+        try:
+            new_book, entry = ledger.commit(body.book, body.pending)
+        except ledger.LedgerError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        return {"book": new_book.model_dump(mode="json"), "entry": entry.model_dump(),
+                "message": f"Saved as entry {entry.id}: {entry.summary.split(';')[0]}."}
+
     @api.post("/statements/parse")
     async def parse(file: UploadFile = File(...)) -> dict[str, Any]:
         raw = await file.read()
@@ -132,14 +156,17 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
 
     @api.post("/chat", response_model=ChatOut)
     def chat(body: ChatIn) -> ChatOut:
-        store = _store_from(body.statements)
+        store = _store_from(body.statements, body.book)
         history = [t.model_dump() for t in body.history[-MAX_HISTORY:]]
         history.append({"role": "user", "content": body.message})
         if use_hybrid():
-            quick = RulesProvider(ToolRunner(store)).respond_if_confident(history)
+            quick_runner = ToolRunner(store)
+            quick = RulesProvider(quick_runner).respond_if_confident(history)
             if quick is not None:
-                return ChatOut(reply=quick.text, tool_calls=quick.tool_calls, provider="rules", mode="free")
+                return ChatOut(reply=quick.text, tool_calls=quick.tool_calls, provider="rules",
+                               mode="free", pending=quick_runner.pending)
         mode = "ai"
+        provider = None
         try:
             provider = factory(store)
             reply = answer(provider, history)
@@ -148,13 +175,16 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
                 mode = "free"
         except Exception as exc:  # AI misconfigured or its API failed: answer in free mode
             print(f"AI provider failed, using free mode: {exc!r}"[:500])
-            reply = RulesProvider(ToolRunner(store)).respond(history)
+            provider = RulesProvider(ToolRunner(store))
+            reply = provider.respond(history)
             why = ("The AI's usage limit has been reached for now"
                    if "quota" in str(exc).lower() else "The AI service didn't respond")
             reply.text = f"({why}, so this answer comes from free mode.)\n\n" + reply.text
             name = "rules"
             mode = "fallback"
-        return ChatOut(reply=reply.text, tool_calls=reply.tool_calls, provider=name, mode=mode)
+        pending = getattr(getattr(provider, "tools", None), "pending", None)
+        return ChatOut(reply=reply.text, tool_calls=reply.tool_calls, provider=name, mode=mode,
+                       pending=pending)
 
     app.include_router(api)
     return app

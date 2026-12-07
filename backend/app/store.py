@@ -13,7 +13,8 @@ from app.models import ImportResult, Transaction
 
 
 class TransactionStore:
-    def __init__(self, rules: list[Rule] | None = None) -> None:
+    def __init__(self, rules: list[Rule] | None = None, book=None) -> None:
+        self.book = book            # app.ledger.book.Book: stock, invoices, payments (or None)
         self._txs: list[Transaction] = []
         self.rules = rules or []
         self.sources: list[str] = []

@@ -11,6 +11,14 @@ const LABELS: Record<string, string> = {
   get_recurring_items: "Detected recurring payments",
   get_forecast: "Projected future balance",
   run_what_if: "Ran a what-if scenario",
+  get_stock: "Looked up stock",
+  get_low_stock: "Checked reorder levels",
+  get_balances: "Looked up balances",
+  list_stock_movements: "Listed stock movements",
+  get_follow_ups: "Listed follow-ups",
+  draft_reminder: "Drafted a reminder",
+  get_activity_log: "Read the activity log",
+  prepare_entry: "Checked the entry (not saved)",
 };
 
 function describeInput(input: Record<string, unknown>): string {

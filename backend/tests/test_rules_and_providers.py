@@ -42,8 +42,14 @@ def test_rules_routes_questions(tools, q, tool, snippet):
 
 
 def test_rules_help_for_unknown(tools):
-    r = ask(tools, "tell me a joke")
-    assert "free mode" in r.text and not r.tool_calls
+    r = ask(tools, "blorp the wibble")
+    assert "free mode" in r.text and not r.tool_calls and not r.confident
+
+
+def test_out_of_scope_redirected(tools):
+    for q in ("tell me a joke", "Can you help me file my GST return?", "should I buy shares?"):
+        r = ask(tools, q)
+        assert "outside what I can help with" in r.text and not r.tool_calls
 
 
 @pytest.mark.parametrize("text,value", [("₹1.5 lakh", 150000), ("2L", 200000), ("50k", 50000),

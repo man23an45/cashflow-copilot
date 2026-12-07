@@ -40,6 +40,31 @@ def test_simple_questions_stay_free(q):
     assert r["mode"] == "free" and r["provider"] == "rules" and CountingAI.calls == 0
 
 
+BOOK = __import__("app.ledger.sample", fromlist=["SAMPLE_BOOK"]).SAMPLE_BOOK
+
+
+@pytest.mark.parametrize("q", [
+    "How much stock of Basmati rice is left?", "Which items are running low?",
+    "Record 20 cartons received from Patel Traders.", "Who has unpaid invoices?",
+    "Record ₹15,000 received from Sharma Stores.", "Who should I follow up with today?",
+    "Draft a reminder for Reddy Supermart", "What should I reorder?",
+])
+def test_demo_script_stays_free_and_instant(q):
+    c = client()
+    r = c.post("/api/chat", json={"message": q, "book": BOOK}).json()
+    assert r["mode"] == "free" and CountingAI.calls == 0
+
+
+@pytest.mark.parametrize("q", ["which customer is the slowest to pay and why?",
+                               "Should I give Gupta Kirana more credit?"])
+def test_judgement_on_records_goes_to_ai(q):
+    c = client()
+    r = c.post("/api/chat", json={"message": q, "book": BOOK}).json()
+    assert r["mode"] == "ai"
+
+
+
+
 @pytest.mark.parametrize("q", [
     "Which client pays me the most, and how reliable are they?",
     "Should I invest my surplus in mutual funds?",

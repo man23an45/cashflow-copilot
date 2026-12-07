@@ -3,7 +3,7 @@ import json
 import pytest
 
 from app.chat.agent import CashflowCopilot
-from app.chat.tools import TOOL_SCHEMAS, ToolRunner
+from app.chat.tools import LEDGER_TOOLS, TOOL_SCHEMAS, ToolRunner
 from app.store import TransactionStore
 from tests.conftest import FIXTURES
 from tests.fakes import FakeClient, text, tool_use
@@ -52,7 +52,7 @@ def test_errors_come_back_as_data(store):
 
 def test_every_schema_has_a_handler(store):
     r = ToolRunner(store)
-    assert {t["name"] for t in TOOL_SCHEMAS} == set(r._handlers)
+    assert {t["name"] for t in TOOL_SCHEMAS + LEDGER_TOOLS} == set(r._handlers)
 
 
 def test_reimporting_same_statement_does_not_double_count(store):

@@ -22,8 +22,11 @@ from app import config
 from app.chat.tools import TOOL_SCHEMAS, ToolRunner
 from app.store import TransactionStore
 
-SYSTEM_PROMPT = """You are Cashflow Copilot, a friendly assistant that helps Indian small-business \
-owners understand their cash flow from their own bank statements.
+SYSTEM_PROMPT = """You are Cashflow Copilot, a friendly assistant for Indian small businesses \
+(shops, distributors, small manufacturers) and their storekeepers and accountants. You help with:
+(a) stock and payment records: stock levels, low stock, recording goods received and sold, \
+recording payments, unpaid invoices, who to follow up with, reminder drafts; and
+(b) cash flow from uploaded bank statements: balances, spending, forecasts, what-ifs.
 
 Today's date is {today}.
 
@@ -44,6 +47,13 @@ irregular activity averaged) in one short line.
 those, give the relevant figures and suggest they check with their CA or advisor.
 8. Categories come from automatic rules and can be wrong. If something looks miscategorised, \
 say so plainly.
+9. To record goods received, goods sold or a payment, call prepare_entry. It does NOT save: \
+show its summary and ask the user to press Confirm. Never say an entry is saved or recorded. \
+If it returns an error, explain it and ask for the missing or corrected detail.
+10. Reminders are drafts for the owner to send. You never send messages or contact anyone.
+11. For anything outside stock, payments and cash flow (tax filing, legal questions, \
+investments, general chat), say politely that it's outside what you do and suggest what you \
+can help with instead.
 """
 
 MAX_RESULT_CHARS = 12000
@@ -101,7 +111,7 @@ class AnthropicProvider(Provider):
         for _ in range(config.MAX_TOOL_ROUNDS):
             response = self.client.messages.create(
                 model=self.model, max_tokens=config.MAX_TOKENS, system=system_prompt(),
-                tools=TOOL_SCHEMAS, messages=messages,
+                tools=self.tools.schemas, messages=messages,
             )
             content = [_block_to_dict(b) for b in response.content]
             messages.append({"role": "assistant", "content": content})
@@ -139,7 +149,7 @@ class OpenAICompatProvider(Provider):
         self.http = http
         self.tool_defs = [{"type": "function", "function": {
             "name": t["name"], "description": t["description"], "parameters": t["input_schema"]}}
-            for t in TOOL_SCHEMAS]
+            for t in tools.schemas]
 
     def respond(self, history: list[dict[str, str]]) -> Reply:
         messages: list[dict[str, Any]] = [{"role": "system", "content": system_prompt()}]

@@ -1,0 +1,532 @@
+"""Business records: stock, customers/suppliers, invoices, payments and an activity log.
+
+All reads and maths are deterministic code (the chatbot only calls these). Writes
+happen in two steps so nothing is saved without the user's say-so:
+
+    prepare_*(book, ...) -> Pending     validates and builds a summary; changes nothing
+    commit(book, pending) -> Book       re-validates, rejects duplicates, saves, logs
+
+The book is plain JSON so it can live in the browser (prototype) or a database later.
+"""
+from __future__ import annotations
+
+import hashlib
+import hmac
+import json
+import os
+import re
+from datetime import date, datetime, timedelta, timezone
+from decimal import ROUND_HALF_UP, Decimal
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+from app.engine.summary import inr
+
+
+# ---------------------------------------------------------------- model --
+class Item(BaseModel):
+    sku: str
+    name: str
+    unit: str                         # plural, e.g. "cartons"
+    unit_note: str = ""               # e.g. "25 kg each"
+    reorder_level: Decimal
+    aliases: list[str] = Field(default_factory=list)
+
+
+class Party(BaseModel):
+    name: str
+    kind: Literal["customer", "supplier"]
+    phone: str = ""
+
+
+class Movement(BaseModel):
+    id: str
+    date: date
+    type: Literal["opening", "received", "sold", "adjustment"]
+    sku: str
+    qty: Decimal                      # always positive; type gives the direction
+    party: str = ""
+    note: str = ""
+
+
+class Invoice(BaseModel):
+    id: str
+    kind: Literal["sale", "purchase"]
+    party: str
+    date: date
+    due: date
+    amount: Decimal
+    note: str = ""
+
+
+class Allocation(BaseModel):
+    invoice: str
+    amount: Decimal
+
+
+class Payment(BaseModel):
+    id: str
+    date: date
+    direction: Literal["in", "out"]   # in = from a customer, out = to a supplier
+    party: str
+    amount: Decimal
+    allocations: list[Allocation] = Field(default_factory=list)
+    note: str = ""
+
+
+class LogEntry(BaseModel):
+    id: str
+    at: str                           # ISO timestamp (UTC)
+    action: str
+    summary: str
+    fingerprint: str
+    pending_id: str
+
+
+class Book(BaseModel):
+    business: str = "My business"
+    items: list[Item] = Field(default_factory=list)
+    parties: list[Party] = Field(default_factory=list)
+    movements: list[Movement] = Field(default_factory=list)
+    invoices: list[Invoice] = Field(default_factory=list)
+    payments: list[Payment] = Field(default_factory=list)
+    log: list[LogEntry] = Field(default_factory=list)
+
+
+class Pending(BaseModel):
+    """A validated entry waiting for the user's Confirm."""
+    id: str
+    action: Literal["receive_goods", "sell_goods", "payment_in", "payment_out"]
+    summary: str                      # what the user sees before confirming
+    lines: list[str]                  # the summary as bullet lines
+    data: dict                        # exactly what will be saved
+    fingerprint: str
+    signature: str = ""
+
+
+class LedgerError(ValueError):
+    """A validation problem the user can fix (shown to them as is)."""
+
+
+def _q(x: Decimal) -> Decimal:
+    return Decimal(x).quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
+
+
+def _num(x: Decimal) -> str:
+    x = Decimal(x)
+    return str(int(x)) if x == x.to_integral() else f"{x.normalize()}"
+
+
+# ---------------------------------------------------------------- lookups --
+def find_item(book: Book, text: str) -> Item:
+    """Match an item by name, SKU or alias; raise a friendly error if none or several."""
+    t = text.lower().strip()
+    if not t:
+        raise LedgerError("Which item? " + _item_list(book))
+    exact = [i for i in book.items if t in (i.name.lower(), i.sku.lower())]
+    if exact:
+        return exact[0]
+    hits = [i for i in book.items
+            if t in i.name.lower() or i.name.lower() in t
+            or any(a.lower() == t or re.search(rf"\b{re.escape(a.lower())}\b", t) for a in i.aliases)]
+    if len(hits) == 1:
+        return hits[0]
+    if len(hits) > 1:
+        raise LedgerError(f"Did you mean {', '.join(i.name for i in hits)}?")
+    raise LedgerError(f"I couldn't find an item called “{text}”. " + _item_list(book))
+
+
+def items_in_text(book: Book, text: str) -> list[Item]:
+    t = text.lower()
+    found = []
+    for i in book.items:
+        names = [i.name.lower()] + [a.lower() for a in i.aliases]
+        if any(re.search(rf"\b{re.escape(n)}\b", t) for n in names):
+            found.append(i)
+    return found
+
+
+def _item_list(book: Book) -> str:
+    return "Items I know: " + ", ".join(i.name for i in book.items) + "."
+
+
+def find_party(book: Book, text: str, kind: str | None = None) -> Party:
+    t = text.lower().strip()
+    pool = [p for p in book.parties if kind is None or p.kind == kind]
+    exact = [p for p in pool if p.name.lower() == t]
+    if exact:
+        return exact[0]
+    hits = [p for p in pool if t and (t in p.name.lower() or p.name.lower() in t
+                                      or p.name.lower().split()[0] == t.split()[0])]
+    if len(hits) == 1:
+        return hits[0]
+    who = {"customer": "customer", "supplier": "supplier", None: "customer or supplier"}[kind]
+    if len(hits) > 1:
+        raise LedgerError(f"Which {who}: {', '.join(p.name for p in hits)}?")
+    other = [p for p in book.parties if kind and p.kind != kind and t and t in p.name.lower()]
+    if other:
+        raise LedgerError(f"{other[0].name} is a {other[0].kind}, not a {who}.")
+    names = ", ".join(p.name for p in pool)
+    raise LedgerError(f"I couldn't find a {who} called “{text}”. I know: {names}.")
+
+
+def parties_in_text(book: Book, text: str) -> list[Party]:
+    t = text.lower()
+    return [p for p in book.parties if p.name.lower() in t
+            or re.search(rf"\b{re.escape(p.name.lower().split()[0])}\b", t)]
+
+
+# ---------------------------------------------------------------- reads --
+def stock_of(book: Book, sku: str) -> Decimal:
+    total = Decimal("0")
+    for m in book.movements:
+        if m.sku != sku:
+            continue
+        total += -m.qty if m.type == "sold" else m.qty
+    return total
+
+
+def last_movement(book: Book, sku: str) -> Movement | None:
+    ms = [m for m in book.movements if m.sku == sku and m.type != "opening"]
+    return max(ms, key=lambda m: (m.date, m.id)) if ms else None
+
+
+def stock_report(book: Book, item: Item) -> dict:
+    qty = stock_of(book, item.sku)
+    last = last_movement(book, item.sku)
+    return {
+        "item": item.name, "sku": item.sku, "quantity": _num(qty), "unit": item.unit,
+        "unit_note": item.unit_note, "reorder_level": _num(item.reorder_level),
+        "below_reorder_level": qty < item.reorder_level,
+        "last_movement": None if last is None else {
+            "date": last.date.isoformat(), "type": last.type, "quantity": _num(last.qty),
+            "party": last.party},
+    }
+
+
+def low_stock(book: Book) -> list[dict]:
+    out = []
+    for i in book.items:
+        qty = stock_of(book, i.sku)
+        if qty < i.reorder_level:
+            out.append({"item": i.name, "quantity": _num(qty), "unit": i.unit,
+                        "reorder_level": _num(i.reorder_level),
+                        "short_by": _num(i.reorder_level - qty),
+                        "usual_supplier": usual_supplier(book, i.sku)})
+    return sorted(out, key=lambda r: Decimal(r["quantity"]) / Decimal(r["reorder_level"]))
+
+
+def usual_supplier(book: Book, sku: str) -> str:
+    ms = [m for m in book.movements if m.sku == sku and m.type == "received" and m.party]
+    return max(ms, key=lambda m: m.date).party if ms else ""
+
+
+def paid_on(book: Book, invoice_id: str) -> Decimal:
+    return sum((a.amount for p in book.payments for a in p.allocations if a.invoice == invoice_id),
+               Decimal("0"))
+
+
+def outstanding(book: Book, inv: Invoice) -> Decimal:
+    return _q(inv.amount - paid_on(book, inv.id))
+
+
+def open_invoices(book: Book, kind: str = "sale", party: str | None = None,
+                  as_of: date | None = None) -> list[dict]:
+    as_of = as_of or date.today()
+    rows = []
+    for inv in sorted(book.invoices, key=lambda i: (i.due, i.id)):
+        if inv.kind != kind or (party and inv.party != party):
+            continue
+        left = outstanding(book, inv)
+        if left <= 0:
+            continue
+        rows.append({"invoice": inv.id, "party": inv.party, "date": inv.date.isoformat(),
+                     "due": inv.due.isoformat(), "amount": _money(inv.amount),
+                     "paid": _money(inv.amount - left), "outstanding": _money(left),
+                     "days_overdue": max((as_of - inv.due).days, 0)})
+    return rows
+
+
+def party_balance(book: Book, party: Party, as_of: date | None = None) -> dict:
+    kind = "sale" if party.kind == "customer" else "purchase"
+    rows = open_invoices(book, kind, party.name, as_of)
+    total = sum((Decimal(r["outstanding"]["value"]) for r in rows), Decimal("0"))
+    return {"party": party.name, "kind": party.kind,
+            "owes_you" if party.kind == "customer" else "you_owe": _money(total),
+            "open_invoices": rows}
+
+
+def balances_summary(book: Book, as_of: date | None = None) -> dict:
+    rec = open_invoices(book, "sale", as_of=as_of)
+    pay = open_invoices(book, "purchase", as_of=as_of)
+    by_party: dict[str, Decimal] = {}
+    for r in rec:
+        by_party[r["party"]] = by_party.get(r["party"], Decimal("0")) + Decimal(r["outstanding"]["value"])
+    return {
+        "customers_owe_you": _money(sum((Decimal(r["outstanding"]["value"]) for r in rec), Decimal("0"))),
+        "you_owe_suppliers": _money(sum((Decimal(r["outstanding"]["value"]) for r in pay), Decimal("0"))),
+        "by_customer": [{"party": k, "owes_you": _money(v)}
+                        for k, v in sorted(by_party.items(), key=lambda kv: -kv[1])],
+        "unpaid_sales_invoices": rec,
+        "unpaid_purchase_bills": pay,
+    }
+
+
+def follow_ups(book: Book, as_of: date | None = None) -> list[dict]:
+    """Collections help: who to chase today, most overdue and largest first."""
+    as_of = as_of or date.today()
+    rows = [r for r in open_invoices(book, "sale", as_of=as_of) if r["days_overdue"] > 0
+            or date.fromisoformat(r["due"]) <= as_of + timedelta(days=2)]
+    return sorted(rows, key=lambda r: (-r["days_overdue"], -Decimal(r["outstanding"]["value"])))
+
+
+def reminder_draft(book: Book, party: Party, as_of: date | None = None) -> dict:
+    """A polite reminder the owner can copy. Never sent automatically."""
+    bal = party_balance(book, party, as_of)
+    rows = bal["open_invoices"]
+    if party.kind != "customer" or not rows:
+        raise LedgerError(f"{party.name} has no unpaid invoices, so there's nothing to remind them about.")
+    lines = [f"- {r['invoice']} dated {date.fromisoformat(r['date']):%d %b %Y}: "
+             f"{r['outstanding']['display']} (due {date.fromisoformat(r['due']):%d %b})" for r in rows]
+    text = (f"Namaste {party.name} ji,\n\nA gentle reminder that the following "
+            f"{'payment is' if len(rows) == 1 else 'payments are'} pending with us:\n"
+            + "\n".join(lines) +
+            f"\n\nTotal due: {bal['owes_you']['display']}. Kindly arrange the payment at your earliest "
+            f"convenience. Please ignore this if already paid.\n\nThank you,\n{book.business}")
+    return {"party": party.name, "phone": party.phone, "total_due": bal["owes_you"], "draft": text,
+            "note": "Draft only: copy and send it yourself. Cashflow Copilot never sends messages."}
+
+
+def _money(x: Decimal) -> dict:
+    x = _q(Decimal(x))
+    return {"value": f"{x:.2f}", "display": inr(x)}
+
+
+# ---------------------------------------------------------------- writes --
+def _secret() -> bytes:
+    return os.environ.get("LEDGER_SECRET", "cashflow-copilot-dev-secret").encode()
+
+
+def _sign(p: Pending) -> str:
+    body = json.dumps({"id": p.id, "action": p.action, "data": p.data, "fp": p.fingerprint},
+                      sort_keys=True, default=str)
+    return hmac.new(_secret(), body.encode(), hashlib.sha256).hexdigest()
+
+
+def _pending(action: str, lines: list[str], data: dict) -> Pending:
+    fp_src = json.dumps({"action": action, **{k: v for k, v in data.items() if k not in ("note",)}},
+                        sort_keys=True, default=str)
+    fp = hashlib.sha256(fp_src.encode()).hexdigest()[:16]
+    pid = hashlib.sha256(f"{fp}{datetime.now(timezone.utc).isoformat()}".encode()).hexdigest()[:12]
+    p = Pending(id=pid, action=action, summary="; ".join(lines), lines=lines, data=data, fingerprint=fp)
+    p.signature = _sign(p)
+    return p
+
+
+def _qty(value, item: Item, unit_word: str | None) -> Decimal:
+    try:
+        q = Decimal(str(value))
+    except Exception:
+        raise LedgerError("Please give the quantity as a number.") from None
+    if q <= 0:
+        raise LedgerError("The quantity must be more than zero.")
+    if q > 100000:
+        raise LedgerError("That quantity looks too large. Please check it.")
+    q = Decimal(_num(q))                      # 20.0 -> 20
+    if unit_word:
+        u = unit_word.lower().rstrip("s")
+        if u not in (item.unit.lower().rstrip("s"), "unit", "pc", "piece", "pack") and not \
+                item.unit.lower().startswith(u):
+            note = f" ({item.unit_note})" if item.unit_note else ""
+            raise LedgerError(f"{item.name} is counted in {item.unit}{note}. How many {item.unit}?")
+    return q
+
+
+def _amount(value) -> Decimal:
+    try:
+        a = _q(Decimal(str(value).replace(",", "").replace("₹", "")))
+    except Exception:
+        raise LedgerError("Please give the amount as a number in rupees.") from None
+    if a <= 0:
+        raise LedgerError("The amount must be more than zero.")
+    if a > Decimal("100000000"):
+        raise LedgerError("That amount looks too large. Please check it.")
+    return a
+
+
+def _on(d: str | date | None) -> date:
+    if d is None or d == "":
+        return date.today()
+    day = d if isinstance(d, date) else date.fromisoformat(str(d))
+    if day > date.today() + timedelta(days=1):
+        raise LedgerError("That date is in the future. Entries record what has already happened.")
+    return day
+
+
+def prepare_receive(book: Book, item: str, qty, supplier: str = "", unit: str | None = None,
+                    rate=None, on: str | date | None = None) -> Pending:
+    if not item.strip() and supplier:
+        sup = find_party(book, supplier, "supplier")
+        supplied = sorted({m.sku for m in book.movements if m.type == "received" and m.party == sup.name})
+        if len(supplied) == 1:
+            it = next(i for i in book.items if i.sku == supplied[0])
+        else:
+            raise LedgerError(f"Which item did {sup.name} deliver? " + _item_list(book))
+    else:
+        it = find_item(book, item)
+    sup = find_party(book, supplier, "supplier") if supplier else None
+    q = _qty(qty, it, unit)
+    day = _on(on)
+    now = stock_of(book, it.sku)
+    lines = [f"Goods received: {_num(q)} {it.unit} of {it.name}"
+             + (f" ({it.unit_note})" if it.unit_note else ""),
+             f"From: {sup.name}" if sup else "From: (no supplier given)",
+             f"Date: {day:%d %b %Y}",
+             f"Stock after saving: {_num(now)} → {_num(now + q)} {it.unit}"]
+    data = {"sku": it.sku, "qty": str(q), "party": sup.name if sup else "", "date": day.isoformat()}
+    if rate not in (None, ""):
+        r = _amount(rate)
+        total = _q(q * r)
+        lines.append(f"Purchase bill: {_num(q)} × {inr(r)} = {inr(total)} (due in 15 days)")
+        data["rate"] = str(r)
+    return _pending("receive_goods", lines, data)
+
+
+def prepare_sale(book: Book, item: str, qty, customer: str = "", unit: str | None = None,
+                 rate=None, on: str | date | None = None) -> Pending:
+    it = find_item(book, item)
+    cust = find_party(book, customer, "customer") if customer else None
+    q = _qty(qty, it, unit)
+    day = _on(on)
+    now = stock_of(book, it.sku)
+    if q > now:
+        raise LedgerError(f"Only {_num(now)} {it.unit} of {it.name} in stock, so I can't record "
+                          f"a sale of {_num(q)}. Record the goods received first if stock arrived.")
+    lines = [f"Goods sold: {_num(q)} {it.unit} of {it.name}",
+             f"To: {cust.name}" if cust else "To: walk-in / cash customer",
+             f"Date: {day:%d %b %Y}",
+             f"Stock after saving: {_num(now)} → {_num(now - q)} {it.unit}"]
+    if now - q < it.reorder_level:
+        lines.append(f"⚠ This takes {it.name} below its reorder level of {_num(it.reorder_level)}")
+    data = {"sku": it.sku, "qty": str(q), "party": cust.name if cust else "", "date": day.isoformat()}
+    if rate not in (None, ""):
+        if not cust:
+            raise LedgerError("To raise an invoice, tell me which customer bought it.")
+        r = _amount(rate)
+        total = _q(q * r)
+        lines.append(f"Sales invoice: {_num(q)} × {inr(r)} = {inr(total)} (due in 15 days)")
+        data["rate"] = str(r)
+    return _pending("sell_goods", lines, data)
+
+
+def _allocate(book: Book, party: Party, amount: Decimal, invoice: str | None) -> list[dict]:
+    kind = "sale" if party.kind == "customer" else "purchase"
+    open_ = [i for i in sorted(book.invoices, key=lambda i: (i.due, i.id))
+             if i.kind == kind and i.party == party.name and outstanding(book, i) > 0]
+    if invoice:
+        match = [i for i in book.invoices if i.id.lower() == invoice.lower()]
+        if not match:
+            raise LedgerError(f"I couldn't find invoice {invoice}.")
+        inv = match[0]
+        if inv.party != party.name:
+            raise LedgerError(f"Invoice {inv.id} belongs to {inv.party}, not {party.name}.")
+        left = outstanding(book, inv)
+        if left <= 0:
+            raise LedgerError(f"Invoice {inv.id} is already fully paid.")
+        if amount > left:
+            raise LedgerError(f"Invoice {inv.id} has only {inr(left)} outstanding, less than {inr(amount)}.")
+        return [{"invoice": inv.id, "amount": str(amount)}]
+    total_open = sum((outstanding(book, i) for i in open_), Decimal("0"))
+    if not open_:
+        who = "owes you nothing" if party.kind == "customer" else "has no unpaid bills"
+        raise LedgerError(f"{party.name} {who} right now, so there's no invoice to apply this to.")
+    if amount > total_open:
+        raise LedgerError(f"That's more than the {inr(total_open)} outstanding for {party.name}. "
+                          f"Please check the amount.")
+    allocs, left = [], amount
+    for inv in open_:                      # oldest due first
+        take = min(left, outstanding(book, inv))
+        if take > 0:
+            allocs.append({"invoice": inv.id, "amount": str(_q(take))})
+            left -= take
+        if left <= 0:
+            break
+    return allocs
+
+
+def prepare_payment(book: Book, party: str, amount, direction: str, invoice: str | None = None,
+                    on: str | date | None = None) -> Pending:
+    kind = "customer" if direction == "in" else "supplier"
+    p = find_party(book, party, kind)
+    a = _amount(amount)
+    day = _on(on)
+    allocs = _allocate(book, p, a, invoice)
+    before = sum((outstanding(book, i) for i in book.invoices
+                  if i.party == p.name and i.kind == ("sale" if kind == "customer" else "purchase")),
+                 Decimal("0"))
+    verb = "Payment received from" if direction == "in" else "Payment made to"
+    lines = [f"{verb} {p.name}: {inr(a)}", f"Date: {day:%d %b %Y}",
+             "Applied to: " + ", ".join(f"{x['invoice']} ({inr(Decimal(x['amount']))})" for x in allocs),
+             f"{'They owe you' if kind == 'customer' else 'You owe them'} after saving: "
+             f"{inr(before)} → {inr(before - a)}"]
+    data = {"party": p.name, "amount": str(a), "allocations": allocs, "date": day.isoformat()}
+    return _pending("payment_in" if direction == "in" else "payment_out", lines, data)
+
+
+DUPLICATE_WINDOW = timedelta(minutes=10)
+
+
+def commit(book: Book, pending: Pending, now: datetime | None = None) -> tuple[Book, LogEntry]:
+    """Save a confirmed entry. The only function that changes the book."""
+    now = now or datetime.now(timezone.utc)
+    if not hmac.compare_digest(pending.signature, _sign(pending)):
+        raise LedgerError("This entry was changed after it was checked. Please ask again.")
+    if any(e.pending_id == pending.id for e in book.log):
+        raise LedgerError("Already saved: this entry was confirmed once. Not saved again.")
+    for e in reversed(book.log):
+        at = datetime.fromisoformat(e.at)
+        if now - at > DUPLICATE_WINDOW:
+            break
+        if e.fingerprint == pending.fingerprint:
+            raise LedgerError(f"This looks like a duplicate of entry {e.id} saved at "
+                              f"{at.astimezone(timezone(timedelta(hours=5, minutes=30))):%H:%M}: "
+                              f"“{e.summary.split(';')[0]}”. Not saved.")
+    d = pending.data
+    new = book.model_copy(deep=True)
+    n = len(new.log) + 1
+    entry_id = f"E{n:04d}"
+    day = date.fromisoformat(d["date"])
+    # re-validate against the current book (stock or balances may have changed)
+    if pending.action == "receive_goods":
+        it = next((i for i in new.items if i.sku == d["sku"]), None)
+        if it is None:
+            raise LedgerError("That item no longer exists.")
+        new.movements.append(Movement(id=entry_id, date=day, type="received", sku=it.sku,
+                                      qty=Decimal(d["qty"]), party=d["party"]))
+        if d.get("rate"):
+            new.invoices.append(Invoice(id=f"BILL-{entry_id}", kind="purchase", party=d["party"],
+                                        date=day, due=day + timedelta(days=15),
+                                        amount=_q(Decimal(d["qty"]) * Decimal(d["rate"]))))
+    elif pending.action == "sell_goods":
+        if Decimal(d["qty"]) > stock_of(new, d["sku"]):
+            raise LedgerError("Not enough stock any more. Please check and try again.")
+        new.movements.append(Movement(id=entry_id, date=day, type="sold", sku=d["sku"],
+                                      qty=Decimal(d["qty"]), party=d["party"]))
+        if d.get("rate"):
+            new.invoices.append(Invoice(id=f"INV-{entry_id}", kind="sale", party=d["party"],
+                                        date=day, due=day + timedelta(days=15),
+                                        amount=_q(Decimal(d["qty"]) * Decimal(d["rate"]))))
+    else:
+        for a in d["allocations"]:
+            inv = next((i for i in new.invoices if i.id == a["invoice"]), None)
+            if inv is None or outstanding(new, inv) < Decimal(a["amount"]):
+                raise LedgerError("The balance changed since this was checked. Please ask again.")
+        new.payments.append(Payment(id=entry_id, date=day, party=d["party"],
+                                    direction="in" if pending.action == "payment_in" else "out",
+                                    amount=Decimal(d["amount"]),
+                                    allocations=[Allocation(**a) for a in d["allocations"]]))
+    entry = LogEntry(id=entry_id, at=now.isoformat(), action=pending.action, summary=pending.summary,
+                     fingerprint=pending.fingerprint, pending_id=pending.id)
+    new.log.append(entry)
+    return new, entry

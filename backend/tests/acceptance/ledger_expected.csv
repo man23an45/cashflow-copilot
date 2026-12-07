@@ -1,0 +1,23 @@
+# Hand-checked from the sample records in app/ledger/sample.py (worked out on paper, not by the app).
+# step = entry applied first (cumulative, in order); check = what is asked; expected = hand result
+no,step,check,expected,working
+1,,stock Basmati rice,32,40 opening + 20 received - 12 sold - 16 sold
+2,,stock Toor dal,11,13 + 12 - 6 - 8
+3,,stock Sunflower oil,13,30 + 10 - 9 - 18
+4,,stock Sugar,14,12 - 4 + 6
+5,,stock Wheat atta,18,42 - 20 + 18 - 22
+6,,stock Tea,13,12 - 5 + 6
+7,,owes Sharma Stores,36000,48000 + 36000 - 48000 paid
+8,,owes Gupta Kirana,32500,18400 + 52500 - 18400 - 20000
+9,,owes Reddy Supermart,27000,27000 unpaid
+10,,total customers owe,95500,36000 + 32500 + 27000
+11,,we owe Patel Traders,34000,64000 - 30000
+12,,we owe Mehta Agro,0,41500 - 41500
+13,,total we owe suppliers,34000,only Patel Traders open
+14,,low stock count,3,oil 13<20; atta 18<25; dal 11<15
+15,receive 20 Basmati rice from Patel Traders,stock Basmati rice,52,32 + 20
+16,payment_in 15000 from Sharma Stores,owes Sharma Stores,21000,36000 - 15000
+17,,total customers owe,80500,95500 - 15000
+18,sell 5 Sugar to Reddy Supermart,low stock count,4,sugar 14 - 5 = 9 < 10 joins the list
+19,payment_out 10000 to Patel Traders,total we owe suppliers,24000,34000 - 10000
+20,,follow-up total on 2026-12-07,48000,Reddy 27000 overdue + Sharma 21000 due today

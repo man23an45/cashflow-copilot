@@ -156,9 +156,56 @@ def _forecast_json(f) -> dict[str, Any]:
     }
 
 
+LEDGER_TOOLS: list[dict[str, Any]] = [
+    {"name": "get_stock",
+     "description": "Current stock of one item (exact quantity, unit, reorder level, last movement), "
+                    "or of every item if no item is given.",
+     "input_schema": {"type": "object", "properties": {"item": {"type": "string"}}}},
+    {"name": "get_low_stock",
+     "description": "Items below their reorder level, with how short they are and the usual supplier.",
+     "input_schema": {"type": "object", "properties": {}}},
+    {"name": "get_balances",
+     "description": "Who owes what. With a party name: that customer's or supplier's open invoices "
+                    "and total. Without: all unpaid sales invoices and purchase bills.",
+     "input_schema": {"type": "object", "properties": {"party": {"type": "string"}}}},
+    {"name": "list_stock_movements",
+     "description": "Goods received and sold, newest first, optionally for one item or party.",
+     "input_schema": {"type": "object", "properties": {
+         "item": {"type": "string"}, "party": {"type": "string"},
+         "limit": {"type": "integer", "default": 10, "maximum": 50}}}},
+    {"name": "get_follow_ups",
+     "description": "Collections help: customers to follow up with today (overdue or due within "
+                    "2 days), most overdue first.",
+     "input_schema": {"type": "object", "properties": {}}},
+    {"name": "draft_reminder",
+     "description": "A polite payment reminder for a customer, for the owner to copy and send "
+                    "themselves. Never sends anything.",
+     "input_schema": {"type": "object", "properties": {"party": {"type": "string"}},
+                      "required": ["party"]}},
+    {"name": "get_activity_log",
+     "description": "Entries saved through the chat (newest first).",
+     "input_schema": {"type": "object", "properties": {"limit": {"type": "integer", "default": 10}}}},
+    {"name": "prepare_entry",
+     "description": "Check a new record and show the user a summary to confirm. It does NOT save: "
+                    "the user must press Confirm. action: receive_goods (stock in from a supplier), "
+                    "sell_goods (stock out to a customer), payment_in (money from a customer), "
+                    "payment_out (money to a supplier). Leave item empty if the user didn't name it.",
+     "input_schema": {"type": "object", "properties": {
+         "action": {"type": "string", "enum": ["receive_goods", "sell_goods", "payment_in", "payment_out"]},
+         "item": {"type": "string"}, "quantity": {"type": "number"},
+         "unit": {"type": "string", "description": "Unit the user said, e.g. cartons, bags, kg."},
+         "party": {"type": "string", "description": "Supplier or customer name."},
+         "amount": {"type": "number", "description": "Rupees, for payments."},
+         "rate": {"type": "number", "description": "Price per unit, only if the user gave one."},
+         "invoice": {"type": "string"}, "date": {"type": "string", "description": "YYYY-MM-DD; default today."}},
+         "required": ["action"]}},
+]
+
+
 class ToolRunner:
     def __init__(self, store: TransactionStore) -> None:
         self.store = store
+        self.pending = None          # set by prepare_entry; the API shows it for confirmation
         self._handlers: dict[str, Callable[..., Any]] = {
             "get_data_coverage": self.get_data_coverage,
             "get_cash_position": self.get_cash_position,
@@ -168,7 +215,20 @@ class ToolRunner:
             "get_recurring_items": self.get_recurring_items,
             "get_forecast": self.get_forecast,
             "run_what_if": self.run_what_if,
+            "get_stock": self.get_stock,
+            "get_low_stock": self.get_low_stock,
+            "get_balances": self.get_balances,
+            "list_stock_movements": self.list_stock_movements,
+            "get_follow_ups": self.get_follow_ups,
+            "draft_reminder": self.draft_reminder,
+            "get_activity_log": self.get_activity_log,
+            "prepare_entry": self.prepare_entry,
         }
+
+    @property
+    def schemas(self) -> list[dict[str, Any]]:
+        """Tools to offer the model: ledger tools only when business records are loaded."""
+        return TOOL_SCHEMAS + (LEDGER_TOOLS if self.store.book is not None else [])
 
     def run(self, name: str, args: dict[str, Any]) -> dict[str, Any]:
         handler = self._handlers.get(name)
@@ -176,7 +236,7 @@ class ToolRunner:
             return {"error": f"Unknown tool {name}"}
         try:
             return handler(**(args or {}))
-        except (ValueError, TypeError) as exc:   # bad dates/args -> let Claude retry
+        except (ValueError, TypeError) as exc:   # bad dates/args or a validation problem
             return {"error": str(exc)}
 
     def _txs(self) -> list[Transaction]:
@@ -277,3 +337,79 @@ class ToolRunner:
                 "scenario": s,
                 "difference_in_end_balance": _money(scen.end_balance - base.end_balance),
                 "difference_in_lowest_balance": _money(scen.lowest_balance - base.lowest_balance)}
+
+    # ---- business records (stock & payments) -------------------------------------
+    def _book(self):
+        if self.store.book is None:
+            raise ValueError("No business records are loaded.")
+        return self.store.book
+
+    def get_stock(self, item: str = "") -> dict[str, Any]:
+        from app.ledger import book as L
+        b = self._book()
+        if item:
+            return L.stock_report(b, L.find_item(b, item))
+        return {"items": [L.stock_report(b, i) for i in b.items]}
+
+    def get_low_stock(self) -> dict[str, Any]:
+        from app.ledger import book as L
+        rows = L.low_stock(self._book())
+        return {"low_stock": rows, "count": len(rows)}
+
+    def get_balances(self, party: str = "") -> dict[str, Any]:
+        from app.ledger import book as L
+        b = self._book()
+        if party:
+            return L.party_balance(b, L.find_party(b, party))
+        return L.balances_summary(b)
+
+    def list_stock_movements(self, item: str = "", party: str = "", limit: int = 10) -> dict[str, Any]:
+        from app.ledger import book as L
+        b = self._book()
+        sku = L.find_item(b, item).sku if item else None
+        who = L.find_party(b, party).name if party else None
+        names = {i.sku: i for i in b.items}
+        ms = [m for m in b.movements if m.type != "opening"
+              and (sku is None or m.sku == sku) and (who is None or m.party == who)]
+        ms.sort(key=lambda m: (m.date, m.id), reverse=True)
+        return {"movements": [{"date": m.date.isoformat(), "type": m.type, "item": names[m.sku].name,
+                               "quantity": L._num(m.qty), "unit": names[m.sku].unit, "party": m.party}
+                              for m in ms[: max(1, min(int(limit), 50))]]}
+
+    def get_follow_ups(self) -> dict[str, Any]:
+        from app.ledger import book as L
+        rows = L.follow_ups(self._book())
+        total = sum((Decimal(r["outstanding"]["value"]) for r in rows), Decimal("0"))
+        return {"follow_ups": rows, "total_to_collect": _money(total)}
+
+    def draft_reminder(self, party: str) -> dict[str, Any]:
+        from app.ledger import book as L
+        b = self._book()
+        return L.reminder_draft(b, L.find_party(b, party, "customer"))
+
+    def get_activity_log(self, limit: int = 10) -> dict[str, Any]:
+        b = self._book()
+        return {"entries": [e.model_dump() for e in reversed(b.log[-max(1, min(int(limit), 50)):])]}
+
+    def prepare_entry(self, action: str, item: str = "", quantity: float | None = None,
+                      unit: str | None = None, party: str = "", amount: float | None = None,
+                      rate: float | None = None, invoice: str | None = None,
+                      date: str | None = None) -> dict[str, Any]:
+        from app.ledger import book as L
+        b = self._book()
+        if action in ("receive_goods", "sell_goods"):
+            if quantity is None:
+                raise ValueError("How many? Please give the quantity.")
+            fn = L.prepare_receive if action == "receive_goods" else L.prepare_sale
+            p = fn(b, item or "", quantity, party, unit, rate, date)
+        elif action in ("payment_in", "payment_out"):
+            if amount is None:
+                raise ValueError("How much was paid? Please give the amount in rupees.")
+            if not party:
+                raise ValueError("Who was the payment " + ("from?" if action == "payment_in" else "to?"))
+            p = L.prepare_payment(b, party, amount, "in" if action == "payment_in" else "out", invoice, date)
+        else:
+            raise ValueError(f"Unknown action {action}.")
+        self.pending = p
+        return {"status": "waiting_for_confirmation", "summary": p.lines,
+                "instruction": "Not saved yet. Show this summary and ask the user to press Confirm."}

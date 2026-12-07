@@ -1,7 +1,28 @@
 # Cashflow Copilot
 
-A chat assistant that answers questions about a small business's cash position,
-regular payments and short-term forecast, grounded in its real bank statements.
+A chatbot that lets small-business owners, storekeepers and accountants manage
+**stock and payments** by simply asking, and understand **cash flow** from bank
+statements. It answers from the business's own records and saves new entries only
+after the user confirms them.
+
+## What it does (from the pitch document)
+| # | Requirement | Where |
+|---|---|---|
+| F1 | Answer stock and balance questions from stored records | `app/ledger/book.py`, `get_stock`, `get_balances` |
+| F2 | Flag items below their reorder level | `low_stock()`, "Which items are running low?" |
+| F3 | Record goods received, goods sold, customer/supplier payments | `prepare_receive/sale/payment` |
+| F4 | Validate every entry (item/invoice exists, quantity/amount valid, type correct) | `LedgerError` checks |
+| F5 | Show a summary; save only after explicit confirmation | `Pending` + `POST /api/ledger/confirm` (only save path) |
+| F6 | Reject duplicate submissions; log every saved entry | fingerprint + 10-min window; `book.log` |
+| F7 | Politely redirect out-of-scope questions | `OUT_OF_SCOPE` in `app/chat/ledger_rules.py`, AI prompt rule 11 |
+| Next step | Collections help: who to follow up with, reminder drafts the owner approves | `follow_ups()`, `reminder_draft()` (never sends) |
+
+Non-functional targets are tested in `backend/tests/test_acceptance.py`: 20/20
+hand-checked figures (`tests/acceptance/ledger_expected.csv`), 0 saves without
+confirmation, free-mode replies under 0.5 s.
+
+Records live in the browser (localStorage) in this prototype and are sent with each
+request; the server stores nothing. Sample data is synthetic.
 
 Plan: https://claude.ai/artifact/JfTdmWzowws9oofoYvpfKT
 
@@ -56,6 +77,8 @@ npm run dev            # http://localhost:3000 (proxies /api to :8000)
 Terminal chat without the UI: `python -m app.chat` (uses built-in sample data).
 
 ## API
+- `GET /api/ledger/sample` → synthetic shop records
+- `POST /api/ledger/confirm` `{book, pending}` → saves a checked entry (409 if duplicate/changed)
 - `GET /api/health` → status and active provider
 - `GET /api/sample` → demo statement (synthetic)
 - `POST /api/statements/parse` (multipart `file`) → import report and text

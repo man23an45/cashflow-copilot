@@ -80,7 +80,7 @@ class GeminiProvider(Provider):
         self._ranked: list[str] | None = None
         self.tool_decl = [{"functionDeclarations": [
             {"name": t["name"], "description": t["description"],
-             "parametersJsonSchema": t["input_schema"]} for t in TOOL_SCHEMAS]}]
+             "parametersJsonSchema": t["input_schema"]} for t in tools.schemas]}]
 
     thinking = True
 

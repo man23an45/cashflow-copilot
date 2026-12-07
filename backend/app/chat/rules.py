@@ -62,10 +62,15 @@ STRONG_INTENTS = [
 ]
 
 
+# Everyday shop questions that use "should" but need no judgement.
+ROUTINE_SHOULD = re.compile(r"\b(who|what) should i (follow up|call|remind|chase|contact|reorder|order|buy|restock)\b")
+
+
 def is_simple(question: str, has_history: bool = False) -> bool:
     """True if free mode can answer this well on its own (one clear intent, no nuance)."""
     t = question.lower().strip()
-    if len(t) > 140 or t.count("?") > 1 or COMPLEX.search(t):
+    t_check = ROUTINE_SHOULD.sub("", t)
+    if len(t) > 140 or t.count("?") > 1 or COMPLEX.search(t_check):
         return False
     if has_history and len(t) < 60 and FOLLOW_UP.search(t):
         return False
@@ -131,11 +136,27 @@ class RulesProvider(Provider):
     name = "rules"
 
     def respond(self, history: list[dict[str, str]]) -> Reply:
+        from app.chat.ledger_rules import GREETING, OUT_OF_SCOPE, REDIRECT, ledger_help, ledger_reply
+
         q = history[-1]["content"].strip()
         t = q.lower()
         calls: list[dict[str, Any]] = []
+        book = self.tools.store.book
+        if OUT_OF_SCOPE.search(q):
+            return Reply(REDIRECT, calls)
+        if GREETING.match(q):
+            return Reply("Namaste! " + (ledger_help(book) if book is not None else HELP), calls)
+        if book is not None:
+            try:
+                r = ledger_reply(self, q)
+            except ValueError as exc:
+                return Reply(str(exc), calls, confident=False)
+            if r is not None:
+                return r
         cov = self.tools.get_data_coverage()
         if not cov["loaded"]:
+            if book is not None:
+                return Reply(ledger_help(book), calls, confident=False)
             return Reply("Please upload a bank statement CSV first (or try the sample data), "
                          "then ask me about your cash flow.", calls)
         first, last = date.fromisoformat(cov["from"]), date.fromisoformat(cov["to"])

@@ -23,6 +23,23 @@ export type Statement = {
 
 export type Turn = { role: "user" | "assistant"; content: string };
 
+// Business records (stock, customers/suppliers, invoices, payments, log): kept in the browser.
+export type Book = {
+  business: string;
+  items: { sku: string; name: string; unit: string; unit_note?: string; reorder_level: number | string }[];
+  parties: { name: string; kind: "customer" | "supplier"; phone?: string }[];
+  movements: { id: string; date: string; type: string; sku: string; qty: number | string; party?: string }[];
+  invoices: { id: string; kind: "sale" | "purchase"; party: string; date: string; due: string; amount: number | string }[];
+  payments: { id: string; date: string; direction: "in" | "out"; party: string; amount: number | string;
+              allocations: { invoice: string; amount: number | string }[] }[];
+  log: { id: string; at: string; action: string; summary: string }[];
+};
+
+export type Pending = {
+  id: string; action: string; summary: string; lines: string[];
+  data: Record<string, unknown>; fingerprint: string; signature: string;
+};
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
@@ -57,7 +74,9 @@ export function sendMessage(
   message: string,
   statements: Statement[],
   history: Turn[],
-): Promise<{ reply: string; tool_calls: ToolCall[]; provider: string; mode?: "free" | "ai" | "fallback" }> {
+  book: Book | null,
+): Promise<{ reply: string; tool_calls: ToolCall[]; provider: string; mode?: "free" | "ai" | "fallback";
+             pending?: Pending | null }> {
   return request("/api/chat", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
@@ -65,6 +84,19 @@ export function sendMessage(
       message,
       statements: statements.map((s) => ({ name: s.name, text: s.text })),
       history,
+      book,
     }),
+  });
+}
+
+export function sampleBook(): Promise<Book> {
+  return request("/api/ledger/sample");
+}
+
+export function confirmEntry(book: Book, pending: Pending): Promise<{ book: Book; message: string }> {
+  return request("/api/ledger/confirm", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ book, pending }),
   });
 }
