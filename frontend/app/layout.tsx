@@ -1,4 +1,7 @@
 import type { Metadata, Viewport } from "next";
+// Mukta (Latin + Devanagari, self-hosted; Devanagari loads only when used).
+import "@fontsource/mukta/400.css";
+import "@fontsource/mukta/600.css";
 import "./globals.css";
 
 export const metadata: Metadata = {

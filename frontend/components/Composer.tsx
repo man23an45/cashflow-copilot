@@ -16,9 +16,10 @@ type Props = {
 export function Composer({ value, onChange, onSubmit, busy, disabled }: Props) {
   const ref = useRef<HTMLTextAreaElement>(null);
 
+  // Browsers with CSS field-sizing grow the box natively; others get this fallback.
   useEffect(() => {
     const el = ref.current;
-    if (!el) return;
+    if (!el || CSS.supports?.("field-sizing", "content")) return;
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 192)}px`;
   }, [value]);
@@ -49,7 +50,7 @@ export function Composer({ value, onChange, onSubmit, busy, disabled }: Props) {
             value={value}
             onChange={(e) => onChange(e.target.value)}
             onKeyDown={onKeyDown}
-            placeholder="Ask about stock, payments or cash flow…"
+            placeholder="Ask, or record an entry…"
             aria-describedby="composer-hint"
             disabled={disabled}
           />

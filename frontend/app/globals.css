@@ -1,40 +1,42 @@
 /* =========================================================================
    Cashflow Copilot — styles
-   Built on docs/design.md (design constitution). All colours, spacing, type,
-   radius, elevation, motion and layout values come from the tokens below;
-   components should not introduce raw values.
-   The palette is the existing one, adjusted only where WCAG 2.2 AA contrast
-   failed. It is not a brand palette (that is still TBD in design.md §15).
+   Direction: "Khata ledger" (DESIGN.md §15). Calm, trustworthy, warm:
+   ink on paper, teal for actions, red ink only for low stock and problems.
+   Every colour, size, space, radius and duration comes from these tokens;
+   components must not add raw values. Colours are OKLCH so the light and
+   dark steps stay even; contrast is checked in design.md §15.
    ========================================================================= */
 
 :root {
-  /* Colour roles (light) */
-  --color-bg: #f7f7f5;
-  --color-surface: #ffffff;
-  --color-text: #1d2321;
-  --color-text-secondary: #626b68;      /* 5.1:1 on bg (was #6b7471, 4.49:1) */
-  --color-border: #e4e6e3;              /* separators only, not control edges */
-  --color-border-control: #848d89;      /* input/control edges: 3.2:1 on bg */
-  --color-primary: #0f7a5c;
-  --color-on-primary: #ffffff;          /* 5.3:1 */
-  --color-primary-soft: #e5f3ee;
-  --color-focus: #0f7a5c;
-  --color-success: #0f7a5c;
-  --color-warning: #9a5b00;
-  --color-error: #b42318;
-  --chart-line: #0f7a5c;
-  --chart-alert: #9a5b00;
+  /* Named colours → roles (light: ink on paper) */
+  --color-bg: oklch(0.975 0.006 90);            /* paper            #f8f7f2 */
+  --color-surface: oklch(0.995 0.003 90);       /* sheet            #fefdfb */
+  --color-text: oklch(0.25 0.03 255);           /* ink, 14.9:1      #182230 */
+  --color-text-secondary: oklch(0.47 0.025 255);/* faded ink, 6.3:1 #525c69 */
+  --color-border: oklch(0.88 0.03 235);         /* ledger rule (separators only) */
+  --color-border-control: oklch(0.60 0.02 255); /* control edges, 3.7:1 */
+  --color-primary: oklch(0.50 0.10 168);        /* teal, 5.3:1      #057558 */
+  --color-on-primary: oklch(0.99 0.003 90);     /* 5.5:1 on teal */
+  --color-primary-soft: oklch(0.95 0.025 168);  /* teal wash; teal text 5.0:1 */
+  --color-focus: oklch(0.50 0.10 168);
+  --color-success: oklch(0.50 0.10 168);
+  --color-warning: oklch(0.53 0.12 65);         /* amber, 5.1:1 */
+  --color-error: oklch(0.50 0.18 27);           /* red ink, 6.1:1   #b32322 */
+  --color-low: var(--color-error);              /* low stock is written in red ink */
+  --chart-line: var(--color-primary);
+  --chart-alert: var(--color-warning);
 
-  /* Typography (rem, so user text scaling works) */
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Noto Sans", sans-serif;
+  /* Typography. Mukta: one family for Latin and Devanagari (Hindi-ready),
+     humanist and warm, with tabular figures for ledger columns. */
+  --font-sans: "Mukta", ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Noto Sans", "Noto Sans Devanagari", sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-  --text-meta: 0.8125rem;   /* 13px: metadata, timestamps */
-  --text-sm: 0.875rem;      /* 14px: secondary text, labels */
-  --text-body: 1rem;        /* 16px: body, messages */
-  --text-section: 0.9375rem;/* 15px semibold: section headings */
-  --text-heading: 1.25rem;  /* 20px: page heading */
-  --leading-tight: 1.3;
-  --leading-body: 1.55;
+  --text-meta: 0.8125rem;   /* 13px: metadata */
+  --text-sm: 0.9375rem;     /* 15px: secondary text, labels */
+  --text-body: 1.0625rem;   /* 17px: messages (Mukta runs small; phone-first) */
+  --text-section: 1rem;     /* 16px semibold: section headings */
+  --text-heading: 1.375rem; /* 22px: page heading */
+  --leading-tight: 1.25;
+  --leading-body: 1.5;
   --weight-regular: 400;
   --weight-strong: 600;
 
@@ -47,17 +49,19 @@
   --space-6: 1.5rem;
   --space-8: 2rem;
 
-  /* Shape */
-  --radius-sm: 0.375rem;    /* small controls */
-  --radius-md: 0.625rem;    /* buttons, inputs */
-  --radius-lg: 0.875rem;    /* messages, panels */
-  --radius-pill: 999px;     /* chips, badges */
+  /* Shape: squarer than the generic "rounded everything", like paper slips */
+  --radius-sm: 0.25rem;     /* small controls, rows */
+  --radius-md: 0.375rem;    /* buttons, inputs, slips */
+  --radius-lg: 0.5rem;      /* user notes, panels */
+  --rule: 1px solid var(--color-border);
+  --rule-slip: 1.5px dashed var(--color-border-control);
 
-  /* Elevation (used sparingly: toast, mobile drawer) */
-  --shadow-overlay: 0 4px 16px rgb(0 0 0 / 0.12);
+  /* Elevation (only toast and mobile drawer) */
+  --shadow-overlay: 0 4px 16px rgb(0 0 0 / 0.14);
 
-  /* Motion */
+  /* Motion: short and plain */
   --duration-fast: 120ms;
+  --duration-stamp: 220ms;
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
 
   /* Layering */
@@ -66,7 +70,8 @@
   --z-toast: 30;
 
   /* Layout */
-  --content-max: 46rem;       /* readable conversation width */
+  --content-max: 44rem;       /* readable conversation width */
+  --slip-max: 30rem;          /* entry slips stay receipt-sized */
   --sidebar-width: 19rem;
   --target-min: 2.75rem;      /* 44px touch target */
 
@@ -78,22 +83,21 @@
 }
 
 @media (prefers-color-scheme: dark) {
+  /* Chosen, not inverted: chalk-white ink on a blue-black ledger at night. */
   :root {
-    --color-bg: #121514;
-    --color-surface: #1a1e1d;
-    --color-text: #e8ecea;
-    --color-text-secondary: #98a19e;
-    --color-border: #2a302e;
-    --color-border-control: #66706c;    /* 3.3:1 on surface */
-    --color-primary: #3cc49a;
-    --color-on-primary: #0b2a20;        /* 7:1 (white on this green failed at 2.2:1) */
-    --color-primary-soft: #163029;
-    --color-focus: #3cc49a;
-    --color-success: #3cc49a;
-    --color-warning: #f0b45a;
-    --color-error: #ff7b6e;
-    --chart-line: #2fae86;
-    --chart-alert: #f0b45a;
+    --color-bg: oklch(0.19 0.012 255);          /* #101419 */
+    --color-surface: oklch(0.225 0.014 255);    /* #171c22 */
+    --color-text: oklch(0.93 0.01 90);          /* 15:1 */
+    --color-text-secondary: oklch(0.74 0.015 255); /* 8:1 */
+    --color-border: oklch(0.33 0.025 240);
+    --color-border-control: oklch(0.55 0.02 255);  /* 3.5:1 on surface */
+    --color-primary: oklch(0.76 0.12 168);      /* 9:1 */
+    --color-on-primary: oklch(0.22 0.04 168);   /* 8.4:1 */
+    --color-primary-soft: oklch(0.29 0.04 168);
+    --color-focus: oklch(0.76 0.12 168);
+    --color-success: oklch(0.76 0.12 168);
+    --color-warning: oklch(0.80 0.12 75);
+    --color-error: oklch(0.73 0.15 25);         /* 7.2:1 */
   }
 }
 
@@ -101,7 +105,9 @@
 * { box-sizing: border-box; }
 body { margin: 0; line-height: var(--leading-body); }
 button, input, textarea { font: inherit; color: inherit; }
-h1, h2, h3 { line-height: var(--leading-tight); }
+h1, h2, h3 { line-height: var(--leading-tight); text-wrap: balance; }
+p, li { text-wrap: pretty; }
+.num { font-variant-numeric: tabular-nums; }
 
 :focus-visible {
   outline: 2px solid var(--color-focus);
@@ -176,7 +182,7 @@ h1, h2, h3 { line-height: var(--leading-tight); }
 .panel-footer { margin-top: auto; font-size: var(--text-meta); color: var(--color-text-secondary); }
 
 .badge {
-  display: inline-block; padding: var(--space-1) var(--space-3); border-radius: var(--radius-pill);
+  display: inline-block; padding: 0 var(--space-2); border-radius: var(--radius-sm);
   font-size: var(--text-meta); font-weight: var(--weight-strong);
   border: 1px solid var(--color-border); color: var(--color-text-secondary);
 }
@@ -184,7 +190,7 @@ h1, h2, h3 { line-height: var(--leading-tight); }
 
 /* shop records */
 .stock-list, .log-list, .file-list { list-style: none; margin: 0; padding: 0; }
-.stock-list li + li { border-top: 1px solid var(--color-border); }
+.stock-list li + li { border-top: var(--rule); }
 .stock-row {
   display: flex; justify-content: space-between; align-items: center; gap: var(--space-2);
   width: 100%; min-height: 2.25rem; padding: 0 var(--space-1);
@@ -192,8 +198,8 @@ h1, h2, h3 { line-height: var(--leading-tight); }
   border-radius: var(--radius-sm);
 }
 .stock-row:hover { background: var(--color-primary-soft); }
-.stock-qty { font-variant-numeric: tabular-nums; color: var(--color-text-secondary); white-space: nowrap; }
-.stock-qty.low { color: var(--color-warning); font-weight: var(--weight-strong); }
+.stock-qty { font-variant-numeric: tabular-nums; color: var(--color-text); white-space: nowrap; text-align: right; }
+.stock-qty.low { color: var(--color-low); font-weight: var(--weight-strong); }
 .owed { display: flex; flex-direction: column; gap: var(--space-1); font-size: var(--text-sm); }
 .log-list li, .file-list li { display: flex; flex-direction: column; padding: var(--space-1) 0; font-size: var(--text-sm); }
 .file-name { font-weight: var(--weight-strong); word-break: break-all; }
@@ -215,29 +221,34 @@ h1, h2, h3 { line-height: var(--leading-tight); }
 .thread-inner { max-width: var(--content-max); margin: 0 auto; }
 .thread-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-4); }
 
-.empty { text-align: center; padding: var(--space-8) 0; }
-.empty h2 { font-size: var(--text-heading); margin: 0 0 var(--space-2); }
-.empty p { margin: 0 0 var(--space-6); }
-.suggestions { display: flex; flex-wrap: wrap; gap: var(--space-2); justify-content: center; list-style: none; padding: 0; margin: 0; }
+.empty { padding: var(--space-6) 0 var(--space-4); }
+.empty h2 { font-size: var(--text-heading); margin: 0 0 var(--space-1); }
+.empty > p { margin: 0 0 var(--space-6); }
+.prompt-groups { display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: var(--space-4) var(--space-6); }
+.prompt-group h3 { font-size: var(--text-section); margin: 0 0 var(--space-1); }
+.prompt-group .meta { margin: 0 0 var(--space-2); }
+.suggestions { list-style: none; padding: 0; margin: 0; border-top: var(--rule); }
+.suggestions li { border-bottom: var(--rule); }
 .chip {
-  min-height: var(--target-min); padding: var(--space-2) var(--space-4);
-  border-radius: var(--radius-pill); border: 1px solid var(--color-border-control);
-  background: var(--color-surface); cursor: pointer; font-size: var(--text-sm); text-align: left;
+  display: flex; align-items: center; justify-content: space-between; gap: var(--space-3);
+  width: 100%; min-height: var(--target-min); padding: var(--space-2) var(--space-1);
+  background: none; border: 0; border-radius: var(--radius-sm);
+  cursor: pointer; font-size: var(--text-body); text-align: left; color: var(--color-text);
 }
-.chip:hover:not(:disabled) { border-color: var(--color-primary); color: var(--color-primary); }
+.chip::after { content: "→"; color: var(--color-primary); flex: none; }
+.chip:hover:not(:disabled) { background: var(--color-primary-soft); }
 .chip:disabled { opacity: 0.5; cursor: not-allowed; }
 
 .msg { max-width: 100%; }
 .msg-user {
   align-self: flex-end; max-width: 85%;
-  background: var(--color-primary); color: var(--color-on-primary);
-  padding: var(--space-3) var(--space-4); border-radius: var(--radius-lg);
+  background: var(--color-primary-soft); color: var(--color-text);
+  padding: var(--space-2) var(--space-4); border-radius: var(--radius-lg) var(--radius-lg) var(--radius-sm) var(--radius-lg);
   white-space: pre-wrap; overflow-wrap: anywhere;
 }
-.msg-assistant {
-  align-self: stretch; background: var(--color-surface); border: 1px solid var(--color-border);
-  padding: var(--space-4) var(--space-5); border-radius: var(--radius-lg); overflow-wrap: anywhere;
-}
+/* Assistant answers read like a page of the book, not a chat bubble. */
+.msg-assistant { align-self: stretch; padding: var(--space-1) 0 var(--space-2); overflow-wrap: anywhere; }
+.thread-list > .msg-assistant + .msg-user { margin-top: var(--space-2); }
 .msg-error {
   align-self: stretch; border: 1px solid var(--color-error); border-radius: var(--radius-lg);
   padding: var(--space-3) var(--space-4); display: flex; flex-wrap: wrap; align-items: center;
@@ -257,6 +268,35 @@ h1, h2, h3 { line-height: var(--leading-tight); }
 .msg-footer .meta { margin-left: auto; }
 
 .confirm-bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-4); }
+
+/* ---- entry slip (signature): a parchi to check before it goes in the book */
+.slip {
+  max-width: var(--slip-max); margin: var(--space-3) 0 var(--space-1);
+  background: var(--color-surface); border: var(--rule-slip); border-radius: var(--radius-md);
+  padding: var(--space-3) var(--space-4) var(--space-4); position: relative;
+}
+.slip-head { display: flex; justify-content: space-between; align-items: baseline; gap: var(--space-3); flex-wrap: wrap; }
+.slip h3 { font-size: var(--text-section); margin: 0; }
+.slip-status { font-size: var(--text-meta); color: var(--color-text-secondary); }
+.slip-rows { margin: var(--space-2) 0 0; display: grid; grid-template-columns: minmax(6rem, auto) 1fr; }
+.slip-rows dt, .slip-rows dd {
+  margin: 0; padding: var(--space-2) 0; border-bottom: var(--rule); font-size: var(--text-sm);
+}
+.slip-rows dt { color: var(--color-text-secondary); padding-right: var(--space-4); }
+.slip-rows dd { text-align: right; font-variant-numeric: tabular-nums; font-weight: var(--weight-strong); }
+.slip-warn { margin: var(--space-2) 0 0; color: var(--color-warning); font-size: var(--text-sm); font-weight: var(--weight-strong); }
+.slip .confirm-bar { margin-top: var(--space-3); }
+.slip-note { margin: var(--space-2) 0 0; }
+.slip.is-cancelled .slip-rows dd { text-decoration: line-through; color: var(--color-text-secondary); font-weight: var(--weight-regular); }
+.slip.is-saved { border-style: solid; border-color: var(--color-primary); }
+.stamp {
+  display: inline-flex; align-items: center; gap: var(--space-2);
+  margin-top: var(--space-3); padding: var(--space-1) var(--space-3);
+  border: 2px solid var(--color-primary); border-radius: var(--radius-sm);
+  color: var(--color-primary); font-weight: var(--weight-strong); font-size: var(--text-sm);
+  transform: rotate(-2deg); animation: stamp var(--duration-stamp) var(--ease-standard);
+}
+@keyframes stamp { from { transform: rotate(-2deg) scale(1.15); opacity: 0; } to { transform: rotate(-2deg) scale(1); opacity: 1; } }
 
 .tools { margin-top: var(--space-3); font-size: var(--text-sm); color: var(--color-text-secondary); }
 .tools summary { cursor: pointer; min-height: 2rem; display: list-item; padding-top: var(--space-1); }
@@ -280,6 +320,7 @@ h1, h2, h3 { line-height: var(--leading-tight); }
   padding: var(--space-3) var(--space-4); line-height: var(--leading-body);
   border: 1px solid var(--color-border-control); border-radius: var(--radius-md);
   background: var(--color-bg);
+  field-sizing: content;   /* Baseline 2026; JS fallback in Composer.tsx */
 }
 .composer textarea:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 0; }
 .composer-hint { margin: var(--space-1) 0 0; }
@@ -343,6 +384,5 @@ h1, h2, h3 { line-height: var(--leading-tight); }
   .thread { padding: var(--space-4) var(--space-3); }
   .composer { padding-left: var(--space-3); padding-right: var(--space-3); }
   .msg-user { max-width: 92%; }
-  .msg-assistant { padding: var(--space-3) var(--space-4); }
-  .composer-hint { display: none; }
+    .composer-hint { display: none; }
 }

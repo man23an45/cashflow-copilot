@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { Composer } from "@/components/Composer";
 import { CopyButton, plainText } from "@/components/CopyButton";
+import { EntrySlip, type SlipState } from "@/components/EntrySlip";
 import { ForecastChart } from "@/components/ForecastChart";
 import { ShopPanel } from "@/components/ShopPanel";
 import { RichText } from "@/components/RichText";
@@ -17,17 +18,30 @@ import {
 type Message =
   | { role: "user"; text: string }
   | { role: "assistant"; text: string; toolCalls: ToolCall[]; mode?: "free" | "ai" | "fallback";
-      pending?: Pending | null; pendingState?: "open" | "saving" | "saved" | "cancelled" | "failed" }
+      pending?: Pending | null; pendingState?: SlipState; savedId?: string }
   | { role: "error"; text: string; retry?: string };
 
-const SUGGESTIONS = [
+// Drawn from the shop's real daily jobs (pitch doc F1–F7), split the way an
+// owner thinks: things to look up, and things to write in the book.
+const CHECK_SUGGESTIONS = [
   "How much stock of Basmati rice is left?",
   "Which items are running low?",
-  "Record 20 cartons received from Patel Traders.",
   "Who has unpaid invoices?",
-  "Record ₹15,000 received from Sharma Stores.",
   "Who should I follow up with today?",
 ];
+const RECORD_SUGGESTIONS = [
+  "Record 20 cartons received from Patel Traders.",
+  "Record ₹15,000 received from Sharma Stores.",
+];
+
+/** When an entry slip is shown, drop the lines it already lists from the reply text. */
+const CONFIRM_LINE = "Please check this entry. **Nothing is saved until you press Confirm.**";
+function withoutSlipLines(text: string, p?: Pending | null): string {
+  if (!p) return text;
+  const listed = new Set(p.lines.map((l) => `- ${l}`.trim()));
+  return text.split("\n").filter((l) => !listed.has(l.trim()) && l.trim() !== CONFIRM_LINE)
+    .join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
 
 const STATEMENT_SUGGESTIONS = [
   "How much cash do I have right now?",
@@ -203,8 +217,8 @@ export default function Home() {
     }
   }
 
-  function setPendingState(index: number, state: "open" | "saving" | "saved" | "cancelled" | "failed") {
-    setMessages((ms) => ms.map((m, i) => (i === index && m.role === "assistant" ? { ...m, pendingState: state } : m)));
+  function setPendingState(index: number, state: SlipState, savedId?: string) {
+    setMessages((ms) => ms.map((m, i) => (i === index && m.role === "assistant" ? { ...m, pendingState: state, savedId } : m)));
   }
 
   async function confirm(index: number, pending: Pending) {
@@ -214,8 +228,7 @@ export default function Home() {
       const res = await confirmEntry(book, pending);
       setBook(res.book);
       saveBook(res.book);
-      setPendingState(index, "saved");
-      setMessages((m) => [...m, { role: "assistant", text: res.message, toolCalls: [] }]);
+      setPendingState(index, "saved", res.entry?.id);  // the slip is stamped; no extra message
       setAnnounce(res.message);
     } catch (e) {
       setPendingState(index, "failed");
@@ -349,20 +362,37 @@ export default function Home() {
           <div className="thread-inner">
             {messages.length === 0 && (
               <div className="empty">
-                <h2>Ask about your stock and payments</h2>
-                <p className="secondary">Pick a question or type your own. Entries are saved only after you press Confirm.</p>
-                <ul className="suggestions" aria-label="Suggested questions">
-                  {SUGGESTIONS.map((q) => (
-                    <li key={q}>
-                      <button type="button" className="chip" disabled={!ready || !book || busy} onClick={() => void ask(q)}>{q}</button>
-                    </li>
-                  ))}
-                  {statements.length > 0 && STATEMENT_SUGGESTIONS.map((q) => (
-                    <li key={q}>
-                      <button type="button" className="chip" disabled={!ready || busy} onClick={() => void ask(q)}>{q}</button>
-                    </li>
-                  ))}
-                </ul>
+                <h2>Namaste. What would you like to check or record?</h2>
+                <p className="secondary">Answers come from your shop&apos;s book. Tap a line or type in your own words.</p>
+                <div className="prompt-groups">
+                  <div className="prompt-group">
+                    <h3 id="check-heading">Check</h3>
+                    <p className="meta">Stock, dues and follow-ups</p>
+                    <ul className="suggestions" aria-labelledby="check-heading">
+                      {CHECK_SUGGESTIONS.map((q) => (
+                        <li key={q}>
+                          <button type="button" className="chip" disabled={!ready || !book || busy} onClick={() => void ask(q)}>{q}</button>
+                        </li>
+                      ))}
+                      {statements.length > 0 && STATEMENT_SUGGESTIONS.map((q) => (
+                        <li key={q}>
+                          <button type="button" className="chip" disabled={!ready || busy} onClick={() => void ask(q)}>{q}</button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                  <div className="prompt-group">
+                    <h3 id="record-heading">Record</h3>
+                    <p className="meta">Saved only after you confirm the slip</p>
+                    <ul className="suggestions" aria-labelledby="record-heading">
+                      {RECORD_SUGGESTIONS.map((q) => (
+                        <li key={q}>
+                          <button type="button" className="chip" disabled={!ready || !book || busy} onClick={() => void ask(q)}>{q}</button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
               </div>
             )}
 
@@ -393,28 +423,16 @@ export default function Home() {
                 return (
                   <li key={i} className="msg msg-assistant">
                     <span className="sr-only">Cashflow Copilot: </span>
-                    <RichText text={m.text} />
+                    <RichText text={withoutSlipLines(m.text, m.pending)} />
                     {m.pending && (
-                      <div className="confirm-bar">
-                        {m.pendingState === "open" && (
-                          <>
-                            <button type="button" className="btn btn-primary btn-sm" onClick={() => void confirm(i, m.pending!)}>
-                              Confirm and save
-                            </button>
-                            <button type="button" className="btn btn-secondary btn-sm" onClick={() => cancel(i)}>Cancel</button>
-                          </>
-                        )}
-                        {m.pendingState === "saving" && <span className="secondary" role="status">Saving…</span>}
-                        {m.pendingState === "saved" && <span className="status-success">✓ Saved</span>}
-                        {m.pendingState === "cancelled" && <span className="secondary">Cancelled. Nothing was saved.</span>}
-                        {m.pendingState === "failed" && <span className="status-error">Not saved</span>}
-                      </div>
+                      <EntrySlip index={i} pending={m.pending} state={m.pendingState} savedId={m.savedId}
+                                 onConfirm={() => void confirm(i, m.pending!)} onCancel={() => cancel(i)} />
                     )}
                     {chart && <ForecastChart points={chart.points} alert={chart.alert} />}
                     <ToolCalls calls={m.toolCalls} />
                     <div className="msg-footer">
                       {draft ? <CopyButton text={draft.output.draft as string} label="Copy reminder" />
-                             : <CopyButton text={plainText(m.text)} />}
+                             : <CopyButton text={plainText(withoutSlipLines(m.text, m.pending)) || (m.pending?.lines.join("\n") ?? "")} />}
                       {m.mode === "free" && provider !== "rules" && <span className="meta">Instant answer · free mode</span>}
                       {m.mode === "ai" && <span className="meta">Answered by AI ({provider})</span>}
                     </div>

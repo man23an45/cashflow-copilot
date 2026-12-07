@@ -32,7 +32,7 @@ export function ShopPanel({ book, onAsk, onReset, disabled }: {
       <p className="secondary" style={{ margin: 0 }}>{book.business}</p>
 
       <h3 id="stock-heading">
-        Stock{lowCount > 0 && <span className="status-warning"> · {lowCount} low</span>}
+        Stock{lowCount > 0 && <span className="stock-qty low"> · {lowCount} low</span>}
       </h3>
       <ul className="stock-list" aria-labelledby="stock-heading">
         {stock.map((it) => (

@@ -93,7 +93,7 @@ export function sampleBook(): Promise<Book> {
   return request("/api/ledger/sample");
 }
 
-export function confirmEntry(book: Book, pending: Pending): Promise<{ book: Book; message: string }> {
+export function confirmEntry(book: Book, pending: Pending): Promise<{ book: Book; message: string; entry?: { id: string } }> {
   return request("/api/ledger/confirm", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
