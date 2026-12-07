@@ -1,9 +1,16 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
   title: "Cashflow Copilot",
-  description: "Ask plain-language questions about your business cash flow.",
+  description: "Manage stock and payments by simply asking.",
+};
+
+// viewport-fit=cover lets the composer respect phone safe areas (notch, home bar).
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

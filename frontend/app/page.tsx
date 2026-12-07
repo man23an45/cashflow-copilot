@@ -1,11 +1,14 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
+import { Composer } from "@/components/Composer";
+import { CopyButton, plainText } from "@/components/CopyButton";
 import { ForecastChart } from "@/components/ForecastChart";
 import { ShopPanel } from "@/components/ShopPanel";
 import { RichText } from "@/components/RichText";
 import { ToolCalls } from "@/components/ToolCalls";
+import { UndoToast, type Undo } from "@/components/UndoToast";
 import {
   confirmEntry, health, parseStatement, sampleBook, sampleStatement, sendMessage,
   type Book, type Pending, type Statement, type ToolCall, type Turn,
@@ -15,7 +18,7 @@ type Message =
   | { role: "user"; text: string }
   | { role: "assistant"; text: string; toolCalls: ToolCall[]; mode?: "free" | "ai" | "fallback";
       pending?: Pending | null; pendingState?: "open" | "saving" | "saved" | "cancelled" | "failed" }
-  | { role: "error"; text: string };
+  | { role: "error"; text: string; retry?: string };
 
 const SUGGESTIONS = [
   "How much stock of Basmati rice is left?",
@@ -33,6 +36,7 @@ const STATEMENT_SUGGESTIONS = [
 ];
 
 const STORE_KEY = "cashflow-copilot:v1";
+const DRAFT_KEY = "cashflow-copilot:draft";
 const BOOK_KEY = "cashflow-copilot:book:v1";
 
 function load(): { statements: Statement[]; messages: Message[] } {
@@ -88,13 +92,20 @@ export default function Home() {
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
+  const [announce, setAnnounce] = useState("");
+  const [undo, setUndo] = useState<Undo | null>(null);
+  const [drawerOpen, setDrawerOpen] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+  const drawerToggleRef = useRef<HTMLButtonElement>(null);
+  const drawerCloseRef = useRef<HTMLButtonElement>(null);
+  const closeUndo = useCallback(() => setUndo(null), []);
 
   useEffect(() => {
     const saved = load();
     setStatements(saved.statements);
     setMessages(saved.messages);
+    try { setInput(sessionStorage.getItem(DRAFT_KEY) ?? ""); } catch { /* ignore */ }
     const b = loadBook();
     if (b) {
       setBook(b);
@@ -110,7 +121,29 @@ export default function Home() {
   }, []);
 
   useEffect(() => { if (ready) save(statements, messages); }, [ready, statements, messages]);
-  useEffect(() => { endRef.current?.scrollIntoView({ behavior: "smooth" }); }, [messages, busy]);
+  useEffect(() => {
+    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    endRef.current?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "end" });
+  }, [messages, busy]);
+
+  // keep an unsent draft across reloads in this tab
+  useEffect(() => {
+    try { sessionStorage.setItem(DRAFT_KEY, input); } catch { /* ignore */ }
+  }, [input]);
+
+  // mobile records drawer: move focus in, Escape closes, focus returns to the toggle
+  useEffect(() => {
+    if (!drawerOpen) return;
+    drawerCloseRef.current?.focus();
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") closeDrawer(); };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [drawerOpen]);
+
+  function closeDrawer() {
+    setDrawerOpen(false);
+    drawerToggleRef.current?.focus();
+  }
 
   async function onFiles(files: FileList | null) {
     if (!files) return;
@@ -142,20 +175,31 @@ export default function Home() {
     setUploading(false);
   }
 
-  function clearAll() {
+  function removeStatements() {
+    const before = statements;
     setStatements([]);
+    setUndo({ message: "Bank statements removed.", undo: () => setStatements(before) });
+  }
+
+  function newConversation() {
+    const before = messages;
     setMessages([]);
-    setNotice(null);
+    setDrawerOpen(false);
+    setUndo({ message: "Started a new conversation.", undo: () => setMessages(before) });
   }
 
   async function resetBook() {
+    const before = book;
     try {
       const sb = await sampleBook();
       setBook(sb);
       saveBook(sb);
-      setMessages((m) => [...m, { role: "assistant", text: "Sample shop records reset to the starting point.", toolCalls: [] }]);
+      setUndo({
+        message: "Sample records reset. Saved entries were removed.",
+        undo: () => { setBook(before); saveBook(before); },
+      });
     } catch (e) {
-      setNotice((e as Error).message);
+      setNotice(`Couldn't reset the records: ${(e as Error).message}`);
     }
   }
 
@@ -171,16 +215,19 @@ export default function Home() {
       setBook(res.book);
       saveBook(res.book);
       setPendingState(index, "saved");
-      setMessages((m) => [...m, { role: "assistant", text: "✅ " + res.message, toolCalls: [] }]);
+      setMessages((m) => [...m, { role: "assistant", text: res.message, toolCalls: [] }]);
+      setAnnounce(res.message);
     } catch (e) {
       setPendingState(index, "failed");
-      setMessages((m) => [...m, { role: "error", text: (e as Error).message }]);
+      const msg = `Not saved. ${(e as Error).message}`;
+      setMessages((m) => [...m, { role: "error", text: msg }]);
+      setAnnounce(msg);
     }
   }
 
   function cancel(index: number) {
     setPendingState(index, "cancelled");
-    setMessages((m) => [...m, { role: "assistant", text: "Cancelled. Nothing was saved.", toolCalls: [] }]);
+    setAnnounce("Cancelled. Nothing was saved.");
   }
 
   async function ask(text: string) {
@@ -190,145 +237,201 @@ export default function Home() {
       .filter((m): m is Exclude<Message, { role: "error" }> => m.role !== "error")
       .map((m) => ({ role: m.role, content: m.text }))
       .slice(-12);
-    setInput("");
-    setMessages((m) => [...m, { role: "user", text: q }]);
+    if (text === input) setInput("");
+    setDrawerOpen(false);
+    setMessages((m) => {
+      // retrying: drop the failed attempt (the question and its error) before asking again
+      const e = m.findIndex((x) => x.role === "error" && x.retry === q);
+      const cleaned = e < 0 ? m : m.filter((_, i) => i !== e && !(i === e - 1 && m[i].role === "user"));
+      return [...cleaned, { role: "user", text: q }];
+    });
     setBusy(true);
+    setAnnounce("Working on your answer");
     try {
       const res = await sendMessage(q, statements, history, book);
       setMessages((m) => [...m, {
         role: "assistant", text: res.reply, toolCalls: res.tool_calls, mode: res.mode,
         pending: res.pending ?? null, pendingState: res.pending ? "open" : undefined,
       }]);
+      const first = plainText(res.reply).split("\n")[0].slice(0, 160);
+      setAnnounce(res.pending ? `Check the entry and press Confirm to save. ${first}` : `Answer: ${first}`);
     } catch (e) {
-      setMessages((m) => [...m, { role: "error", text: (e as Error).message }]);
+      // the question stays in the conversation with a Retry button, so nothing typed is lost
+      const msg = `Couldn't get an answer. ${(e as Error).message}`;
+      setMessages((m) => [...m, { role: "error", text: msg, retry: q }]);
+      setAnnounce(msg);
     } finally {
       setBusy(false);
     }
   }
 
-  function onSubmit(e: FormEvent) {
-    e.preventDefault();
-    void ask(input);
-  }
-
   const total = statements.reduce((n, s) => n + s.imported, 0);
   const isSample = statements.length === 1 && statements[0].name.startsWith("sample-statement");
 
+  const badge = provider
+    ? (provider === "rules" ? "Free mode · no AI" : hybrid ? `Hybrid · free + ${provider}` : `AI: ${provider}`)
+    : null;
+
   return (
     <div className="shell">
-      <aside className="sidebar">
-        <div>
+      <header className="topbar">
+        <h1>Cashflow Copilot</h1>
+        <div className="topbar-actions">
+          <button type="button" className="btn btn-quiet" onClick={newConversation} disabled={!messages.length}>
+            New chat
+          </button>
+          <button type="button" ref={drawerToggleRef} className="btn btn-secondary btn-sm"
+                  aria-expanded={drawerOpen} aria-controls="records" onClick={() => setDrawerOpen(true)}>
+            Records
+          </button>
+        </div>
+      </header>
+
+      <aside id="records" className={`sidebar${drawerOpen ? " open" : ""}`} aria-label="Business records and settings">
+        <button type="button" ref={drawerCloseRef} className="btn btn-secondary btn-sm sidebar-close" onClick={closeDrawer}>
+          Close
+        </button>
+        <div className="sidebar-header">
           <h1>Cashflow Copilot</h1>
-          <p className="muted">Manage stock and payments by simply asking. Answers come from your own records.</p>
-          {provider && (
-            <span className={`badge ${provider === "rules" ? "" : "ai"}`}>
-              {provider === "rules" ? "Free mode · no AI" : hybrid ? `Hybrid · free + ${provider}` : `AI: ${provider}`}
-            </span>
-          )}
+          <p className="secondary">Manage stock and payments by simply asking. Answers come from your own records.</p>
+          {badge && <span className={`badge${provider === "rules" ? "" : " ai"}`}>{badge}</span>}
         </div>
 
-        {book && <ShopPanel book={book} onAsk={(q) => void ask(q)} onReset={() => void resetBook()} />}
+        <button type="button" className="btn btn-secondary sidebar-new" onClick={newConversation} disabled={!messages.length}>
+          New conversation
+        </button>
 
-        <section>
-          <h2>Bank statements (optional)</h2>
-          <label className={`drop ${uploading ? "busy" : ""}`}>
+        {book && <ShopPanel book={book} disabled={busy} onAsk={(q) => void ask(q)} onReset={() => void resetBook()} />}
+
+        <section className="panel-section" aria-labelledby="statements-heading">
+          <h2 id="statements-heading">Bank statements</h2>
+          <p className="meta" style={{ margin: 0 }}>Optional. Add one for cash-flow forecasts.</p>
+          <label className="upload" aria-busy={uploading}>
             <input ref={fileRef} type="file" accept=".csv,text/csv" multiple disabled={uploading || !ready}
+                   className="sr-only" aria-describedby="upload-status"
                    onChange={(e) => void onFiles(e.target.files)} />
-            {uploading ? "Importing…" : "Upload bank statement (CSV)"}
+            {uploading ? "Importing…" : "Upload a statement (CSV)"}
           </label>
+          <div id="upload-status" aria-live="polite">
+            {notice && <p className="status-error" style={{ margin: 0 }}>{notice}</p>}
+          </div>
           {!statements.length && (
-            <button className="link" onClick={() => void useSample()} disabled={uploading || !ready}>
-              Add a sample bank statement for cash-flow forecasts
+            <button type="button" className="btn-link" onClick={() => void useSample()} disabled={uploading || !ready}>
+              Use a sample statement
             </button>
           )}
           {statements.length > 0 && (
-            <ul className="files">
-              {statements.map((f) => (
-                <li key={f.name}>
-                  <span className="file-name">{f.name}</span>
-                  <span className="muted small">{f.imported} transactions · {fmtRange(f)}</span>
-                  {f.warnings.map((w, j) => <span key={j} className="warn">{w}</span>)}
-                </li>
-              ))}
-            </ul>
+            <>
+              <ul className="file-list">
+                {statements.map((f) => (
+                  <li key={f.name}>
+                    <span className="file-name">{f.name}</span>
+                    <span className="meta">{f.imported} transactions · {fmtRange(f)}</span>
+                    {f.warnings.map((w, j) => <span key={j} className="status-warning">Warning: {w}</span>)}
+                  </li>
+                ))}
+              </ul>
+              <p className="meta" style={{ margin: 0 }}>{total} transactions loaded</p>
+              {isSample && <p className="meta" style={{ margin: 0 }}>Sample statement is made up: a Bengaluru agency, Sep–Nov 2026.</p>}
+              <button type="button" className="btn-link" onClick={removeStatements}>Remove statements</button>
+            </>
           )}
-          {statements.length > 0 && (
-            <p className="muted small">
-              {total} transactions loaded · <button className="link inline" onClick={clearAll}>clear</button>
-            </p>
-          )}
-          {isSample && <p className="muted small">Sample data is made up: a small Bengaluru agency, Sep–Nov 2026.</p>}
         </section>
 
-        {notice && <p className="warn">{notice}</p>}
-
-        <p className="muted small disclaimer">
-          Your records stay in this browser and are sent only to answer your questions. Sample data
-          is made up. Cashflow Copilot doesn&apos;t give tax, legal or investment advice.
+        <p className="panel-footer">
+          Your records stay in this browser and are sent only to answer your questions. Sample data is made up.
+          Cashflow Copilot doesn&apos;t give tax, legal or investment advice.
         </p>
       </aside>
 
-      <main className="chat">
+      <main className="chat" aria-label="Conversation">
         <div className="thread">
-          {messages.length === 0 && (
-            <div className="empty">
-              <h2>Ask about your stock and payments</h2>
-              <p className="muted">Try one of these, or type your own. Entries are saved only after you press Confirm.</p>
-              <div className="suggestions">
-                {SUGGESTIONS.map((s) => (
-                  <button key={s} disabled={!ready || !book || busy} onClick={() => void ask(s)}>{s}</button>
-                ))}
-                {statements.length > 0 && STATEMENT_SUGGESTIONS.map((s) => (
-                  <button key={s} disabled={!ready || busy} onClick={() => void ask(s)}>{s}</button>
-                ))}
+          <div className="thread-inner">
+            {messages.length === 0 && (
+              <div className="empty">
+                <h2>Ask about your stock and payments</h2>
+                <p className="secondary">Pick a question or type your own. Entries are saved only after you press Confirm.</p>
+                <ul className="suggestions" aria-label="Suggested questions">
+                  {SUGGESTIONS.map((q) => (
+                    <li key={q}>
+                      <button type="button" className="chip" disabled={!ready || !book || busy} onClick={() => void ask(q)}>{q}</button>
+                    </li>
+                  ))}
+                  {statements.length > 0 && STATEMENT_SUGGESTIONS.map((q) => (
+                    <li key={q}>
+                      <button type="button" className="chip" disabled={!ready || busy} onClick={() => void ask(q)}>{q}</button>
+                    </li>
+                  ))}
+                </ul>
               </div>
-            </div>
-          )}
-          {messages.map((m, i) => {
-            if (m.role === "user") return <div key={i} className="msg user">{m.text}</div>;
-            if (m.role === "error") return <div key={i} className="msg error">{m.text}</div>;
-            const chart = chartFrom(m.toolCalls);
-            return (
-              <div key={i} className="msg assistant">
-                <RichText text={m.text} />
-                {m.pending && (
-                  <div className={`confirm ${m.pendingState}`}>
-                    {m.pendingState === "open" && (
-                      <>
-                        <button className="primary small" onClick={() => void confirm(i, m.pending!)}>Confirm and save</button>
-                        <button className="ghost small" onClick={() => cancel(i)}>Cancel</button>
-                      </>
+            )}
+
+            <ol className="thread-list">
+              {messages.map((m, i) => {
+                if (m.role === "user") {
+                  return (
+                    <li key={i} className="msg msg-user">
+                      <span className="sr-only">You: </span>{m.text}
+                    </li>
+                  );
+                }
+                if (m.role === "error") {
+                  return (
+                    <li key={i} className="msg msg-error">
+                      <p><span className="sr-only">Error: </span>{m.text}</p>
+                      {m.retry && (
+                        <button type="button" className="btn btn-secondary btn-sm" disabled={busy}
+                                onClick={() => void ask(m.retry!)}>
+                          Retry
+                        </button>
+                      )}
+                    </li>
+                  );
+                }
+                const chart = chartFrom(m.toolCalls);
+                const draft = m.toolCalls.find((c) => c.name === "draft_reminder" && typeof c.output.draft === "string");
+                return (
+                  <li key={i} className="msg msg-assistant">
+                    <span className="sr-only">Cashflow Copilot: </span>
+                    <RichText text={m.text} />
+                    {m.pending && (
+                      <div className="confirm-bar">
+                        {m.pendingState === "open" && (
+                          <>
+                            <button type="button" className="btn btn-primary btn-sm" onClick={() => void confirm(i, m.pending!)}>
+                              Confirm and save
+                            </button>
+                            <button type="button" className="btn btn-secondary btn-sm" onClick={() => cancel(i)}>Cancel</button>
+                          </>
+                        )}
+                        {m.pendingState === "saving" && <span className="secondary" role="status">Saving…</span>}
+                        {m.pendingState === "saved" && <span className="status-success">✓ Saved</span>}
+                        {m.pendingState === "cancelled" && <span className="secondary">Cancelled. Nothing was saved.</span>}
+                        {m.pendingState === "failed" && <span className="status-error">Not saved</span>}
+                      </div>
                     )}
-                    {m.pendingState === "saving" && <span className="muted small">Saving…</span>}
-                    {m.pendingState === "saved" && <span className="ok small">✓ Saved</span>}
-                    {m.pendingState === "cancelled" && <span className="muted small">Cancelled, not saved</span>}
-                    {m.pendingState === "failed" && <span className="warn">Not saved</span>}
-                  </div>
-                )}
-                {m.toolCalls.some((c) => c.name === "draft_reminder" && typeof c.output.draft === "string") && (
-                  <button className="ghost small" onClick={() => {
-                    const d = m.toolCalls.find((c) => c.name === "draft_reminder")!.output.draft as string;
-                    void navigator.clipboard?.writeText(d);
-                  }}>Copy reminder</button>
-                )}
-                {chart && <ForecastChart points={chart.points} alert={chart.alert} />}
-                <ToolCalls calls={m.toolCalls} />
-                {m.mode === "free" && provider !== "rules" && <div className="answered-by">⚡ Instant answer · free mode</div>}
-                {m.mode === "ai" && <div className="answered-by">✦ Answered by AI ({provider})</div>}
-              </div>
-            );
-          })}
-          {busy && <div className="msg assistant typing">Checking your numbers…</div>}
-          <div ref={endRef} />
+                    {chart && <ForecastChart points={chart.points} alert={chart.alert} />}
+                    <ToolCalls calls={m.toolCalls} />
+                    <div className="msg-footer">
+                      {draft ? <CopyButton text={draft.output.draft as string} label="Copy reminder" />
+                             : <CopyButton text={plainText(m.text)} />}
+                      {m.mode === "free" && provider !== "rules" && <span className="meta">Instant answer · free mode</span>}
+                      {m.mode === "ai" && <span className="meta">Answered by AI ({provider})</span>}
+                    </div>
+                  </li>
+                );
+              })}
+              {busy && <li className="msg msg-working" aria-hidden="true">Checking your records…</li>}
+            </ol>
+            <div ref={endRef} />
+          </div>
         </div>
 
-        <form className="composer" onSubmit={onSubmit}>
-          <input value={input} onChange={(e) => setInput(e.target.value)}
-                 placeholder="Ask about stock, payments or cash flow…"
-                 disabled={busy} aria-label="Your question" />
-          <button type="submit" disabled={!input.trim() || busy}>Send</button>
-        </form>
+        <Composer value={input} onChange={setInput} onSubmit={() => void ask(input)} busy={busy} />
       </main>
+
+      <div className="sr-only" role="status" aria-live="polite">{announce}</div>
+      <UndoToast item={undo} onClose={closeUndo} />
     </div>
   );
 }

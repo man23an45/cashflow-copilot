@@ -40,7 +40,7 @@ export function ToolCalls({ calls }: { calls: ToolCall[] }) {
           <li key={i}>
             <div className="tool-name">
               {LABELS[c.name] ?? c.name}
-              <span className="muted">{describeInput(c.input)}</span>
+              <span className="secondary">{describeInput(c.input)}</span>
             </div>
             <pre>{JSON.stringify(c.output, (k, v) => (k === "chart" ? undefined : v), 2)}</pre>
           </li>
