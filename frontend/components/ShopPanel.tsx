@@ -4,6 +4,7 @@
 // colour), who owes what, and the activity log. These are display sums only; the
 // chatbot's answers come from the server's tested code.
 import type { Book } from "@/lib/api";
+import { stockLevels } from "@/lib/book";
 
 const n = (x: number | string) => Number(x);
 const rupees = (x: number) => "₹" + x.toLocaleString("en-IN", { maximumFractionDigits: 2 });
@@ -11,12 +12,7 @@ const rupees = (x: number) => "₹" + x.toLocaleString("en-IN", { maximumFractio
 export function ShopPanel({ book, onAsk, onReset, disabled }: {
   book: Book; onAsk: (q: string) => void; onReset: () => void; disabled?: boolean;
 }) {
-  const stock = book.items.map((it) => {
-    const qty = book.movements
-      .filter((m) => m.sku === it.sku)
-      .reduce((t, m) => t + (m.type === "sold" ? -n(m.qty) : n(m.qty)), 0);
-    return { ...it, qty, low: qty < n(it.reorder_level) };
-  });
+  const stock = stockLevels(book);
   const paid = (id: string) => book.payments.flatMap((p) => p.allocations)
     .filter((a) => a.invoice === id).reduce((t, a) => t + n(a.amount), 0);
   const owed = book.invoices.filter((i) => i.kind === "sale")

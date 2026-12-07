@@ -8,12 +8,15 @@ import { EntrySlip, type SlipState } from "@/components/EntrySlip";
 import { ForecastChart } from "@/components/ForecastChart";
 import { ShopPanel } from "@/components/ShopPanel";
 import { RichText } from "@/components/RichText";
+import { ShareButton } from "@/components/ShareButton";
 import { ToolCalls } from "@/components/ToolCalls";
 import { UndoToast, type Undo } from "@/components/UndoToast";
 import {
   confirmEntry, health, parseStatement, sampleBook, sampleStatement, sendMessage,
   type Book, type Pending, type Statement, type ToolCall, type Turn,
 } from "@/lib/api";
+import { lowCount } from "@/lib/book";
+import { useVisibleHeight } from "@/lib/viewport";
 
 type Message =
   | { role: "user"; text: string }
@@ -110,6 +113,10 @@ export default function Home() {
   const [undo, setUndo] = useState<Undo | null>(null);
   const [drawerOpen, setDrawerOpen] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
+  const threadRef = useRef<HTMLDivElement>(null);
+  const lastRef = useRef<HTMLLIElement>(null);
+  const nearBottom = useRef(true);
+  const [showJump, setShowJump] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const drawerToggleRef = useRef<HTMLButtonElement>(null);
   const drawerCloseRef = useRef<HTMLButtonElement>(null);
@@ -135,10 +142,39 @@ export default function Home() {
   }, []);
 
   useEffect(() => { if (ready) save(statements, messages); }, [ready, statements, messages]);
+  useVisibleHeight();
+
+  // Scrolling (DESIGN.md §7.4): follow new messages only if the owner is already
+  // near the bottom. A long answer is shown from its first line, not its last,
+  // so on a phone you start reading at the top instead of scrolling back up.
+  const smooth = () => (window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth") as ScrollBehavior;
+  function onThreadScroll() {
+    const el = threadRef.current;
+    if (!el) return;
+    nearBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 96;
+    setShowJump(!nearBottom.current);
+  }
+  function jumpToLatest() {
+    endRef.current?.scrollIntoView({ behavior: smooth(), block: "end" });
+  }
+  const lastRole = messages.at(-1)?.role;
   useEffect(() => {
-    const reduce = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    endRef.current?.scrollIntoView({ behavior: reduce ? "auto" : "smooth", block: "end" });
-  }, [messages, busy]);
+    const el = threadRef.current, last = lastRef.current;
+    if (!el) return;
+    if (lastRole === "user" || busy) {
+      endRef.current?.scrollIntoView({ behavior: smooth(), block: "end" });
+      return;
+    }
+    if (!nearBottom.current || !last) return;
+    // Charts finish laying out after this runs, so treat anything over 60% of the
+    // screen as long and pin its start; it can only grow downwards from there.
+    const tall = last.offsetHeight > el.clientHeight * 0.6;
+    last.scrollIntoView({ behavior: smooth(), block: tall ? "start" : "end" });
+  }, [messages.length, lastRole, busy]);
+  useEffect(() => {  // first load: open at the latest message, without animation
+    if (ready && messages.length) endRef.current?.scrollIntoView({ block: "end" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready]);
 
   // keep an unsent draft across reloads in this tab
   useEffect(() => {
@@ -288,14 +324,14 @@ export default function Home() {
   return (
     <div className="shell">
       <header className="topbar">
-        <h1>Cashflow Copilot</h1>
+        <h1>Cashflow<span className="title-rest"> Copilot</span></h1>
         <div className="topbar-actions">
           <button type="button" className="btn btn-quiet" onClick={newConversation} disabled={!messages.length}>
             New chat
           </button>
           <button type="button" ref={drawerToggleRef} className="btn btn-secondary btn-sm"
                   aria-expanded={drawerOpen} aria-controls="records" onClick={() => setDrawerOpen(true)}>
-            Records
+            Records{lowCount(book) > 0 && <span className="topbar-low"> · {lowCount(book)} low</span>}
           </button>
         </div>
       </header>
@@ -358,7 +394,7 @@ export default function Home() {
       </aside>
 
       <main className="chat" aria-label="Conversation">
-        <div className="thread">
+        <div className="thread" ref={threadRef} onScroll={onThreadScroll}>
           <div className="thread-inner">
             {messages.length === 0 && (
               <div className="empty">
@@ -407,7 +443,7 @@ export default function Home() {
                 }
                 if (m.role === "error") {
                   return (
-                    <li key={i} className="msg msg-error">
+                    <li key={i} className="msg msg-error" ref={i === messages.length - 1 ? lastRef : undefined}>
                       <p><span className="sr-only">Error: </span>{m.text}</p>
                       {m.retry && (
                         <button type="button" className="btn btn-secondary btn-sm" disabled={busy}
@@ -421,7 +457,7 @@ export default function Home() {
                 const chart = chartFrom(m.toolCalls);
                 const draft = m.toolCalls.find((c) => c.name === "draft_reminder" && typeof c.output.draft === "string");
                 return (
-                  <li key={i} className="msg msg-assistant">
+                  <li key={i} className="msg msg-assistant" ref={i === messages.length - 1 ? lastRef : undefined}>
                     <span className="sr-only">Cashflow Copilot: </span>
                     <RichText text={withoutSlipLines(m.text, m.pending)} />
                     {m.pending && (
@@ -431,6 +467,7 @@ export default function Home() {
                     {chart && <ForecastChart points={chart.points} alert={chart.alert} />}
                     <ToolCalls calls={m.toolCalls} />
                     <div className="msg-footer">
+                      {draft && <ShareButton text={draft.output.draft as string} label="Share reminder" />}
                       {draft ? <CopyButton text={draft.output.draft as string} label="Copy reminder" />
                              : <CopyButton text={plainText(withoutSlipLines(m.text, m.pending)) || (m.pending?.lines.join("\n") ?? "")} />}
                       {m.mode === "free" && provider !== "rules" && <span className="meta">Instant answer · free mode</span>}
@@ -442,6 +479,13 @@ export default function Home() {
               {busy && <li className="msg msg-working" aria-hidden="true">Checking your records…</li>}
             </ol>
             <div ref={endRef} />
+            {showJump && messages.length > 0 && (
+              <div className="jump-wrap">
+                <button type="button" className="jump btn btn-secondary btn-sm" onClick={jumpToLatest}>
+                  Jump to latest <span aria-hidden="true">↓</span>
+                </button>
+              </div>
+            )}
           </div>
         </div>
 

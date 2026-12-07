@@ -35,6 +35,7 @@
   --text-body: 1.0625rem;   /* 17px: messages (Mukta runs small; phone-first) */
   --text-section: 1rem;     /* 16px semibold: section headings */
   --text-heading: 1.375rem; /* 22px: page heading */
+  --text-heading-sm: 1.1875rem; /* 19px: page heading on phones */
   --leading-tight: 1.25;
   --leading-body: 1.5;
   --weight-regular: 400;
@@ -105,6 +106,9 @@
 * { box-sizing: border-box; }
 body { margin: 0; line-height: var(--leading-body); }
 button, input, textarea { font: inherit; color: inherit; }
+/* Touch: no 300ms double-tap delay, no grey flash (each control has its own :active state). */
+button, label, summary, a { touch-action: manipulation; -webkit-tap-highlight-color: transparent; }
+html, body { overscroll-behavior: none; }   /* no pull-to-refresh wiping a half-typed entry */
 h1, h2, h3 { line-height: var(--leading-tight); text-wrap: balance; }
 p, li { text-wrap: pretty; }
 .num { font-variant-numeric: tabular-nums; }
@@ -136,7 +140,7 @@ p, li { text-wrap: pretty; }
   min-height: var(--target-min); padding: 0 var(--space-4);
   border-radius: var(--radius-md); border: 1px solid transparent;
   font-size: var(--text-body); font-weight: var(--weight-strong);
-  cursor: pointer; text-decoration: none;
+  cursor: pointer; text-decoration: none; white-space: nowrap;
   transition: background-color var(--duration-fast) var(--ease-standard),
               border-color var(--duration-fast) var(--ease-standard);
 }
@@ -163,7 +167,7 @@ p, li { text-wrap: pretty; }
 /* ---- shell -------------------------------------------------------------- */
 .shell {
   display: grid; grid-template-columns: var(--sidebar-width) 1fr;
-  height: 100dvh; overflow: hidden;
+  height: var(--app-height, 100dvh); overflow: hidden;   /* --app-height tracks the keyboard on iOS */
 }
 .topbar { display: none; }
 
@@ -217,7 +221,10 @@ p, li { text-wrap: pretty; }
 
 /* ---- conversation ------------------------------------------------------- */
 .chat { display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
-.thread { flex: 1; overflow-y: auto; padding: var(--space-8) var(--space-6); }
+.thread { flex: 1; overflow-y: auto; overscroll-behavior: contain; padding: var(--space-8) var(--space-6); }
+/* "Jump to latest" floats at the bottom of the thread, just above the composer. */
+.jump-wrap { position: sticky; bottom: 0; height: 0; display: flex; justify-content: center; }
+.jump { transform: translateY(calc(-100% - var(--space-2))); box-shadow: var(--shadow-overlay); }
 .thread-inner { max-width: var(--content-max); margin: 0 auto; }
 .thread-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-4); }
 
@@ -367,10 +374,13 @@ p, li { text-wrap: pretty; }
   .shell { grid-template-columns: 1fr; grid-template-rows: auto 1fr; }
   .topbar {
     display: flex; align-items: center; justify-content: space-between; gap: var(--space-2);
-    padding: var(--space-2) var(--space-4); padding-top: calc(var(--space-2) + env(safe-area-inset-top));
+    padding: calc(var(--space-2) + env(safe-area-inset-top)) calc(var(--space-3) + env(safe-area-inset-right))
+             var(--space-2) calc(var(--space-4) + env(safe-area-inset-left));
     background: var(--color-surface); border-bottom: 1px solid var(--color-border); z-index: var(--z-topbar);
   }
-  .topbar h1 { font-size: var(--text-body); margin: 0; }
+  .topbar h1 { font-size: var(--text-body); margin: 0; white-space: nowrap; }
+  .topbar-low { color: var(--color-low); }
+  .topbar-actions .btn { padding: 0 var(--space-3); }
   .topbar-actions { display: flex; gap: var(--space-1); }
   .sidebar {
     position: fixed; inset: 0; z-index: var(--z-drawer); border-right: 0;
@@ -379,10 +389,50 @@ p, li { text-wrap: pretty; }
     box-shadow: var(--shadow-overlay);
   }
   .sidebar:not(.open) { display: none; }
-  .sidebar-close { display: inline-flex; align-self: flex-end; }
+  .sidebar { overscroll-behavior: contain; }
+  /* Close stays reachable while the records list scrolls. */
+  .sidebar-close {
+    display: inline-flex; align-self: flex-end; position: sticky; top: 0; z-index: 1;
+    background: var(--color-surface);
+  }
   .sidebar-new { display: none; }
-  .thread { padding: var(--space-4) var(--space-3); }
-  .composer { padding-left: var(--space-3); padding-right: var(--space-3); }
+  .thread { padding: var(--space-4) calc(var(--space-3) + env(safe-area-inset-right)) var(--space-4) calc(var(--space-3) + env(safe-area-inset-left)); }
+  .composer {
+    padding-left: calc(var(--space-3) + env(safe-area-inset-left));
+    padding-right: calc(var(--space-3) + env(safe-area-inset-right));
+  }
+  .empty { padding-top: var(--space-2); }
+  .empty h2 { font-size: var(--text-heading-sm); }
+  .empty > p { margin-bottom: var(--space-4); }
+  /* Entry slip: full width, and Confirm fills the row under the thumb. */
+  .slip { max-width: none; padding: var(--space-3); }
+  .slip .confirm-bar .btn { flex: 1; min-height: var(--target-min); font-size: var(--text-body); }
+  .slip .confirm-bar .btn-primary { flex: 2; }
+  .slip-rows dd { overflow-wrap: anywhere; }
+  .toast { bottom: calc(5.5rem + env(safe-area-inset-bottom)); }
   .msg-user { max-width: 92%; }
     .composer-hint { display: none; }
+}
+
+/* ---- very narrow phones (360px and below): shorten the title, keep both actions */
+@media (max-width: 24rem) {
+  .title-rest {
+    position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+  }
+}
+
+/* ---- touch screens: every tap target at least 44px (WCAG 2.5.5 AAA level) -- */
+@media (pointer: coarse) {
+  .btn-sm, .btn-quiet, .btn-link, .stock-row, .tools summary, .fchart-table summary { min-height: var(--target-min); }
+  .btn-link { display: inline-flex; align-items: center; }
+  .msg-footer { gap: 0 var(--space-1); margin-top: var(--space-2); }
+  .composer textarea { font-size: max(var(--text-body), 16px); } /* 16px+ stops iOS zooming on focus */
+}
+
+/* ---- phones held sideways: keep the conversation, lose the chrome -------- */
+@media (max-height: 30rem) and (orientation: landscape) {
+  .topbar { padding-top: var(--space-1); padding-bottom: var(--space-1); }
+  .thread { padding-top: var(--space-2); padding-bottom: var(--space-2); }
+  .composer { padding-top: var(--space-2); }
+  .composer-hint { display: none; }
 }

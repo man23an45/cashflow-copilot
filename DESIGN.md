@@ -478,8 +478,17 @@ None of these without a clear, product-specific reason:
 
 - Framework: Next.js 16 (App Router, React 19, TypeScript) in `frontend/`.
 - Styling approach: one stylesheet, `frontend/app/globals.css`, driven by the token layer at its top. Components use tokens and shared classes, never raw values.
-- Component library: none; local components in `frontend/components/` (`Composer`, `EntrySlip`, `CopyButton`, `UndoToast`, `ShopPanel`, `ToolCalls`, `RichText`, `ForecastChart`).
-- Supported browsers and devices: current evergreen browsers (tested in Chromium); phone-first, also desktop. Single column below 48rem.
+- Component library: none; local components in `frontend/components/` (`Composer`, `EntrySlip`, `CopyButton`, `ShareButton`, `UndoToast`, `ShopPanel`, `ToolCalls`, `RichText`, `ForecastChart`); helpers in `frontend/lib/` (`book.ts` stock sums, `viewport.ts` keyboard height).
+- Supported browsers and devices: current evergreen browsers (tested in Chromium with touch emulation); phone-first, also desktop. Single column below 48rem; title shortens to "Cashflow" at 24rem (360 px) and below.
+- Phone rules (apply to all new UI):
+  - Every tap target is at least 44 px on touch screens (`@media (pointer: coarse)`); composer text at least 16 px so iOS doesn't zoom.
+  - The app is exactly as tall as the visible area: `interactive-widget=resizes-content` (Android) and `--app-height` from `visualViewport` (iOS), so the composer sits on top of the keyboard.
+  - Safe-area insets on all four sides (notch, home bar, landscape).
+  - Primary actions in slips fill the row at thumb height; Confirm is the wider button.
+  - Scroll: follow new messages only when already near the bottom; long answers (over 60% of the screen) are pinned at their first line; "Jump to latest" appears when scrolled up.
+  - No pull-to-refresh or scroll chaining (`overscroll-behavior`), no double-tap delay (`touch-action: manipulation`).
+  - Installable: web manifest, home-screen icons (paper slip with teal stamp, plus a maskable version), theme colour per light/dark, standalone display.
+  - Reminder drafts get "Share reminder" (native share sheet, e.g. WhatsApp) where supported; the owner sends, the app never does.
 - Accessibility or legal requirements beyond WCAG 2.2 AA: watch India's draft RPwD (Amendment) Rules 2026.
 
 ### Decisions log
@@ -503,6 +512,7 @@ None of these without a clear, product-specific reason:
 | 2026-12-07 | Low stock in red ink with the word "low" (was amber) | Owner-approved colour logic | Amber | Shop records |
 | 2026-12-07 | Composer grows with `field-sizing: content`, JS fallback | Baseline June 2026 | JS only | Composer |
 | 2026-12-07 | Saved entries confirmed by the stamp plus live-region announcement, no extra chat message | Avoid repeating the same fact | Separate "Saved as…" message | Conversation |
+| 2026-12-07 | Phone pass: keyboard-aware height, 44 px touch targets, thumb-width slip buttons, answer-start scrolling with Jump to latest, low-stock count on the Records button, share sheet for reminders, home-screen install | Owner request "optimise for phone use"; audience is the owner on a phone (§15) | Bottom tab bar; quick-action bar (direction B) | Whole app |
 
 ---
 

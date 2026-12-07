@@ -52,6 +52,8 @@ export function Composer({ value, onChange, onSubmit, busy, disabled }: Props) {
             onKeyDown={onKeyDown}
             placeholder="Ask, or record an entry…"
             aria-describedby="composer-hint"
+            enterKeyHint="send"
+            autoCapitalize="sentences"
             disabled={disabled}
           />
           <button type="submit" className="btn btn-primary" disabled={!canSend}>
