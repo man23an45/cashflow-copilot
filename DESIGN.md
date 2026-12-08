@@ -460,7 +460,7 @@ None of these without a clear, product-specific reason:
 
   Control edges `oklch(0.60 0.02 255)` (3.7:1). Text on teal 5.5:1 / 8.4:1. Status colours always come with a word ("low", "Warning:", "Not saved").
 - Typography: **Mukta** (EK Type, self-hosted via `@fontsource/mukta`, weights 400 and 600) for everything. Reasons: one humanist family for Latin and Devanagari so Hindi can follow without a second face; warm but plain at chat sizes; has tabular figures for ledger columns (Hind was tried and rejected because its figures are proportional). Fallbacks: system UI, Noto Sans / Noto Sans Devanagari. Scale (modular, not the default stack): 13 / 15 / 16 / 17 body / 22 px, in rem.
-- Icon family: none; text labels and two glyphs (→ on prompt rows, ✓ on the stamp). `[TBD if icons are added]`
+- Icon family: Lucide (owner choice, 2026-12-08), 20 px, 2 px stroke, always next to a text label; → and ✓ glyphs stay.
 - Density: comfortable for thumbs (44 px targets), compact ledger rows for figures.
 - Shape: squarer than default (4 / 6 / 8 px); dashed border marks "not saved yet", solid marks "saved"; elevation only on the toast and the mobile drawer.
 - Motion character: almost none; one 220 ms stamp-in on save, removed under reduced motion.
@@ -471,7 +471,7 @@ None of these without a clear, product-specific reason:
 - Capabilities: tool use with visible "Figures from your data" disclosure; forecast chart with table view; copy; reminder drafts (never sent). No streaming, attachments other than CSV statements, or voice yet.
 - Autonomy level: acts with consent. The AI can only prepare an entry; saving needs the owner's Confirm.
 - Navigation model and history behaviour: one conversation, kept in this browser (last 40 messages); New conversation with 10 s undo. Records in a sidebar (desktop) or a drawer from the top bar (below 48rem).
-- Authentication and account states: none yet; shared database and login are on the Notion board. `[TBD]`
+- Authentication and account states: Supabase chosen (phone OTP + Google); until connected, guest / this-device mode only, auth screens behind `NEXT_PUBLIC_AUTH_ENABLED`.
 - Data, privacy and AI-limitation messaging: said once in the sidebar footer (records stay in the browser, sample data is made up, no tax/legal/investment advice); mode shown per answer ("Instant answer · free mode" / "Answered by AI").
 
 ### Technical constraints
@@ -513,6 +513,14 @@ None of these without a clear, product-specific reason:
 | 2026-12-07 | Composer grows with `field-sizing: content`, JS fallback | Baseline June 2026 | JS only | Composer |
 | 2026-12-07 | Saved entries confirmed by the stamp plus live-region announcement, no extra chat message | Avoid repeating the same fact | Separate "Saved as…" message | Conversation |
 | 2026-12-07 | Phone pass: keyboard-aware height, 44 px touch targets, thumb-width slip buttons, answer-start scrolling with Jump to latest, low-stock count on the Records button, share sheet for reminders, home-screen install | Owner request "optimise for phone use"; audience is the owner on a phone (§15) | Bottom tab bar; quick-action bar (direction B) | Whole app |
+| 2026-12-08 | Grow into a shop workspace: Today, Chat, Records, Insights, Settings (master prompt; Phase 1 audit in docs/phase1-assessment.md) | Owner request | Keep one chat screen | Whole app |
+| 2026-12-08 | Sign-in and storage: Supabase (phone OTP + Google, Postgres in Mumbai); guest mode stays until it is connected | Owner choice | Firebase + DB, Clerk + DB, Auth.js | Account, API |
+| 2026-12-08 | Home is Today with the composer; typing hands over to Chat | Owner choice | Straight into Chat | Routing |
+| 2026-12-08 | One conversation per device; the entry log is the history | Owner choice | Multiple saved chats | Chat |
+| 2026-12-08 | AI "Suggestion" insights run only on request; computed insights are free | Owner choice; cost and privacy | Precomputed | Insights |
+| 2026-12-08 | Navigation icons: Lucide (lucide-react), always beside a text label, aria-hidden | Owner choice | Text only | Navigation |
+| 2026-12-08 | Hindi kept ready: all interface strings move to lib/strings/en.ts | Owner choice | Hindi now | All copy |
+| 2026-12-08 | Today figures come from POST /api/overview (tested, read only); no forecast alert unless the owner sets an alert level | Rule: every figure from tested Python; no invented thresholds | Compute in React | Today, API |
 
 ---
 

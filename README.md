@@ -78,6 +78,7 @@ Terminal chat without the UI: `python -m app.chat` (uses built-in sample data).
 
 ## API
 - `GET /api/ledger/sample` → synthetic shop records
+- `POST /api/overview` `{book, statements, as_of?, min_balance?}` → Today figures (read only): needs attention, recent entries, cash position
 - `POST /api/ledger/confirm` `{book, pending}` → saves a checked entry (409 if duplicate/changed)
 - `GET /api/health` → status and active provider
 - `GET /api/sample` → demo statement (synthetic)

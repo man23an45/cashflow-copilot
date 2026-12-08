@@ -9,6 +9,8 @@ the server. Phase 4 adds login and a database.
 from __future__ import annotations
 
 import os
+from datetime import date
+from decimal import Decimal
 from pathlib import Path
 from typing import Any, Callable
 
@@ -22,6 +24,7 @@ from app.chat.rules import RulesProvider
 from app.chat.tools import ToolRunner
 from app.ledger import book as ledger
 from app.ledger.sample import SAMPLE_BOOK
+from app.overview import build_overview
 from app.store import TransactionStore
 
 MAX_STATEMENT_BYTES = 2 * 1024 * 1024        # per file
@@ -45,6 +48,13 @@ class ChatIn(BaseModel):
     statements: list[Statement] = Field(default_factory=list, max_length=12)
     history: list[Turn] = Field(default_factory=list)
     book: ledger.Book | None = None          # stock, invoices, payments, log (kept in the browser)
+
+
+class OverviewIn(BaseModel):
+    book: ledger.Book | None = None
+    statements: list[Statement] = Field(default_factory=list, max_length=12)
+    as_of: date | None = None                 # defaults to today (tests pin it)
+    min_balance: Decimal | None = None        # the owner's own alert level, if set
 
 
 class ConfirmIn(BaseModel):
@@ -131,6 +141,12 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
             raise HTTPException(409, str(exc)) from exc
         return {"book": new_book.model_dump(mode="json"), "entry": entry.model_dump(),
                 "message": f"Saved as entry {entry.id}: {entry.summary.split(';')[0]}."}
+
+    @api.post("/overview")
+    def overview_route(body: OverviewIn) -> dict[str, Any]:
+        """Today screen: needs attention, recent entries, cash position. Read only."""
+        store = _store_from(body.statements, body.book)
+        return build_overview(body.book, store.transactions, body.as_of, body.min_balance)
 
     @api.post("/statements/parse")
     async def parse(file: UploadFile = File(...)) -> dict[str, Any]:
