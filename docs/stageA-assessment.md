@@ -116,4 +116,18 @@ New `app/chat/intent.py`: `classify(message, history) → {intent, confidence, r
 
 ## 8. Open decisions (prompt §12)
 
-Asked in chat; answers go into DESIGN.md's decisions log.
+Answered by the owner on 2026-12-09 (also in DESIGN.md's decisions log):
+
+1. Members: owner, staff and accountant roles at launch. Owner and staff can Confirm; the accountant reads and exports.
+2. Conversation: syncs across the owner's devices when signed in; guest stays per device.
+3. Purchases without items: always ask which items.
+4. Loans: left out of v1.
+5. Shop types and default expense categories: the proposed list.
+6. Landing language: English only at launch.
+7. First import source: plain spreadsheets (templates + column mapping).
+
+Still open: K10 below.
+
+## 9. New conflict found after the audit
+
+**K10. Two landing pages.** The project now also holds `claude/website-phase1-audit.md` from a separate session: a marketing website being built as its own app in `website/` (own Vercel service, honest closed `/register` page, not yet committed). Master Prompt 2 puts the landing page inside the app at `/` for signed-out visitors. Building both would duplicate the landing, sign-up and onboarding. Needs one answer before Stage B.

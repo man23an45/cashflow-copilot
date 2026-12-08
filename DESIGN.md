@@ -529,6 +529,15 @@ None of these without a clear, product-specific reason:
 | 2026-12-08 | Theme setting (device / light / dark) via `data-theme`; cash alert level setting feeds the overview | Prompt §8 | — | Settings |
 | 2026-12-08 | A duplicate save (409) is shown on the slip as "already saved" with the server's message, not as an error | Honest status | Error bubble | Entry slip |
 | 2026-12-08 | CI guard `npm run check:confirm`: the save call exists only in the API client and the workspace's confirm(), triggered only by the slip | Rule 1: confirm before save | — | CI |
+| 2026-12-09 | Master Prompt 2 (shop platform) adopted; Stage A audit in docs/stageA-assessment.md | Owner request | — | Whole app |
+| 2026-12-09 | Members at launch: owner, staff and accountant roles | Owner choice | Owner only | Accounts, RLS, Settings → Members |
+| 2026-12-09 | Who can Confirm: owner and staff; accountant reads and exports only | Owner choice | Owner only (approval queue); everyone | Entry slips, API, RLS |
+| 2026-12-09 | The one conversation syncs across the owner's devices once signed in (stored in Postgres; guest stays per device) | Owner choice | Per device | Chat, storage, privacy notice |
+| 2026-12-09 | "Bought ₹X of stock" without items: always ask which items | Owner choice; keeps stock true | Amount-only purchase bill | Chat, ledger |
+| 2026-12-09 | Loans left out of v1 | Owner choice | Payable to a lender | Ledger |
+| 2026-12-09 | Shop types: Kirana / general store, Wholesale / distributor, Hardware, Pharmacy, Clothing, Other; shared default expense categories plus a few per type; owners can add their own | Owner choice | — | Onboarding, expenses |
+| 2026-12-09 | Landing page English only at launch (strings stay Hindi-ready) | Owner choice | English + Hindi | Landing |
+| 2026-12-09 | First imports: plain spreadsheets (our CSV/XLSX templates + column mapping), no billing-app formats yet | Owner choice | Billing-app exports | Imports |
 
 ---
 
