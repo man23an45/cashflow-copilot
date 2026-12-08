@@ -445,25 +445,28 @@ None of these without a clear, product-specific reason:
 - Signature move: **the entry slip.** Every write (goods in, sale, payment) appears as a dashed paper slip with ruled rows and right-aligned figures. Nothing is saved until Confirm; then the slip turns solid and is stamped with the real entry number the server returned ("✓ Saved as entry E0001"). Cancelled slips strike the values through. No stamp without a successful save.
 - Creative latitude: one bold move (intake).
 - Light, dark or both: both, following the system; each chosen separately, not inverted.
-- Palette (OKLCH; contrast measured on paper/bg):
+- Palette (2026-12-09, owner-supplied style reference "parchment and clean glass"; contrast measured on the page canvas):
 
   | Name | Role | Light | Dark |
   |---|---|---|---|
-  | Paper | background | `oklch(0.975 0.006 90)` #f8f7f2 | `oklch(0.19 0.012 255)` #101419 |
-  | Sheet | surface (slips, sidebar, composer) | `oklch(0.995 0.003 90)` | `oklch(0.225 0.014 255)` |
-  | Ink | text, 14.9:1 / 15:1 | `oklch(0.25 0.03 255)` | `oklch(0.93 0.01 90)` |
-  | Faded ink | secondary text, 6.3:1 / 8:1 | `oklch(0.47 0.025 255)` | `oklch(0.74 0.015 255)` |
-  | Ledger rule | separators only | `oklch(0.88 0.03 235)` | `oklch(0.33 0.025 240)` |
-  | Teal | actions, focus, saved, 5.3:1 / 9:1 | `oklch(0.50 0.10 168)` | `oklch(0.76 0.12 168)` |
-  | Red ink | low stock and errors only, 6.1:1 / 7.2:1 | `oklch(0.50 0.18 27)` | `oklch(0.73 0.15 25)` |
-  | Amber | warnings (e.g. "takes stock below reorder level"), 5.1:1 | `oklch(0.53 0.12 65)` | `oklch(0.80 0.12 75)` |
+  | Parchment | page canvas | `#faf8f5` | `#1c1b18` |
+  | Soft paper | cards, slips, composer bar | `#fdfbfa` | `#23221e` |
+  | Rail | left navigation | `#f4f1ec` | `#191815` |
+  | Ink | text; the one filled button style | `#27251e` (14.5:1) | `#ece9e2` (14.2:1) |
+  | Graphite | secondary text, inactive nav | `#6b6964` (5.0:1; the reference's `#72706b` darkened for AA) | `#a8a59d` (7.0:1) |
+  | Ash | decorative / disabled only, never reading text (3.0:1) | `#92918b` | `#77746c` |
+  | Warm mist | hairline dividers and card edges | `#d1d1cd` | `#3d3b35` |
+  | Control edge | input borders (WCAG 1.4.11) | `#8f8d86` (3.1:1) | `#77746c` (3.7:1) |
+  | Deep teal | active nav fill, selected states, badges, the saved stamp, composer glow, focus ring, chart line | `#016a71` (white on it 6.4:1) | fill `#016a71`, line `#5fb9be` (7.5:1) |
+  | Red | errors and low stock only, always with a word | `#b42318` (6.2:1) | `#f07a6a` (6.3:1) |
+  | Amber | warnings only, always with a word | `#8a5a00` (5.6:1) | `#e0b45a` (8.9:1) |
 
-  Control edges `oklch(0.60 0.02 255)` (3.7:1). Text on teal 5.5:1 / 8.4:1. Status colours always come with a word ("low", "Warning:", "Not saved").
-- Typography: **Mukta** (EK Type, self-hosted via `@fontsource/mukta`, weights 400 and 600) for everything. Reasons: one humanist family for Latin and Devanagari so Hindi can follow without a second face; warm but plain at chat sizes; has tabular figures for ledger columns (Hind was tried and rejected because its figures are proportional). Fallbacks: system UI, Noto Sans / Noto Sans Devanagari. Scale (modular, not the default stack): 13 / 15 / 16 / 17 body / 22 px, in rem.
+  Teal is never used for body text or links; links are ink with an underline. Red and amber are a deliberate exception to the reference's "one accent" rule: they carry status, never decoration.
+- Typography: **Mukta** (EK Type, self-hosted via `@fontsource/mukta`, weights 400 and 500 only, per the reference) for everything. Reasons: one humanist family for Latin and Devanagari so Hindi can follow without a second face; warm but plain at chat sizes; has tabular figures for ledger columns (Hind was tried and rejected because its figures are proportional). Fallbacks: system UI, Noto Sans / Noto Sans Devanagari. Scale: 12 micro / 14 UI labels / 16 body / 19 and 22 headings (weight 500), in rem. The reference's own font (pplxSans) is proprietary and has no Devanagari, so Mukta stays as the substitute: it covers Hindi and has tabular figures (Poppins was tried and rejected: proportional figures).
 - Icon family: Lucide (owner choice, 2026-12-08), 20 px, 2 px stroke, always next to a text label; → and ✓ glyphs stay.
 - Density: comfortable for thumbs (44 px targets), compact ledger rows for figures.
-- Shape: squarer than default (4 / 6 / 8 px); dashed border marks "not saved yet", solid marks "saved"; elevation only on the toast and the mobile drawer.
-- Motion character: almost none; one 220 ms stamp-in on save, removed under reduced motion.
+- Shape: 6 px ghost buttons and rows, 12 px inputs, filled buttons and nav items, 16 px cards, slips and notes, pills for chips and badges. Flat: one subtle shadow (`0 1px 2px rgb(0 0 0 / 0.08)`) on suggestion cards only; the drawer and toast use hairlines. Slips keep the dashed border for "not saved yet" and turn solid when saved.
+- Motion character: almost none; one 220 ms stamp-in on save (now a teal pill, no tilt), removed under reduced motion.
 
 ### Product experience
 
@@ -538,6 +541,8 @@ None of these without a clear, product-specific reason:
 | 2026-12-09 | Shop types: Kirana / general store, Wholesale / distributor, Hardware, Pharmacy, Clothing, Other; shared default expense categories plus a few per type; owners can add their own | Owner choice | — | Onboarding, expenses |
 | 2026-12-09 | Landing page English only at launch (strings stay Hindi-ready) | Owner choice | English + Hindi | Landing |
 | 2026-12-09 | First imports: plain spreadsheets (our CSV/XLSX templates + column mapping), no billing-app formats yet | Owner choice | Billing-app exports | Imports |
+| 2026-12-09 | Visual restyle to the owner's style reference ("parchment and clean glass"): parchment canvas, ink text, warm hairlines, single deep-teal accent for active and selected states, ink filled buttons, 6/12/16 px radii, pills, weights 400–500, flat with one card shadow, 900 px page width, suggestion cards in a grid | Owner request with a supplied style reference | Keep the Khata ledger palette | All styling |
+| 2026-12-09 | Kept from before, on purpose: Mukta (Hindi-ready, tabular figures) instead of the reference's proprietary font; red/amber for status with words; dashed-to-solid entry slips; dark theme (designed in the same spirit, not in the reference); Graphite darkened to pass AA; input borders darker than the hairline | Accessibility, honest status, Hindi decision | Follow the reference literally | Type, status, slips |
 
 ---
 

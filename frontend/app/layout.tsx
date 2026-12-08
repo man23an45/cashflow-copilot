@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next";
 // Mukta (Latin + Devanagari, self-hosted; Devanagari loads only when used).
 import "@fontsource/mukta/400.css";
-import "@fontsource/mukta/600.css";
+import "@fontsource/mukta/500.css";
 import "./globals.css";
 
 export const metadata: Metadata = {
@@ -22,8 +22,8 @@ export const viewport: Viewport = {
   // so the composer stays above it. iOS is handled in lib/viewport.ts.
   interactiveWidget: "resizes-content",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#fefdfb" },
-    { media: "(prefers-color-scheme: dark)", color: "#171c22" },
+    { media: "(prefers-color-scheme: light)", color: "#faf8f5" },
+    { media: "(prefers-color-scheme: dark)", color: "#1c1b18" },
   ],
 };
 
