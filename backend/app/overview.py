@@ -102,3 +102,38 @@ def build_overview(book: ledger.Book | None, txs: list[Transaction], as_of: date
     out["counts"] = {"items": len(book.items), "parties": len(book.parties),
                      "invoices": len(book.invoices), "entries": len(book.log)}
     return out
+
+
+# ---- Records views: the evidence behind any answer --------------------------------
+
+def build_records(book: ledger.Book | None, store, as_of: date | None = None,
+                  min_balance: Decimal | None = None) -> dict[str, Any]:
+    """Stock, parties and dues, entries log, and statements/cash, from tested functions only."""
+    from app.chat.tools import ToolRunner  # local import: tools imports the store
+
+    as_of = as_of or date.today()
+    out: dict[str, Any] = {"as_of": as_of.isoformat(), "stock": [], "parties": [], "entries": [],
+                           "dues": None, "cash": None}
+    if book is not None:
+        out["stock"] = [ledger.stock_report(book, i) for i in book.items]
+        parties = []
+        for p in book.parties:
+            bal = ledger.party_balance(book, p, as_of)
+            total = bal.get("owes_you") or bal.get("you_owe")
+            parties.append({"party": p.name, "kind": p.kind, "phone": p.phone,
+                            "balance": total, "open_invoices": bal["open_invoices"],
+                            "days_overdue": max((r["days_overdue"] for r in bal["open_invoices"]), default=0)})
+        out["parties"] = sorted(parties, key=lambda r: (r["kind"], -Decimal(r["balance"]["value"]), r["party"]))
+        out["dues"] = _dues(book, as_of)
+        out["entries"] = [e.model_dump(mode="json", exclude={"fingerprint", "pending_id"}) for e in reversed(book.log)]
+    if store.transactions:
+        run = ToolRunner(store)
+        out["cash"] = {
+            "position": run.get_cash_position(),
+            "summary": run.get_cashflow_summary(),
+            "recurring": run.get_recurring_items(),
+            "forecast": run.get_forecast(days=30, min_balance=float(min_balance) if min_balance is not None else None),
+            "largest_out": run.get_largest_transactions("outflow", n=5),
+            "largest_in": run.get_largest_transactions("inflow", n=5),
+        }
+    return out

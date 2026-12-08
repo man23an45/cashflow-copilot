@@ -1,0 +1,184 @@
+"use client";
+
+// The chat workspace, the hero: the conversation at reading width, the composer
+// above the keyboard, entry slips (the only way to save), and the evidence panel.
+import { useEffect, useRef, useState } from "react";
+
+import { Composer } from "@/components/Composer";
+import { CopyButton, plainText } from "@/components/CopyButton";
+import { EntrySlip } from "@/components/EntrySlip";
+import { EvidencePanel } from "@/components/EvidencePanel";
+import { ForecastChart } from "@/components/ForecastChart";
+import { RichText } from "@/components/RichText";
+import { ShareButton } from "@/components/ShareButton";
+import type { Pending, ToolCall } from "@/lib/api";
+import { t } from "@/lib/strings/en";
+import { useWorkspace } from "@/lib/workspace";
+
+/** When an entry slip is shown, drop the lines it already lists from the reply text. */
+const CONFIRM_LINE = "Please check this entry. **Nothing is saved until you press Confirm.**";
+function withoutSlipLines(text: string, p?: Pending | null): string {
+  if (!p) return text;
+  const listed = new Set(p.lines.map((l) => `- ${l}`.trim()));
+  return text.split("\n").filter((l) => !listed.has(l.trim()) && l.trim() !== CONFIRM_LINE)
+    .join("\n").replace(/\n{3,}/g, "\n\n").trim();
+}
+
+function chartFrom(calls: ToolCall[]) {
+  const f = [...calls].reverse().find((c) => c.name === "get_forecast" && Array.isArray(c.output.chart));
+  if (!f) return null;
+  const alert = f.output.min_balance_alert as { value: string } | null;
+  return { points: f.output.chart as { date: string; balance: string }[], alert: alert ? Number(alert.value) : null };
+}
+
+export function ChatScreen() {
+  const w = useWorkspace();
+  const { messages, busy, ready, book, statements, provider, evidence, setEvidence } = w;
+  const endRef = useRef<HTMLDivElement>(null);
+  const threadRef = useRef<HTMLDivElement>(null);
+  const lastRef = useRef<HTMLLIElement>(null);
+  const nearBottom = useRef(true);
+  const [showJump, setShowJump] = useState(false);
+
+  // Scrolling (DESIGN.md §7.4): follow new messages only if the owner is already
+  // near the bottom; long answers are pinned at their first line.
+  const smooth = () => (window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth") as ScrollBehavior;
+  function onThreadScroll() {
+    const el = threadRef.current;
+    if (!el) return;
+    nearBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 96;
+    setShowJump(!nearBottom.current);
+  }
+  const lastRole = messages.at(-1)?.role;
+  useEffect(() => {
+    const el = threadRef.current, last = lastRef.current;
+    if (!el) return;
+    if (lastRole === "user" || busy) {
+      endRef.current?.scrollIntoView({ behavior: smooth(), block: "end" });
+      return;
+    }
+    if (!nearBottom.current || !last) return;
+    const tall = last.offsetHeight > el.clientHeight * 0.6;
+    last.scrollIntoView({ behavior: smooth(), block: tall ? "start" : "end" });
+  }, [messages.length, lastRole, busy]);
+  useEffect(() => {  // opening Chat: start at the latest message, without animation
+    if (ready && messages.length) endRef.current?.scrollIntoView({ block: "end" });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready]);
+
+  const ev = evidence !== null ? messages[evidence] : null;
+  const evCalls = ev && ev.role === "assistant" ? ev.toolCalls : [];
+
+  return (
+    <div className="screen">
+      <main className="chat" aria-label={t.chat.title}>
+        {messages.length > 0 && (
+          <div className="chat-bar">
+            <button type="button" className="btn btn-quiet btn-sm" onClick={w.newConversation}>{t.nav.newChat}</button>
+          </div>
+        )}
+        <div className="thread" ref={threadRef} onScroll={onThreadScroll}>
+          <div className="thread-inner">
+            {messages.length === 0 && (
+              <div className="empty">
+                <h2>{t.chat.emptyTitle}</h2>
+                <p className="secondary">{t.chat.emptyHelp}</p>
+                <div className="prompt-groups">
+                  <div className="prompt-group">
+                    <h3 id="check-heading">{t.today.check}</h3>
+                    <p className="meta">{t.suggestions.checkHelp}</p>
+                    <ul className="suggestions" aria-labelledby="check-heading">
+                      {[...t.suggestions.check, ...(statements.length ? t.suggestions.statement : [])].map((q) => (
+                        <li key={q}>
+                          <button type="button" className="chip" disabled={!ready || !book || busy} onClick={() => void w.ask(q)}>{q}</button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                  <div className="prompt-group">
+                    <h3 id="record-heading">{t.today.record}</h3>
+                    <p className="meta">{t.suggestions.recordHelp}</p>
+                    <ul className="suggestions" aria-labelledby="record-heading">
+                      {t.suggestions.record.map((q) => (
+                        <li key={q}>
+                          <button type="button" className="chip" disabled={!ready || !book || busy} onClick={() => void w.ask(q)}>{q}</button>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <ol className="thread-list">
+              {messages.map((m, i) => {
+                const isLast = i === messages.length - 1;
+                if (m.role === "user") {
+                  return <li key={i} className="msg msg-user"><span className="sr-only">{t.chat.you}</span>{m.text}</li>;
+                }
+                if (m.role === "error") {
+                  return (
+                    <li key={i} className="msg msg-error" ref={isLast ? lastRef : undefined}>
+                      <p><span className="sr-only">{t.chat.error}</span>{m.text}</p>
+                      {m.retry && (
+                        <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => void w.ask(m.retry!)}>
+                          {t.chat.retry}
+                        </button>
+                      )}
+                    </li>
+                  );
+                }
+                const chart = chartFrom(m.toolCalls);
+                const draft = m.toolCalls.find((c) => c.name === "draft_reminder" && typeof c.output.draft === "string");
+                const text = withoutSlipLines(m.text, m.pending);
+                return (
+                  <li key={i} className="msg msg-assistant" ref={isLast ? lastRef : undefined}>
+                    <span className="sr-only">{t.chat.bot}</span>
+                    <RichText text={text} />
+                    {m.pending && (
+                      <EntrySlip index={i} pending={m.pending} state={m.pendingState} savedId={m.savedId} note={m.slipNote}
+                                 onConfirm={() => void w.confirm(i, m.pending!)} onCancel={() => w.cancel(i)} />
+                    )}
+                    {chart && <ForecastChart points={chart.points} alert={chart.alert} />}
+                    <div className="msg-footer">
+                      {m.toolCalls.length > 0 && (
+                        <button type="button" className="btn btn-secondary btn-sm figures-btn"
+                                aria-expanded={evidence === i} aria-controls="evidence-region"
+                                onClick={() => setEvidence(evidence === i ? null : i)}>
+                          {t.chat.figures(m.toolCalls.length)} <span aria-hidden="true">→</span>
+                        </button>
+                      )}
+                      {draft && <ShareButton text={draft.output.draft as string} label={t.chat.shareReminder} />}
+                      {draft ? <CopyButton text={draft.output.draft as string} label={t.chat.copyReminder} />
+                             : <CopyButton text={plainText(text) || (m.pending?.lines.join("\n") ?? "")} />}
+                      {m.mode === "free" && provider !== "rules" && <span className="meta">{t.mode.instant}</span>}
+                      {m.mode === "ai" && <span className="meta">{t.mode.byAi(provider ?? "")}</span>}
+                    </div>
+                  </li>
+                );
+              })}
+              {busy && <li className="msg msg-working" aria-hidden="true">{t.chat.working}</li>}
+            </ol>
+            <div ref={endRef} />
+            {showJump && messages.length > 0 && (
+              <div className="jump-wrap">
+                <button type="button" className="jump btn btn-secondary btn-sm"
+                        onClick={() => endRef.current?.scrollIntoView({ behavior: smooth(), block: "end" })}>
+                  {t.chat.jump} <span aria-hidden="true">↓</span>
+                </button>
+              </div>
+            )}
+          </div>
+        </div>
+
+        <Composer value={w.input} onChange={w.setInput} onSubmit={() => void w.ask(w.input)} busy={busy}
+                  onFiles={(f) => void w.onFiles(f)} uploading={w.uploading} focusKey={w.focusComposer} />
+        {w.notice && <p className="status-error composer-notice" role="alert">{w.notice}</p>}
+      </main>
+      <div id="evidence-region" style={{ display: "contents" }}>
+        <EvidencePanel open={evidence !== null && !!ev} question={ev && ev.role === "assistant" ? ev.question : undefined}
+                       calls={evCalls} onClose={() => setEvidence(null)} />
+      </div>
+    </div>
+  );
+}

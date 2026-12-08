@@ -99,3 +99,49 @@ def test_endpoint():
     d = r.json()
     assert d["has_book"] and d["has_statements"] and d["cash"]["first_breach_on"] == "2026-12-14"
     assert client.post("/api/overview", json={}).json()["attention"] is None
+
+
+# ---- Records ---------------------------------------------------------------------
+from app.overview import build_records
+
+
+def _store(with_statement=True):
+    s = TransactionStore()
+    if with_statement:
+        st = client.get("/api/sample").json()
+        s.add_csv_text(st["text"], source=st["name"])
+    return s
+
+
+def test_records_stock_and_parties_match_ledger():
+    b = _book()
+    r = build_records(b, _store(False), AS_OF)
+    assert [s["item"] for s in r["stock"]] == [i.name for i in b.items]
+    rice = next(s for s in r["stock"] if s["item"] == "Basmati rice")
+    assert rice["quantity"] == "32" and rice["below_reorder_level"] is False
+    for p in r["parties"]:
+        party = next(x for x in b.parties if x.name == p["party"])
+        bal = ledger.party_balance(b, party, AS_OF)
+        assert p["balance"] == (bal.get("owes_you") or bal.get("you_owe"))
+    owed = sum(Decimal(p["balance"]["value"]) for p in r["parties"] if p["kind"] == "customer")
+    assert owed == Decimal("95500.00")     # same hand-checked figure as acceptance
+    assert r["cash"] is None
+
+
+def test_records_cash_reuses_chat_tools():
+    r = build_records(_book(), _store(), AS_OF)
+    assert r["cash"]["position"]["balance"]["display"] == "₹5,18,359.25"
+    assert r["cash"]["forecast"]["lowest_balance"]["display"] == "₹4,91,154.02"
+    assert r["cash"]["recurring"]["items"]
+
+
+def test_records_entries_full_log_newest_first():
+    b = _book()
+    b, e1 = ledger.commit(b, ledger.prepare_receive(b, "Sugar", 5, supplier="Mehta Agro"))
+    r = build_records(b, _store(False), AS_OF)
+    assert r["entries"][0]["id"] == e1.id and "fingerprint" not in r["entries"][0]
+
+
+def test_records_endpoint_guest():
+    d = client.post("/api/records", json={}).json()
+    assert d["stock"] == [] and d["cash"] is None

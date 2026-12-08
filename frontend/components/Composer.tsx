@@ -2,8 +2,11 @@
 
 // Message composer: multiline, grows with text, Enter sends, Shift+Enter adds a line.
 // It stays editable while an answer is on its way, so the user can draft the next
-// question; only Send is disabled.
-import { useEffect, useRef, type FormEvent, type KeyboardEvent } from "react";
+// question; only Send is disabled. The statement upload (CSV) sits beside it.
+import { Paperclip } from "lucide-react";
+import { useEffect, useRef, ViewTransition, type FormEvent, type KeyboardEvent } from "react";
+
+import { t } from "@/lib/strings/en";
 
 type Props = {
   value: string;
@@ -11,10 +14,16 @@ type Props = {
   onSubmit: () => void;
   busy: boolean;
   disabled?: boolean;
+  onFiles?: (files: FileList | null) => void;
+  uploading?: boolean;
+  focusKey?: number;          // bump to move focus into the composer
+  id?: string;
+  rows?: number;
 };
 
-export function Composer({ value, onChange, onSubmit, busy, disabled }: Props) {
+export function Composer({ value, onChange, onSubmit, busy, disabled, onFiles, uploading, focusKey, id = "question", rows = 1 }: Props) {
   const ref = useRef<HTMLTextAreaElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
 
   // Browsers with CSS field-sizing grow the box natively; others get this fallback.
   useEffect(() => {
@@ -23,6 +32,12 @@ export function Composer({ value, onChange, onSubmit, busy, disabled }: Props) {
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 192)}px`;
   }, [value]);
+
+  useEffect(() => {
+    if (!focusKey) return;
+    const el = ref.current;
+    if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
+  }, [focusKey]);
 
   const canSend = !!value.trim() && !busy && !disabled;
 
@@ -39,31 +54,40 @@ export function Composer({ value, onChange, onSubmit, busy, disabled }: Props) {
   }
 
   return (
-    <form className="composer" onSubmit={submit} aria-label="Ask Cashflow Copilot">
-      <div className="composer-inner">
-        <div className="composer-row">
-          <label htmlFor="question" className="sr-only">Your question</label>
-          <textarea
-            id="question"
-            ref={ref}
-            rows={1}
-            value={value}
-            onChange={(e) => onChange(e.target.value)}
-            onKeyDown={onKeyDown}
-            placeholder="Ask, or record an entry…"
-            aria-describedby="composer-hint"
-            enterKeyHint="send"
-            autoCapitalize="sentences"
-            disabled={disabled}
-          />
-          <button type="submit" className="btn btn-primary" disabled={!canSend}>
-            {busy ? "Sending…" : "Send"}
-          </button>
+    <ViewTransition name="composer" share="morph" default="none">
+      <form className="composer" onSubmit={submit} aria-label={t.composer.form}>
+        <div className="composer-inner">
+          <div className="composer-row">
+            {onFiles && (
+              <label className={`btn btn-secondary attach${uploading ? " busy" : ""}`} aria-busy={uploading}>
+                <input ref={fileRef} type="file" accept=".csv,text/csv" multiple className="sr-only"
+                       disabled={uploading} aria-label={t.composer.attachLabel}
+                       onChange={(e) => { onFiles(e.target.files); if (fileRef.current) fileRef.current.value = ""; }} />
+                <Paperclip aria-hidden="true" />
+                <span className="label">{uploading ? t.composer.importing : t.composer.attach}</span>
+              </label>
+            )}
+            <label htmlFor={id} className="sr-only">{t.composer.label}</label>
+            <textarea
+              id={id}
+              ref={ref}
+              rows={rows}
+              value={value}
+              onChange={(e) => onChange(e.target.value)}
+              onKeyDown={onKeyDown}
+              placeholder={t.composer.placeholder}
+              aria-describedby={`${id}-hint`}
+              enterKeyHint="send"
+              autoCapitalize="sentences"
+              disabled={disabled}
+            />
+            <button type="submit" className="btn btn-primary send" disabled={!canSend}>
+              {busy ? t.composer.sending : t.composer.send}
+            </button>
+          </div>
+          <p id={`${id}-hint`} className="composer-hint meta">{t.composer.hint}</p>
         </div>
-        <p id="composer-hint" className="composer-hint meta">
-          Enter to send · Shift + Enter for a new line
-        </p>
-      </div>
-    </form>
+      </form>
+    </ViewTransition>
   );
 }

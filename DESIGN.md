@@ -470,7 +470,7 @@ None of these without a clear, product-specific reason:
 - Primary use cases: check stock and low items; record goods in, sales and payments; see who owes what; follow-ups and reminder drafts; cash position and forecast from bank statements.
 - Capabilities: tool use with visible "Figures from your data" disclosure; forecast chart with table view; copy; reminder drafts (never sent). No streaming, attachments other than CSV statements, or voice yet.
 - Autonomy level: acts with consent. The AI can only prepare an entry; saving needs the owner's Confirm.
-- Navigation model and history behaviour: one conversation, kept in this browser (last 40 messages); New conversation with 10 s undo. Records in a sidebar (desktop) or a drawer from the top bar (below 48rem).
+- Navigation model and history behaviour: routes Today (`/`), Chat (`/chat`), Records (`/records/stock|parties|entries|cash`), Settings (`/settings`); desktop sidebar ≥ 64rem, top bar + navigation drawer below; the low-stock count sits on Records everywhere. One conversation, kept in this browser (last 40 messages); New chat with 10 s undo. Insights joins the navigation in Phase 4.
 - Authentication and account states: Supabase chosen (phone OTP + Google); until connected, guest / this-device mode only, auth screens behind `NEXT_PUBLIC_AUTH_ENABLED`.
 - Data, privacy and AI-limitation messaging: said once in the sidebar footer (records stay in the browser, sample data is made up, no tax/legal/investment advice); mode shown per answer ("Instant answer · free mode" / "Answered by AI").
 
@@ -478,7 +478,7 @@ None of these without a clear, product-specific reason:
 
 - Framework: Next.js 16 (App Router, React 19, TypeScript) in `frontend/`.
 - Styling approach: one stylesheet, `frontend/app/globals.css`, driven by the token layer at its top. Components use tokens and shared classes, never raw values.
-- Component library: none; local components in `frontend/components/` (`Composer`, `EntrySlip`, `CopyButton`, `ShareButton`, `UndoToast`, `ShopPanel`, `ToolCalls`, `RichText`, `ForecastChart`); helpers in `frontend/lib/` (`book.ts` stock sums, `viewport.ts` keyboard height).
+- Component library: none; local components in `frontend/components/` (`AppShell`, `TodayScreen`, `ChatScreen`, `RecordsScreen`, `SettingsScreen`, `SignInScreen`, `Composer`, `EntrySlip`, `EvidencePanel`, `ForecastChart`, `RichText`, `CopyButton`, `ShareButton`, `UndoToast`); shared state in `frontend/lib/workspace.tsx`; all interface strings in `frontend/lib/strings/en.ts`; icons from `lucide-react`.
 - Supported browsers and devices: current evergreen browsers (tested in Chromium with touch emulation); phone-first, also desktop. Single column below 48rem; title shortens to "Cashflow" at 24rem (360 px) and below.
 - Phone rules (apply to all new UI):
   - Every tap target is at least 44 px on touch screens (`@media (pointer: coarse)`); composer text at least 16 px so iOS doesn't zoom.
@@ -521,6 +521,14 @@ None of these without a clear, product-specific reason:
 | 2026-12-08 | Navigation icons: Lucide (lucide-react), always beside a text label, aria-hidden | Owner choice | Text only | Navigation |
 | 2026-12-08 | Hindi kept ready: all interface strings move to lib/strings/en.ts | Owner choice | Hindi now | All copy |
 | 2026-12-08 | Today figures come from POST /api/overview (tested, read only); no forecast alert unless the owner sets an alert level | Rule: every figure from tested Python; no invented thresholds | Compute in React | Today, API |
+| 2026-12-08 | Phase 3 built: shell and routes, Today, Chat with evidence panel, Records, Settings, sign-in behind `NEXT_PUBLIC_AUTH_ENABLED` | Master prompt Phase 3; owner approved the review canvas | — | Whole app |
+| 2026-12-08 | Wider Send button on desktop (`--send-min: 9rem`) | Owner's hand edit on the review canvas | — | Composer |
+| 2026-12-08 | "Figures from your data" opens the evidence panel (complementary region on desktop, dialog below 64rem) instead of an inline disclosure; read only, never shows Confirm | Prompt §6; trust | Inline disclosure | Chat |
+| 2026-12-08 | Records figures come from POST /api/records (ledger functions + the chat's own cash tools); the old browser-side sums in the records panel were removed | Rule: every figure from tested Python | Keep browser sums | Records, Today |
+| 2026-12-08 | Typing on Today moves into Chat with the draft (composer morphs with a view transition); "Ask about this" pre-fills, never sends; "Draft reminder" asks for a draft | Prompt §5 | Stay on Today | Today, Chat |
+| 2026-12-08 | Theme setting (device / light / dark) via `data-theme`; cash alert level setting feeds the overview | Prompt §8 | — | Settings |
+| 2026-12-08 | A duplicate save (409) is shown on the slip as "already saved" with the server's message, not as an error | Honest status | Error bubble | Entry slip |
+| 2026-12-08 | CI guard `npm run check:confirm`: the save call exists only in the API client and the workspace's confirm(), triggered only by the slip | Rule 1: confirm before save | — | CI |
 
 ---
 

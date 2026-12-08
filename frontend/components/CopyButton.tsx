@@ -1,9 +1,10 @@
 "use client";
+import { t } from "@/lib/strings/en";
 
 // Copies plain text and confirms with a visible (and announced) "Copied".
 import { useState } from "react";
 
-export function CopyButton({ text, label = "Copy" }: { text: string; label?: string }) {
+export function CopyButton({ text, label = t.common.copy }: { text: string; label?: string }) {
   const [state, setState] = useState<"idle" | "copied" | "failed">("idle");
 
   async function copy() {
@@ -29,7 +30,7 @@ export function CopyButton({ text, label = "Copy" }: { text: string; label?: str
   return (
     <button type="button" className="btn btn-quiet" onClick={() => void copy()}>
       <span aria-live="polite">
-        {state === "copied" ? "Copied" : state === "failed" ? "Couldn't copy" : label}
+        {state === "copied" ? t.common.copied : state === "failed" ? t.common.copyFailed : label}
       </span>
     </button>
   );

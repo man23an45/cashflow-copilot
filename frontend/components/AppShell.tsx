@@ -1,0 +1,102 @@
+"use client";
+
+// One shell for every screen: the navigation sidebar on desktop, a top bar with
+// a navigation drawer below 64rem (DESIGN.md §10, phone rules). Asking is one tap
+// away from anywhere; the low-stock count always sits on Records.
+import { BookOpen, House, Menu, MessageSquare, SlidersHorizontal, X } from "lucide-react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useEffect, useRef, type ReactNode } from "react";
+
+import { UndoToast } from "@/components/UndoToast";
+import { t } from "@/lib/strings/en";
+import { useVisibleHeight } from "@/lib/viewport";
+import { useWorkspace } from "@/lib/workspace";
+
+const NAV = [
+  { href: "/", label: t.nav.today, Icon: House, match: (p: string) => p === "/" },
+  { href: "/chat", label: t.nav.chat, Icon: MessageSquare, match: (p: string) => p.startsWith("/chat") },
+  { href: "/records/stock", label: t.nav.records, Icon: BookOpen, match: (p: string) => p.startsWith("/records") },
+  { href: "/settings", label: t.nav.settings, Icon: SlidersHorizontal, match: (p: string) => p.startsWith("/settings") },
+];
+
+function titleFor(path: string): string {
+  return NAV.find((n) => n.match(path))?.label ?? t.app.name;
+}
+
+function NavPanel({ onNavigate, className, closeSlot }: { onNavigate?: () => void; className?: string; closeSlot?: ReactNode }) {
+  const path = usePathname();
+  const { lowCount, badge, provider, book } = useWorkspace();
+  return (
+    <div className={`nav-panel ${className ?? ""}`}>
+      {closeSlot}
+      <div className="nav-brand">
+        <p className="name">{t.app.name}</p>
+        {book && <p className="meta">{book.business}</p>}
+      </div>
+      <nav aria-label={t.nav.label}>
+        <ul className="nav-list">
+          {NAV.map(({ href, label, Icon, match }) => (
+            <li key={href}>
+              <Link href={href} className="nav-link" aria-current={match(path) ? "page" : undefined} onClick={onNavigate}>
+                <Icon aria-hidden="true" strokeWidth={2} />
+                <span>{label}</span>
+                {href.startsWith("/records") && lowCount > 0 && <span className="nav-count">{t.nav.low(lowCount)}</span>}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </nav>
+      <div className="nav-foot">
+        {badge && <span className={`badge${provider === "rules" ? "" : " ai"}`}>{badge}</span>}
+        <p>{t.footer.device}</p>
+        <p>{t.footer.noAdvice}</p>
+      </div>
+    </div>
+  );
+}
+
+export function AppShell({ children }: { children: ReactNode }) {
+  const path = usePathname();
+  const { lowCount, announce, undo, closeUndo } = useWorkspace();
+  const drawerRef = useRef<HTMLDialogElement>(null);
+  const menuRef = useRef<HTMLButtonElement>(null);
+  useVisibleHeight();
+
+  // close the drawer after navigating; native <dialog> gives focus trap + Escape
+  useEffect(() => { drawerRef.current?.close(); }, [path]);
+  const openDrawer = () => drawerRef.current?.showModal();
+  const closeDrawer = () => { drawerRef.current?.close(); menuRef.current?.focus(); };
+
+  return (
+    <div className="app">
+      <NavPanel className="desktop" />
+
+      <header className="topbar">
+        <button ref={menuRef} type="button" className="icon-btn" aria-label={t.nav.menu} aria-haspopup="dialog" onClick={openDrawer}>
+          <Menu aria-hidden="true" />
+        </button>
+        <h1>{titleFor(path)}</h1>
+        <Link href="/records/stock" className="btn btn-secondary btn-sm" aria-current={path.startsWith("/records") ? "page" : undefined}>
+          <BookOpen aria-hidden="true" />
+          {t.nav.records}{lowCount > 0 && <span className="topbar-low"> · {t.nav.low(lowCount)}</span>}
+        </Link>
+      </header>
+
+      <dialog ref={drawerRef} className="drawer" aria-label={t.nav.label}
+              onClick={(e) => { if (e.target === drawerRef.current) closeDrawer(); }}>
+        <NavPanel onNavigate={() => drawerRef.current?.close()}
+                  closeSlot={(
+                    <button type="button" className="btn btn-secondary btn-sm drawer-close" onClick={closeDrawer}>
+                      <X aria-hidden="true" width={18} height={18} /> {t.nav.close}
+                    </button>
+                  )} />
+      </dialog>
+
+      <div className="app-main">{children}</div>
+
+      <div className="sr-only" role="status" aria-live="polite">{announce}</div>
+      <UndoToast item={undo} onClose={closeUndo} />
+    </div>
+  );
+}

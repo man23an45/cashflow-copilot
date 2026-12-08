@@ -1,4 +1,5 @@
 "use client";
+import { t } from "@/lib/strings/en";
 
 // Projected balance line for a get_forecast / run_what_if result.
 // Single series: no legend box (the title names it). Hover crosshair + tooltip,
@@ -74,7 +75,7 @@ export function ForecastChart({ points, alert }: { points: Point[]; alert?: numb
 
   return (
     <figure className="fchart">
-      <figcaption>Projected bank balance</figcaption>
+      <figcaption>{t.chart.title}</figcaption>
       <div className="fchart-plot" ref={boxRef}>
         <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} width={W} height={H} role="img"
              aria-label={`Projected balance from ${inr(vals[0])} to ${inr(vals[last])}, lowest ${inr(vals[lowIdx])} on ${day(points[lowIdx].date)}`}>
@@ -122,9 +123,9 @@ export function ForecastChart({ points, alert }: { points: Point[]; alert?: numb
         )}
       </div>
       <details className="fchart-table">
-        <summary>Show as table</summary>
+        <summary>{t.chart.table}</summary>
         <table>
-          <thead><tr><th>Date</th><th>Projected balance</th></tr></thead>
+          <thead><tr><th>{t.chart.date}</th><th>{t.chart.balance}</th></tr></thead>
           <tbody>
             {points.filter((_, i) => i % 7 === 6 || i === last).map((p) => (
               <tr key={p.date}><td>{day(p.date)}</td><td>{inr(Number(p.balance))}</td></tr>

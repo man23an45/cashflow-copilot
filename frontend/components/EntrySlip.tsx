@@ -6,15 +6,11 @@
 // entry number the server returned. No fake success: the stamp only appears
 // after the save succeeded.
 import type { Pending } from "@/lib/api";
+import { t } from "@/lib/strings/en";
 
-export type SlipState = "open" | "saving" | "saved" | "cancelled" | "failed";
+export type SlipState = "open" | "saving" | "saved" | "cancelled" | "failed" | "duplicate";
 
-const TITLES: Record<string, string> = {
-  receive_goods: "Goods received",
-  sell_goods: "Goods sold",
-  payment_in: "Payment received",
-  payment_out: "Payment made",
-};
+const TITLES = t.slip.titles;
 
 type Row = { label: string; value: string } | { warn: boolean; text: string };
 
@@ -34,16 +30,16 @@ function rows(lines: string[], title: string): Row[] {
   });
 }
 
-export function EntrySlip({ pending, state = "open", savedId, onConfirm, onCancel, index }: {
-  pending: Pending; state?: SlipState; savedId?: string; index: number;
+export function EntrySlip({ pending, state = "open", savedId, note, onConfirm, onCancel, index }: {
+  pending: Pending; state?: SlipState; savedId?: string; note?: string; index: number;
   onConfirm: () => void; onCancel: () => void;
 }) {
   const id = `slip-${index}`;
-  const title = TITLES[pending.action] ?? "Entry to save";
+  const title = TITLES[pending.action] ?? t.slip.fallbackTitle;
   const all = rows(pending.lines, title);
   const table = all.filter((r) => "label" in r) as { label: string; value: string }[];
   const notes = all.filter((r) => !("label" in r)) as { warn: boolean; text: string }[];
-  const status = { open: "Not saved yet", saving: "Saving…", saved: "Saved", cancelled: "Cancelled", failed: "Not saved" }[state];
+  const status = state === "duplicate" ? t.slip.status.saved : t.slip.status[state];
 
   return (
     <section className={`slip is-${state}`} aria-labelledby={`${id}-title`}>
@@ -60,24 +56,25 @@ export function EntrySlip({ pending, state = "open", savedId, onConfirm, onCance
         ))}
       </dl>
       {notes.map((n) => (
-        <p key={n.text} className={n.warn ? "slip-warn" : "slip-note meta"}>{n.warn ? `Warning: ${n.text}` : n.text}</p>
+        <p key={n.text} className={n.warn ? "slip-warn" : "slip-note meta"}>{n.warn ? `${t.slip.warning}${n.text}` : n.text}</p>
       ))}
 
       {state === "open" && (
         <>
-          <p className="slip-note meta">Check it. Nothing goes in your book until you press Confirm.</p>
+          <p className="slip-note meta">{t.slip.check}</p>
           <div className="confirm-bar">
-            <button type="button" className="btn btn-primary btn-sm" onClick={onConfirm}>Confirm and save</button>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={onCancel}>Cancel</button>
+            <button type="button" className="btn btn-primary btn-sm" onClick={onConfirm}>{t.slip.confirm}</button>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={onCancel}>{t.slip.cancel}</button>
           </div>
         </>
       )}
-      {state === "saving" && <p className="slip-note meta" role="status">Saving to your book…</p>}
+      {state === "saving" && <p className="slip-note meta" role="status">{t.slip.saving}</p>}
       {state === "saved" && (
-        <p className="stamp"><span aria-hidden="true">✓</span>{savedId ? `Saved as entry ${savedId}` : "Saved"}</p>
+        <p className="stamp"><span aria-hidden="true">✓</span>{savedId ? t.slip.savedAs(savedId) : t.slip.saved}</p>
       )}
-      {state === "cancelled" && <p className="slip-note meta">Cancelled. Nothing was saved.</p>}
-      {state === "failed" && <p className="slip-note status-error">Not saved. See the message below.</p>}
+      {state === "cancelled" && <p className="slip-note meta">{t.slip.cancelledNote}</p>}
+      {state === "duplicate" && <p className="slip-note status-warning">{note}</p>}
+      {state === "failed" && <p className="slip-note status-error">{note ?? t.slip.failedNote}</p>}
     </section>
   );
 }

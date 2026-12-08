@@ -40,6 +40,10 @@ export type Pending = {
   data: Record<string, unknown>; fingerprint: string; signature: string;
 };
 
+export class ApiError extends Error {
+  constructor(message: string, public status: number) { super(message); }
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
@@ -50,7 +54,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
     const detail = body?.detail;
-    throw new Error(typeof detail === "string" ? detail : `Request failed (${res.status})`);
+    throw new ApiError(typeof detail === "string" ? detail : `Request failed (${res.status})`, res.status);
   }
   return body as T;
 }
@@ -99,4 +103,54 @@ export function confirmEntry(book: Book, pending: Pending): Promise<{ book: Book
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ book, pending }),
   });
+}
+
+// ---- Today and Records (read only; every figure computed by the backend) -----------
+
+export type Overview = {
+  as_of: string; business: string | null; has_book: boolean; has_statements: boolean;
+  counts?: { items: number; parties: number; invoices: number; entries: number };
+  attention: null | {
+    low_stock: { item: string; quantity: string; unit: string; reorder_level: string; short_by: string;
+                 usual_supplier: string; days_since_stock_in: number | null }[];
+    low_stock_count: number;
+    dues: { to_collect: Money; to_collect_overdue: Money; to_collect_overdue_count: number;
+            to_pay: Money; to_pay_overdue: Money; to_pay_overdue_count: number;
+            largest_customer_dues: { party: string; owes_you: Money }[] };
+    follow_ups: { party: string; invoices: string[]; days_overdue: number; outstanding: Money }[];
+    follow_up_count: number;
+  };
+  recent_entries: { id: string; at: string; action: string; summary: string }[];
+  cash: null | {
+    balance: Money; balance_on: string; forecast_days: number; end_balance: Money; lowest_balance: Money;
+    lowest_on: string; goes_negative: boolean; min_balance_alert: Money | null; first_breach_on: string | null;
+    chart: { date: string; balance: string }[]; assumptions: string[];
+  };
+};
+
+type ReadBody = { book: Book | null; statements: Statement[]; min_balance?: number | null };
+const readBody = ({ book, statements, min_balance }: ReadBody) => JSON.stringify({
+  book, statements: statements.map((s) => ({ name: s.name, text: s.text })),
+  min_balance: min_balance ?? null,
+});
+
+export function overview(body: ReadBody): Promise<Overview> {
+  return request("/api/overview", { method: "POST", headers: { "Content-Type": "application/json" }, body: readBody(body) });
+}
+
+export type Records = {
+  as_of: string;
+  stock: { item: string; sku: string; quantity: string; unit: string; unit_note?: string; reorder_level: string;
+           below_reorder_level: boolean;
+           last_movement: null | { date: string; type: string; quantity: string; party?: string } }[];
+  parties: { party: string; kind: "customer" | "supplier"; phone?: string; balance: Money; days_overdue: number;
+             open_invoices: { invoice: string; date: string; due: string; amount: Money; paid: Money;
+                              outstanding: Money; days_overdue: number }[] }[];
+  dues: Overview["attention"] extends infer A ? (A extends { dues: infer D } ? D : never) | null : never;
+  entries: { id: string; at: string; action: string; summary: string }[];
+  cash: null | Record<string, Record<string, unknown>>;
+};
+
+export function records(body: ReadBody): Promise<Records> {
+  return request("/api/records", { method: "POST", headers: { "Content-Type": "application/json" }, body: readBody(body) });
 }

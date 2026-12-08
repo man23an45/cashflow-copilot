@@ -1,11 +1,12 @@
 "use client";
+import { t } from "@/lib/strings/en";
 
 // Opens the phone's share sheet (WhatsApp, SMS, email…) with a reminder draft.
 // The owner picks the app and presses send there; Cashflow Copilot never sends
 // anything itself. Shown only where the browser supports sharing.
 import { useEffect, useState } from "react";
 
-export function ShareButton({ text, label = "Share" }: { text: string; label?: string }) {
+export function ShareButton({ text, label = t.common.share }: { text: string; label?: string }) {
   const [supported, setSupported] = useState(false);
   const [status, setStatus] = useState("");
   useEffect(() => { setSupported(typeof navigator !== "undefined" && typeof navigator.share === "function"); }, []);
@@ -17,7 +18,7 @@ export function ShareButton({ text, label = "Share" }: { text: string; label?: s
       setStatus("");
     } catch (e) {
       // AbortError = the owner closed the sheet; that's not a failure.
-      setStatus((e as Error).name === "AbortError" ? "" : "Couldn't open sharing");
+      setStatus((e as Error).name === "AbortError" ? "" : t.common.shareFailed);
     }
   }
 

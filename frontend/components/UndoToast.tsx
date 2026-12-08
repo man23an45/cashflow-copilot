@@ -2,6 +2,7 @@
 
 // Undo for actions that discard something (new conversation, reset records,
 // removing statements). The action happens at once; Undo restores it for 10 s.
+import { t } from "@/lib/strings/en";
 import { useEffect } from "react";
 
 export type Undo = { message: string; undo: () => void };
@@ -17,7 +18,7 @@ export function UndoToast({ item, onClose }: { item: Undo | null; onClose: () =>
   return (
     <div className="toast" role="status">
       <span>{item.message}</span>
-      <button type="button" className="btn btn-sm" onClick={() => { item.undo(); onClose(); }}>Undo</button>
+      <button type="button" className="btn btn-sm" onClick={() => { item.undo(); onClose(); }}>{t.common.undo}</button>
     </div>
   );
 }
