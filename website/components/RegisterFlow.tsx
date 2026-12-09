@@ -1,6 +1,7 @@
 "use client";
 
 // Registration and onboarding, saved to Supabase under row-level security.
+// Sign-in is by email one-time code for now; phone sign-in comes back later.
 // Each step writes only the signed-in owner's rows. Nothing is shown as saved
 // until Supabase confirms the write.
 import Link from "next/link";
@@ -19,6 +20,8 @@ const DELAY = ["Paid on delivery", "Within 15 days", "15 to 45 days", "More than
 const RECORDS = ["Notebook or khata", "Phone or spreadsheet", "Accounting software", "Nothing written down yet"];
 const TYPES = ["Sole proprietor", "Partnership", "Private limited", "Other"];
 const CATEGORIES = ["Retail shop", "Wholesale or distribution", "Both", "Services"];
+
+const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 function Select({ id, label, options, value, onChange }: {
   id: string; label: string; options: string[]; value: string; onChange: (v: string) => void;
@@ -39,7 +42,7 @@ export function RegisterFlow() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [name, setName] = useState("");
-  const [mobile, setMobile] = useState("");
+  const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
   const [bizName, setBizName] = useState("");
   const [category, setCategory] = useState("");
@@ -80,12 +83,12 @@ export function RegisterFlow() {
 
   async function sendCode(e: FormEvent) {
     e.preventDefault();
-    const digits = mobile.replace(/\D/g, "");
-    if (!name.trim() || digits.length !== 10) return;
+    const address = email.trim();
+    if (!name.trim() || !EMAIL_PATTERN.test(address)) return;
     await run(async () => {
       const { error: err } = await getSupabase().auth.signInWithOtp({
-        phone: `+91${digits}`,
-        options: { data: { full_name: name.trim() } },
+        email: address,
+        options: { data: { full_name: name.trim() }, shouldCreateUser: true },
       });
       if (err) throw new Error(err.message);
       setStep("code");
@@ -95,15 +98,16 @@ export function RegisterFlow() {
   async function verify(e: FormEvent) {
     e.preventDefault();
     if (code.length !== 6) return;
-    const digits = mobile.replace(/\D/g, "");
     await run(async () => {
       const supabase = getSupabase();
-      const { error: err } = await supabase.auth.verifyOtp({ phone: `+91${digits}`, token: code, type: "sms" });
+      const { error: err } = await supabase.auth.verifyOtp({
+        email: email.trim(), token: code, type: "email",
+      });
       if (err) throw new Error(err.message);
       const { data } = await supabase.auth.getUser();
       if (!data.user) throw new Error("no user");
       const { error: ownerErr } = await supabase.from("owners")
-        .update({ full_name: name.trim(), mobile: `+91${digits}` }).eq("id", data.user.id);
+        .update({ full_name: name.trim() }).eq("id", data.user.id);
       if (ownerErr) throw new Error(ownerErr.message);
       setStep("business");
     }, t.error.verify);
@@ -174,12 +178,13 @@ export function RegisterFlow() {
             <input id="name" autoComplete="name" value={name} onChange={(e) => setName(e.target.value)} required />
           </div>
           <div className="field">
-            <label htmlFor="mobile">{t.account.mobile}</label>
-            <input id="mobile" type="tel" inputMode="tel" autoComplete="tel-national" placeholder="98765 43210"
-                   aria-describedby="mobile-help" value={mobile} onChange={(e) => setMobile(e.target.value)} required />
-            <span id="mobile-help" className="meta">{t.account.mobileHelp}</span>
+            <label htmlFor="email">{t.account.email}</label>
+            <input id="email" type="email" inputMode="email" autoComplete="email" aria-describedby="email-help"
+                   value={email} onChange={(e) => setEmail(e.target.value)} required />
+            <span id="email-help" className="meta">{t.account.emailHelp}</span>
           </div>
-          <button className="btn btn-primary" type="submit" disabled={busy || !name.trim() || mobile.replace(/\D/g, "").length !== 10}>
+          <button className="btn btn-primary" type="submit"
+                  disabled={busy || !name.trim() || !EMAIL_PATTERN.test(email.trim())}>
             {t.account.sendCode}
           </button>
         </form>
@@ -195,7 +200,7 @@ export function RegisterFlow() {
             <span id="code-help" className="meta">{t.account.codeHelp}</span>
           </div>
           <button className="btn btn-primary" type="submit" disabled={busy || code.length !== 6}>{t.account.verify}</button>
-          <button className="btn-link" type="button" onClick={() => setStep("account")}>{t.account.changeNumber}</button>
+          <button className="btn-link" type="button" onClick={() => setStep("account")}>{t.account.changeEmail}</button>
         </form>
       ) : null}
 

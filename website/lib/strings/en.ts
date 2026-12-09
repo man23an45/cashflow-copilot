@@ -47,7 +47,7 @@ export const en = {
     title: "From sign-up to your first answer in four steps.",
     lede: "Registration opens once our account service is connected. The steps below are how it will work.",
     steps: [
-      { title: "Register your business", body: "Add your name, your mobile number and your shop's name and city." },
+      { title: "Register your business", body: "Add your name, your email and your shop's name and city." },
       { title: "Set up your financial information", body: "Tell us roughly what you sell, how customers pay, and how long they take. Every field is optional." },
       { title: "Open your Cashflow Copilot", body: "Go straight into the app. Your details are carried over, so you do not type them again." },
       { title: "Understand your cash and decide", body: "Ask about stock, dues or cash, and confirm each entry before it is saved." },
@@ -132,15 +132,15 @@ export const en = {
     stepOf: (n: number, total: number) => `Step ${n} of ${total}`,
     account: {
       title: "Create your account",
-      lede: "We use your mobile number to sign you in. We'll send a one-time code by SMS.",
+      lede: "We use your email to sign you in. We'll send a one-time code to it.",
       name: "Your full name",
-      mobile: "Mobile number",
-      mobileHelp: "10 digits. We add +91 for you.",
+      email: "Email address",
+      emailHelp: "We'll send a six-digit code here. Check your spam folder if it doesn't arrive.",
       sendCode: "Send code",
-      code: "Code from the SMS",
+      code: "Code from the email",
       codeHelp: "Six digits. It expires after a few minutes.",
       verify: "Verify and continue",
-      changeNumber: "Use a different number",
+      changeEmail: "Use a different email",
     },
     business: {
       title: "Tell us about your business",
@@ -170,7 +170,7 @@ export const en = {
     },
     option: { choose: "Choose one" },
     error: {
-      sendCode: "We couldn't send the code. Check the number and try again.",
+      sendCode: "We couldn't send the code. Check the email address and try again.",
       verify: "That code didn't match. Check it and try again.",
       save: "We couldn't save that. Your answers are still here, so try again.",
       network: "Can't reach the server. Check your connection and try again.",
