@@ -529,6 +529,13 @@ None of these without a clear, product-specific reason:
 | 2026-12-08 | Theme setting (device / light / dark) via `data-theme`; cash alert level setting feeds the overview | Prompt §8 | — | Settings |
 | 2026-12-08 | A duplicate save (409) is shown on the slip as "already saved" with the server's message, not as an error | Honest status | Error bubble | Entry slip |
 | 2026-12-08 | CI guard `npm run check:confirm`: the save call exists only in the API client and the workspace's confirm(), triggered only by the slip | Rule 1: confirm before save | — | CI |
+| 2026-12-09 | Marketing website is a separate app in `website/` (own Vercel service); the app keeps `/` | Owner choice; `/` is the Today workspace | Route group in frontend/ | Website, Vercel |
+| 2026-12-09 | Website positioning: trading khata (stock, dues, payments, cash position), as this app does today | Owner choice; matches what is built | General MSME copy from the brief | Website copy |
+| 2026-12-09 | Registration stays closed (honest page, no form that saves) until Supabase is connected | Owner: Supabase not set up yet; brief forbids mock success | Form with simulated success | Website, sign-in |
+| 2026-12-09 | Excel uploads listed on the website as Planned, never as available | Owner choice; CSV is the only import built | Omit or list as available | Website copy |
+| 2026-12-09 | Website uses a separate visual system: "Forest and lime" style reference (Forest Ink, lime CTA fill, Inter 900 display, pill actions, 10px cards), not the app's Khata ledger palette or Mukta. The app's tokens are unchanged. Divergence is deliberate: this is a second system for the public site. | Owner request (style reference supplied) | Keep the Khata ledger look on the website; share one token file | Website styles, DESIGN.md §12 |
+| 2026-12-09 | Website secondary text uses Slate (#6a6c6a), not Pebble (#868685); Pebble is for borders only | Pebble is about 3.5:1 on white and fails WCAG AA for text (DESIGN.md §9) | Pebble for text | Website styles |
+| 2026-12-09 | Website font is Inter (no Devanagari); Hindi on the website needs a Devanagari face later | Reference specifies Inter; Mukta was the app's choice | Keep Mukta on the website | Website fonts |
 
 ---
 
