@@ -136,7 +136,7 @@ export function ChatScreen() {
                     <span className="sr-only">{t.chat.bot}</span>
                     <RichText text={text} />
                     {m.pending && (
-                      <EntrySlip index={i} pending={m.pending} state={m.pendingState} savedId={m.savedId} note={m.slipNote}
+                      <EntrySlip index={i} pending={m.pending} state={m.pendingState} savedId={m.savedId} note={m.slipNote} canSave={w.canSave}
                                  onConfirm={() => void w.confirm(i, m.pending!)} onCancel={() => w.cancel(i)} />
                     )}
                     {chart && <ForecastChart points={chart.points} alert={chart.alert} />}

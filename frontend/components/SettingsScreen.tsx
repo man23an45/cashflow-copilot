@@ -3,7 +3,10 @@
 // Settings: business name, theme, cash alert level, which answers mode is on
 // (read only), and the data kept on this device. Changing the business name is
 // a setting, not a ledger entry, so it needs no slip.
+import Link from "next/link";
 import { useEffect, useState } from "react";
+
+import { accountsEnabled } from "@/lib/supabase";
 
 import { t } from "@/lib/strings/en";
 import { useWorkspace, type Theme } from "@/lib/workspace";
@@ -36,6 +39,36 @@ export function SettingsScreen() {
         <div className="page-inner">
           <h1 id="settings-h" className="page-title">{t.settings.title}</h1>
 
+          {w.account.status === "loading" && <p className="meta" role="status">{t.today.loading}</p>}
+          {w.account.status !== "loading" && (w.account.status === "signed" || accountsEnabled) && (
+            <section className="field" aria-labelledby="acct-h">
+              <h2 id="acct-h" style={{ margin: 0, fontSize: "var(--text-section)" }}>{t.account.title}</h2>
+              {w.account.status === "signed" ? (
+                <>
+                  <span>{t.account.signedInAs(w.account.email)}</span>
+                  {w.account.role && <span className="meta">{t.account.shop}: {w.book?.business} · {t.account.role[w.account.role]}</span>}
+                  {w.account.shops.length > 1 && (
+                    <div className="field">
+                      <label htmlFor="shop-switch">{t.account.switchShop}</label>
+                      <select id="shop-switch" value={w.account.shopId ?? ""} onChange={(e) => w.switchShop(e.target.value)}>
+                        {w.account.shops.map((b) => <option key={b.id} value={b.id}>{b.name}</option>)}
+                      </select>
+                    </div>
+                  )}
+                  <div className="field-row">
+                    <button type="button" className="btn btn-secondary" onClick={() => void w.signOut()}>{t.account.signOut}</button>
+                  </div>
+                </>
+              ) : (
+                <>
+                  <span className="meta">{t.account.guestNote}</span>
+                  <div className="field-row"><Link className="btn btn-secondary" href="/signin">{t.account.signIn}</Link></div>
+                </>
+              )}
+            </section>
+          )}
+
+          {(w.account.status === "guest" || (w.account.status === "signed" && w.account.role === "owner")) && (
           <form className="field" onSubmit={(e) => { e.preventDefault(); w.setBusinessName(name); setSavedName(true); }}>
             <label htmlFor="biz">{t.settings.business}</label>
             <div className="field-row">
@@ -46,6 +79,7 @@ export function SettingsScreen() {
             <span id="biz-help" className="meta">{t.settings.businessHelp}</span>
             <span className="meta" role="status">{savedName ? t.settings.saved : ""}</span>
           </form>
+          )}
 
           <fieldset className="field">
             <legend>{t.settings.theme}</legend>
@@ -82,10 +116,12 @@ export function SettingsScreen() {
 
           <div className="field">
             <span style={{ fontWeight: "var(--weight-strong)" }}>{t.settings.data}</span>
-            <span className="meta">{t.footer.device}</span>
+            <span className="meta">{w.account.status === "signed" ? t.footer.signed : t.footer.device}</span>
             <div className="field-row">
               <button type="button" className="btn btn-secondary" onClick={exportData} disabled={!w.book}>{t.settings.export}</button>
-              <button type="button" className="btn btn-secondary" onClick={() => void w.resetBook()}>{t.settings.reset}</button>
+              {w.account.status === "guest" && (
+                <button type="button" className="btn btn-secondary" onClick={() => void w.resetBook()}>{t.settings.reset}</button>
+              )}
             </div>
           </div>
         </div>

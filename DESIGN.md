@@ -543,6 +543,11 @@ None of these without a clear, product-specific reason:
 | 2026-12-09 | First imports: plain spreadsheets (our CSV/XLSX templates + column mapping), no billing-app formats yet | Owner choice | Billing-app exports | Imports |
 | 2026-12-09 | Visual restyle to the owner's style reference ("parchment and clean glass"): parchment canvas, ink text, warm hairlines, single deep-teal accent for active and selected states, ink filled buttons, 6/12/16 px radii, pills, weights 400–500, flat with one card shadow, 900 px page width, suggestion cards in a grid | Owner request with a supplied style reference | Keep the Khata ledger palette | All styling |
 | 2026-12-09 | Kept from before, on purpose: Mukta (Hindi-ready, tabular figures) instead of the reference's proprietary font; red/amber for status with words; dashed-to-solid entry slips; dark theme (designed in the same spirit, not in the reference); Graphite darkened to pass AA; input borders darker than the hairline | Accessibility, honest status, Hindi decision | Follow the reference literally | Type, status, slips |
+| 2026-12-12 | K10 resolved: two sites. The marketing website (`website/`, own Vercel project) advertises and signs people up; this web app is where signed-up shops keep their book. One Supabase project and one account for both | Owner decision: sell to small businesses; website for sign-ups, app for use | Landing inside the app | Website, app, auth |
+| 2026-12-12 | The app's schema builds on the website's 0001 (owners, businesses) instead of a second one; 0002 adds members, the book, statements and synced chat | One account, one database | Separate schemas | Database |
+| 2026-12-12 | App sign-in: email one-time code (same as the website); Google appears when `NEXT_PUBLIC_GOOGLE_SIGNIN=true`; phone OTP later | Prompt 2 ship order; no SMS provider yet | Phone first | Sign-in |
+| 2026-12-12 | Browsers can only read the book; every write goes through the API (`cashflow_api` role, RLS with the user's claims) and the Confirm slip | Rule 1 and rule 10 together | Let the browser insert under RLS | Database, API |
+| 2026-12-12 | API functions run in Mumbai (`bom1`) to sit next to the database | Latency (Stage A K8) | Default region (Washington) | Vercel |
 
 ---
 

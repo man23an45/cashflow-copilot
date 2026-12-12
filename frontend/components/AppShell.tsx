@@ -10,6 +10,7 @@ import { useEffect, useRef, type ReactNode } from "react";
 
 import { UndoToast } from "@/components/UndoToast";
 import { t } from "@/lib/strings/en";
+import { accountsEnabled } from "@/lib/supabase";
 import { useVisibleHeight } from "@/lib/viewport";
 import { useWorkspace } from "@/lib/workspace";
 
@@ -26,7 +27,7 @@ function titleFor(path: string): string {
 
 function NavPanel({ onNavigate, className, closeSlot }: { onNavigate?: () => void; className?: string; closeSlot?: ReactNode }) {
   const path = usePathname();
-  const { lowCount, badge, provider, book } = useWorkspace();
+  const { lowCount, badge, provider, book, account } = useWorkspace();
   return (
     <div className={`nav-panel ${className ?? ""}`}>
       {closeSlot}
@@ -49,7 +50,12 @@ function NavPanel({ onNavigate, className, closeSlot }: { onNavigate?: () => voi
       </nav>
       <div className="nav-foot">
         {badge && <span className={`badge${provider === "rules" ? "" : " ai"}`}>{badge}</span>}
-        <p>{t.footer.device}</p>
+        {account.status === "signed" ? (
+          <p>{account.email ? `${t.account.signedInAs(account.email)}. ` : ""}{t.footer.signed}</p>
+        ) : (
+          <p>{t.footer.device}</p>
+        )}
+        {account.status === "guest" && accountsEnabled && <Link href="/signin" className="btn-link" onClick={onNavigate}>{t.account.signIn}</Link>}
         <p>{t.footer.noAdvice}</p>
       </div>
     </div>

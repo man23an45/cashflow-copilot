@@ -305,7 +305,13 @@ def _money(x: Decimal) -> dict:
 
 # ---------------------------------------------------------------- writes --
 def _secret() -> bytes:
-    return os.environ.get("LEDGER_SECRET", "cashflow-copilot-dev-secret").encode()
+    # With server storage on, the public development secret is refused, so a
+    # forged slip can't be signed (Stage A risk 1, master prompt 2 rule 13).
+    from app import config
+    if not config.ledger_secret_ok():
+        raise LedgerError("Saving is switched off until the app's LEDGER_SECRET is set. "
+                          "Nothing was saved.")
+    return os.environ.get("LEDGER_SECRET", config.DEV_LEDGER_SECRET).encode()
 
 
 def _sign(p: Pending) -> str:

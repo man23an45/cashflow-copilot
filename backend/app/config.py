@@ -83,3 +83,19 @@ def provider_settings() -> dict[str, str]:
 def hybrid_enabled() -> bool:
     return (os.environ.get("LLM_HYBRID", "true").strip().lower() not in ("0", "false", "no", "off")
             and provider_settings()["provider"] != "rules")
+
+
+# ---- accounts and storage (Supabase) ---------------------------------------
+# Signed-in mode is on only when a database URL is set. Without it the API
+# stays exactly as before: stateless guest mode, the browser holds the book.
+DEV_LEDGER_SECRET = "cashflow-copilot-dev-secret"
+
+
+def storage_enabled() -> bool:
+    return bool(os.environ.get("SUPABASE_DB_URL"))
+
+
+def ledger_secret_ok() -> bool:
+    """With server storage on, entries must be signed with a real secret (rule 13)."""
+    secret = os.environ.get("LEDGER_SECRET", "")
+    return not storage_enabled() or (len(secret) >= 32 and secret != DEV_LEDGER_SECRET)

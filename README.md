@@ -86,11 +86,46 @@ Terminal chat without the UI: `python -m app.chat` (uses built-in sample data).
 - `POST /api/statements/parse` (multipart `file`) → import report and text
 - `POST /api/chat` `{message, statements: [{name, text}], history}` → `{reply, tool_calls}`
 
-The API stores nothing: the browser keeps statements and chat history (in
-localStorage) and sends them with each question.
+**Two modes.** *Guest* (no account): the API stores nothing; the browser keeps
+the book, statements and chat (localStorage) and sends them with each request.
+*Signed in* (Supabase, once configured): send `Authorization: Bearer <Supabase
+session token>` and `business_id`; the server loads that shop's book from
+Postgres, checks membership, and saves confirmed entries in one transaction.
+
+Signed-in only:
+- `GET /api/me` → the user and their shops with role (owner / staff / accountant)
+- `GET /api/book?business_id=` → the shop's book and statements (read only)
+- `POST /api/statements/save` `{business_id, name, text}` · `POST /api/statements/remove` `{business_id}`
+- `GET /api/chat/history?business_id=` · `POST /api/chat/clear` `{business_id}` → the one conversation, synced across your devices
+
+## Accounts and storage (Stage B)
+
+The marketing website (`website/`, separate Vercel project) signs people up;
+this web app is where they then keep their shop's book. Both use the **same
+Supabase project**, so one account works on both.
+
+- Schema: `supabase/migrations/` (0001 from the website: owners, businesses,
+  onboarding; 0002: members and roles, the shop book, statements, synced chat).
+  Every table has row-level security keyed on membership. Browsers can only
+  read the book; the API appends as role `cashflow_api`, with the user's claims,
+  so RLS applies to its writes too. Nothing can be updated or deleted in the
+  book (append-only).
+- Tests: `backend/tests/test_storage.py` runs the migrations against a real
+  Postgres (`TEST_DATABASE_URL`; CI starts one) and proves isolation between
+  shops, read-only browsers, append-only tables, roles, exactly-once confirms
+  under concurrency, `LEDGER_SECRET` enforcement, and that database figures
+  match the engine.
+- Settings: see `.env.example`. With `SUPABASE_DB_URL` set, the API refuses to
+  sign or save entries until `LEDGER_SECRET` (≥ 32 characters) is set.
+- Without any of these variables the app runs exactly as before (guest only).
+
+Not done yet: bringing a device's guest records into an account (planned as an
+import batch with a Confirm slip), phone OTP (needs an Indian SMS provider with
+a DLT template), invites for staff and accountants (the roles exist).
 
 ## Status
 - Phase 1 data foundation: CSV import (HDFC / ICICI / amount+Dr/Cr layouts), categoriser.
 - Phase 2 engine: recurring detection, 30–180 day forecast with alerts, what-if scenarios.
 - Phase 3 chatbot: pluggable providers incl. free mode; web UI with forecast chart.
-- Next: PDF statements, login and per-user storage (Phase 4).
+- Stage B (accounts and storage): built and tested; switched on once the Supabase project exists.
+- Next: Stage C shop setup, Stage D ledger extensions, Stage E imports, Stage F insights.

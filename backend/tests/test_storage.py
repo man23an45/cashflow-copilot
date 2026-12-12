@@ -1,0 +1,267 @@
+"""Signed-in mode against a real Postgres with the repo's migrations.
+
+Proves: each shop's records are isolated (RLS + the API's membership check),
+browsers can't write the book directly, the book is append-only, accountants
+can read but not save, the same slip saves exactly once even when confirmed
+twice at the same time, LEDGER_SECRET is enforced, and the figures from the
+database match the engine on the same records (the engine is the oracle).
+
+Runs when TEST_DATABASE_URL points at a Postgres superuser (CI starts one);
+skipped otherwise. Uses supabase/tests/supabase_shim.sql in place of Supabase.
+"""
+from __future__ import annotations
+
+import json
+import os
+import threading
+import time
+import uuid
+from datetime import date
+from pathlib import Path
+
+import pytest
+
+psycopg = pytest.importorskip("psycopg")
+jwt = pytest.importorskip("jwt")
+
+BASE_URL = os.environ.get("TEST_DATABASE_URL")
+pytestmark = pytest.mark.skipif(not BASE_URL, reason="TEST_DATABASE_URL not set")
+
+ROOT = Path(__file__).resolve().parents[2]
+SQL = [ROOT / "supabase/tests/supabase_shim.sql", *sorted((ROOT / "supabase/migrations").glob("*.sql"))]
+JWT_SECRET = "test-jwt-secret-for-local-runs-only-0123456789"
+LEDGER_SECRET = "x" * 48
+AS_OF = "2026-12-08"
+
+
+def _db_url(name: str) -> str:
+    base, _, _ = BASE_URL.rpartition("/")
+    return f"{base}/{name}"
+
+
+@pytest.fixture(scope="module")
+def dburl():
+    name = f"cc_t_{uuid.uuid4().hex[:8]}"
+    with psycopg.connect(BASE_URL, autocommit=True) as c:
+        c.execute(f"create database {name}")
+    url = _db_url(name)
+    with psycopg.connect(url, autocommit=True) as c:
+        for f in SQL:
+            c.execute(f.read_text())
+    yield url
+    with psycopg.connect(BASE_URL, autocommit=True) as c:
+        c.execute(f"drop database {name} with (force)")
+
+
+def _user(dburl, email):
+    uid = str(uuid.uuid4())
+    with psycopg.connect(dburl, autocommit=True) as c:
+        c.execute("insert into auth.users (id, email) values (%s, %s)", (uid, email))
+    return uid
+
+
+def _as(dburl, uid, role="authenticated"):
+    c = psycopg.connect(dburl)
+    c.execute(f"set role {role}")
+    c.execute("select set_config('request.jwt.claims', %s, false)", (json.dumps({"sub": uid}),))
+    return c
+
+
+def _seed_sample(dburl, bid):
+    """Load the synthetic sample shop into a business (as the database owner, like an import)."""
+    from app.ledger import book as ledger
+    from app.ledger.sample import SAMPLE_BOOK
+    b = ledger.Book.model_validate(SAMPLE_BOOK)
+    with psycopg.connect(dburl, autocommit=True) as c:
+        for i in b.items:
+            c.execute("insert into items (business_id, sku, name, unit, unit_note, reorder_level, aliases) values (%s,%s,%s,%s,%s,%s,%s)",
+                      (bid, i.sku, i.name, i.unit, i.unit_note, i.reorder_level, i.aliases))
+        for p in b.parties:
+            c.execute("insert into parties (business_id, name, kind, phone) values (%s,%s,%s,%s)", (bid, p.name, p.kind, p.phone))
+        for m in b.movements:
+            c.execute("insert into movements (business_id, id, date, type, sku, qty, party, note) values (%s,%s,%s,%s,%s,%s,%s,%s)",
+                      (bid, m.id, m.date, m.type, m.sku, m.qty, m.party, m.note))
+        for v in b.invoices:
+            c.execute("insert into invoices (business_id, id, kind, party, date, due, amount, note) values (%s,%s,%s,%s,%s,%s,%s,%s)",
+                      (bid, v.id, v.kind, v.party, v.date, v.due, v.amount, v.note))
+        for p in b.payments:
+            c.execute("insert into payments (business_id, id, date, direction, party, amount, note) values (%s,%s,%s,%s,%s,%s,%s)",
+                      (bid, p.id, p.date, p.direction, p.party, p.amount, p.note))
+            for a in p.allocations:
+                c.execute("insert into allocations (business_id, payment_id, invoice_id, amount) values (%s,%s,%s,%s)",
+                          (bid, p.id, a.invoice, a.amount))
+    return b
+
+
+@pytest.fixture(scope="module")
+def world(dburl):
+    """Owner A with the sample shop, owner B with an empty shop, accountant C on A's shop."""
+    a, b, c = _user(dburl, "a@example.test"), _user(dburl, "b@example.test"), _user(dburl, "c@example.test")
+    ids = {}
+    for uid, name in ((a, "Sri Lakshmi Traders (sample)"), (b, "Other Shop")):
+        # the website creates the business as the signed-in owner (0001's policy)
+        with _as(dburl, uid) as conn:
+            ids[uid] = conn.execute("insert into businesses (owner_id, name) values (%s, %s) returning id::text",
+                                    (uid, name)).fetchone()[0]
+            conn.commit()
+    sample = _seed_sample(dburl, ids[a])
+    with psycopg.connect(dburl, autocommit=True) as conn:
+        conn.execute("insert into business_members (business_id, user_id, role) values (%s, %s, 'accountant')", (ids[a], c))
+    return {"a": a, "b": b, "c": c, "shop_a": ids[a], "shop_b": ids[b], "sample": sample}
+
+
+@pytest.fixture()
+def client(dburl, monkeypatch):
+    from fastapi.testclient import TestClient
+    from app.api.main import create_app
+    from app.chat.rules import RulesProvider
+    from app.chat.tools import ToolRunner
+    monkeypatch.setenv("SUPABASE_DB_URL", dburl)
+    monkeypatch.setenv("SUPABASE_JWT_SECRET", JWT_SECRET)
+    monkeypatch.setenv("LEDGER_SECRET", LEDGER_SECRET)
+    return TestClient(create_app(provider_factory=lambda store: RulesProvider(ToolRunner(store)), hybrid=True))
+
+
+def _h(uid, email="", exp=3600):
+    tok = jwt.encode({"sub": uid, "email": email, "aud": "authenticated", "role": "authenticated",
+                      "exp": int(time.time()) + exp}, JWT_SECRET, algorithm="HS256")
+    return {"Authorization": f"Bearer {tok}"}
+
+
+# ---- identity and isolation ---------------------------------------------------------
+
+def test_me_lists_only_own_shops(client, world):
+    r = client.get("/api/me", headers=_h(world["a"])).json()
+    assert [(s["id"], s["role"]) for s in r["businesses"]] == [(world["shop_a"], "owner")]
+    r = client.get("/api/me", headers=_h(world["c"])).json()
+    assert [(s["id"], s["role"]) for s in r["businesses"]] == [(world["shop_a"], "accountant")]
+
+
+def test_expired_or_forged_token_is_refused(client, world):
+    assert client.get("/api/me", headers=_h(world["a"], exp=-10)).status_code == 401
+    forged = jwt.encode({"sub": world["a"], "aud": "authenticated", "exp": int(time.time()) + 60}, "wrong" * 10, algorithm="HS256")
+    assert client.get("/api/me", headers={"Authorization": f"Bearer {forged}"}).status_code == 401
+
+
+def test_other_user_cannot_reach_shop_through_api(client, world):
+    a = world["shop_a"]
+    assert client.get(f"/api/book?business_id={a}", headers=_h(world["b"])).status_code == 404
+    assert client.post("/api/overview", json={"business_id": a}, headers=_h(world["b"])).status_code == 404
+    assert client.post("/api/chat", json={"message": "Who has unpaid invoices?", "business_id": a},
+                       headers=_h(world["b"])).status_code == 404
+
+
+def test_rls_isolates_shops_in_the_database(dburl, world):
+    with _as(dburl, world["b"]) as conn:
+        for t in ("items", "parties", "movements", "invoices", "payments", "entries", "statements", "chat_messages"):
+            assert conn.execute(f"select count(*) from {t} where business_id = %s", (world["shop_a"],)).fetchone()[0] == 0
+        assert conn.execute("select count(*) from businesses where id = %s", (world["shop_a"],)).fetchone()[0] == 0
+    with _as(dburl, world["b"], "cashflow_api") as conn:
+        assert conn.execute("select count(*) from items where business_id = %s", (world["shop_a"],)).fetchone()[0] == 0
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            conn.execute("insert into items (business_id, sku, name, unit) values (%s, 'X', 'Hack', 'bags')", (world["shop_a"],))
+
+
+def test_browsers_cannot_write_the_book_and_it_is_append_only(dburl, world):
+    with _as(dburl, world["a"]) as conn:                       # the owner's own browser key
+        assert conn.execute("select count(*) from items where business_id = %s", (world["shop_a"],)).fetchone()[0] > 0
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            conn.execute("insert into entries (business_id, id, seq, action, summary, fingerprint, pending_id) "
+                         "values (%s, 'E9999', 9999, 'x', 'x', 'x', 'x')", (world["shop_a"],))
+    for stmt in ("update items set name = 'Changed' where business_id = %s",
+                 "delete from invoices where business_id = %s"):
+        with _as(dburl, world["a"], "cashflow_api") as conn:  # even the API can't edit or delete
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                conn.execute(stmt, (world["shop_a"],))
+
+
+# ---- the book, loaded from the database ------------------------------------------
+
+def test_figures_match_the_engine_on_the_same_records(client, world):
+    from fastapi.testclient import TestClient
+    from app.api.main import create_app
+    guest = TestClient(create_app()).post("/api/overview", json={"book": world["sample"].model_dump(mode="json"), "as_of": AS_OF}).json()
+    signed = client.post("/api/overview", json={"business_id": world["shop_a"], "as_of": AS_OF}, headers=_h(world["a"])).json()
+    assert signed["attention"] == guest["attention"]
+    assert signed["attention"]["dues"]["to_collect"]["display"] == "₹95,500.00"   # hand-checked figure
+
+
+def test_chat_answers_from_the_shops_own_book_and_syncs(client, world):
+    r = client.post("/api/chat", json={"message": "How much stock of Basmati rice is left?", "business_id": world["shop_a"]},
+                    headers=_h(world["a"])).json()
+    assert "32" in r["reply"]
+    hist = client.get(f"/api/chat/history?business_id={world['shop_a']}", headers=_h(world["a"])).json()["messages"]
+    assert hist[-2]["role"] == "user" and hist[-1]["role"] == "assistant" and "32" in hist[-1]["text"]
+    # the accountant shares the shop but not the owner's conversation
+    assert client.get(f"/api/chat/history?business_id={world['shop_a']}", headers=_h(world["c"])).json()["messages"] == []
+
+
+def test_confirm_saves_once_and_numbers_entries(client, world, dburl):
+    h = _h(world["a"])
+    r = client.post("/api/chat", json={"message": "Record 20 cartons received from Patel Traders.", "business_id": world["shop_a"]}, headers=h).json()
+    pending = r["pending"]
+    assert pending, r["reply"]
+    with psycopg.connect(dburl) as c:      # nothing is saved before Confirm
+        assert c.execute("select count(*) from entries where business_id = %s", (world["shop_a"],)).fetchone()[0] == 0
+    ok = client.post("/api/ledger/confirm", json={"business_id": world["shop_a"], "pending": pending}, headers=h)
+    assert ok.status_code == 200 and ok.json()["entry"]["id"] == "E0001"
+    again = client.post("/api/ledger/confirm", json={"business_id": world["shop_a"], "pending": pending}, headers=h)
+    assert again.status_code == 409 and "Already saved" in again.json()["detail"]
+    book = client.get(f"/api/book?business_id={world['shop_a']}", headers=h).json()["book"]
+    assert book["log"][-1]["id"] == "E0001"
+    stock = client.post("/api/chat", json={"message": "How much stock of Basmati rice is left?", "business_id": world["shop_a"]}, headers=h).json()
+    assert "52" in stock["reply"]
+    with psycopg.connect(dburl) as c:
+        row = c.execute("select created_by::text from entries where business_id = %s and id = 'E0001'", (world["shop_a"],)).fetchone()
+        assert row[0] == world["a"]                 # who saved it is recorded
+
+
+def test_concurrent_confirms_of_one_slip_give_one_entry(client, world, dburl):
+    h = _h(world["a"])
+    pending = client.post("/api/chat", json={"message": "Record 3 bags of Sugar received from Shree Sugar Co.",
+                                             "business_id": world["shop_a"]}, headers=h).json()["pending"]
+    codes = []
+    def go():
+        codes.append(client.post("/api/ledger/confirm", json={"business_id": world["shop_a"], "pending": pending}, headers=h).status_code)
+    threads = [threading.Thread(target=go) for _ in range(4)]
+    [t.start() for t in threads]
+    [t.join() for t in threads]
+    assert sorted(codes) == [200, 409, 409, 409]
+    with psycopg.connect(dburl) as c:
+        n = c.execute("select count(*) from entries where business_id = %s and pending_id = %s", (world["shop_a"], pending["id"])).fetchone()[0]
+        assert n == 1
+
+
+def test_accountant_reads_but_cannot_save(client, world):
+    h = _h(world["c"])
+    assert client.get(f"/api/book?business_id={world['shop_a']}", headers=h).status_code == 200
+    pending = client.post("/api/chat", json={"message": "Record 2 bags of Sugar received from Shree Sugar Co.",
+                                             "business_id": world["shop_a"]}, headers=h).json()["pending"]
+    r = client.post("/api/ledger/confirm", json={"business_id": world["shop_a"], "pending": pending}, headers=h)
+    assert r.status_code == 403
+
+
+def test_statements_are_kept_with_the_shop(client, world):
+    from app.api.main import SAMPLE
+    h = _h(world["a"])
+    assert client.post("/api/statements/save", json={"business_id": world["shop_a"], "name": "sample.csv",
+                                                      "text": SAMPLE.read_text()}, headers=h).status_code == 200
+    o = client.post("/api/overview", json={"business_id": world["shop_a"], "as_of": AS_OF}, headers=h).json()
+    assert o["cash"]["balance"]["display"] == "₹5,18,359.25"
+    assert client.post("/api/statements/save", json={"business_id": world["shop_b"], "name": "x.csv",
+                                                      "text": SAMPLE.read_text()}, headers=h).status_code == 404
+    client.post("/api/statements/remove", json={"business_id": world["shop_a"]}, headers=h)
+    assert client.post("/api/overview", json={"business_id": world["shop_a"]}, headers=h).json()["cash"] is None
+
+
+def test_ledger_secret_is_required_with_storage_on(client, world, monkeypatch):
+    monkeypatch.setenv("LEDGER_SECRET", "")
+    r = client.post("/api/chat", json={"message": "Record 4 bags of Sugar received from Shree Sugar Co.",
+                                       "business_id": world["shop_a"]}, headers=_h(world["a"])).json()
+    assert r["pending"] is None and "LEDGER_SECRET" in r["reply"]
+
+
+def test_guest_mode_unchanged_when_storage_is_on(client):
+    from app.ledger.sample import SAMPLE_BOOK
+    r = client.post("/api/chat", json={"message": "How much stock of Basmati rice is left?", "book": SAMPLE_BOOK}).json()
+    assert "32" in r["reply"]

@@ -5,6 +5,7 @@
 // this screen only lays them out. Tapping an item pre-fills Chat; nothing here
 // can save an entry.
 import Link from "next/link";
+import { useState } from "react";
 
 import { Composer } from "@/components/Composer";
 import type { Overview } from "@/lib/api";
@@ -180,7 +181,63 @@ function Recent({ entries }: { entries: Overview["recent_entries"] }) {
   );
 }
 
+/** Signed in but no shop yet (or the book couldn't load): one short step, nothing else. */
+function AccountGate() {
+  const w = useWorkspace();
+  const [name, setName] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const a = w.account;
+  if (a.status === "loading") return <p className="meta" role="status">{t.today.loading}</p>;
+  if (a.status !== "signed") return null;
+  if (a.error) {
+    return (
+      <div className="empty-state" role="alert">
+        <p>{t.account.loadError}</p>
+        <p className="secondary">{/401|expired|sign in/i.test(a.error) ? t.account.expired : a.error}</p>
+        <div className="field-row">
+          <button type="button" className="btn btn-secondary btn-sm" onClick={() => window.location.reload()}>{t.account.retry}</button>
+          <button type="button" className="btn-link" onClick={() => void w.signOut()}>{t.account.signOut}</button>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <form className="empty-state field" style={{ maxWidth: "none" }} onSubmit={async (e) => {
+      e.preventDefault();
+      if (!name.trim()) return;
+      setBusy(true); setError("");
+      try { await w.createShop(name); } catch (err) { setError((err as Error).message); setBusy(false); }
+    }}>
+      <h2 style={{ margin: 0, fontSize: "var(--text-heading-sm)" }}>{t.account.noShopTitle}</h2>
+      <p className="secondary">{t.account.noShopHelp}</p>
+      <label htmlFor="shop-name">{t.account.shopName}</label>
+      <div className="field-row">
+        <input id="shop-name" type="text" value={name} maxLength={120} autoComplete="organization"
+               onChange={(e) => setName(e.target.value)} />
+        <button type="submit" className="btn btn-primary" disabled={busy || !name.trim()}>{busy ? t.account.creating : t.account.create}</button>
+      </div>
+      {error && <p className="status-error" role="alert">{error}</p>}
+    </form>
+  );
+}
+
 export function TodayScreen() {
+  const w = useWorkspace();
+  const gate = w.account.status === "loading" || (w.account.status === "signed" && (!w.account.shopId || !!w.account.error));
+  if (gate) {
+    return (
+      <div className="screen">
+        <main className="page" aria-label={t.today.title}>
+          <div className="page-inner"><AccountGate /></div>
+        </main>
+      </div>
+    );
+  }
+  return <TodayContent />;
+}
+
+function TodayContent() {
   const w = useWorkspace();
   const o = w.overview;
   const business = o?.business ?? w.book?.business ?? "";

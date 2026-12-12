@@ -30,8 +30,8 @@ function rows(lines: string[], title: string): Row[] {
   });
 }
 
-export function EntrySlip({ pending, state = "open", savedId, note, onConfirm, onCancel, index }: {
-  pending: Pending; state?: SlipState; savedId?: string; note?: string; index: number;
+export function EntrySlip({ pending, state = "open", savedId, note, onConfirm, onCancel, index, canSave = true }: {
+  pending: Pending; state?: SlipState; savedId?: string; note?: string; index: number; canSave?: boolean;
   onConfirm: () => void; onCancel: () => void;
 }) {
   const id = `slip-${index}`;
@@ -59,7 +59,8 @@ export function EntrySlip({ pending, state = "open", savedId, note, onConfirm, o
         <p key={n.text} className={n.warn ? "slip-warn" : "slip-note meta"}>{n.warn ? `${t.slip.warning}${n.text}` : n.text}</p>
       ))}
 
-      {state === "open" && (
+      {state === "open" && !canSave && <p className="slip-note status-warning">{t.account.readOnly}</p>}
+      {state === "open" && canSave && (
         <>
           <p className="slip-note meta">{t.slip.check}</p>
           <div className="confirm-bar">

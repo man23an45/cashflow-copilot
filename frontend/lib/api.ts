@@ -32,7 +32,7 @@ export type Book = {
   invoices: { id: string; kind: "sale" | "purchase"; party: string; date: string; due: string; amount: number | string }[];
   payments: { id: string; date: string; direction: "in" | "out"; party: string; amount: number | string;
               allocations: { invoice: string; amount: number | string }[] }[];
-  log: { id: string; at: string; action: string; summary: string }[];
+  log: { id: string; at: string; action: string; summary: string; pending_id?: string }[];
 };
 
 export type Pending = {
@@ -44,10 +44,21 @@ export class ApiError extends Error {
   constructor(message: string, public status: number) { super(message); }
 }
 
+// Signed-in mode: the session token goes with every call and the server loads
+// this shop's book itself (the browser's copy is only for display). Guest mode
+// (no session) is unchanged: the browser sends its book with each request.
+let signed: { token: string; businessId: string } | null = null;
+export function setSigned(s: { token: string; businessId: string } | null) { signed = s; }
+export function isSigned() { return signed !== null; }
+const withShop = (o: Record<string, unknown>) =>
+  signed ? { ...o, book: null, statements: [], business_id: signed.businessId } : o;
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
+  const headers = new Headers(init?.headers);
+  if (signed) headers.set("Authorization", `Bearer ${signed.token}`);
   try {
-    res = await fetch(`${API_URL}${path}`, init);
+    res = await fetch(`${API_URL}${path}`, { ...init, headers });
   } catch {
     throw new Error("Can't reach the server. Check your connection and try again.");
   }
@@ -84,12 +95,12 @@ export function sendMessage(
   return request("/api/chat", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
+    body: JSON.stringify(withShop({
       message,
       statements: statements.map((s) => ({ name: s.name, text: s.text })),
       history,
       book,
-    }),
+    })),
   });
 }
 
@@ -101,7 +112,7 @@ export function confirmEntry(book: Book, pending: Pending): Promise<{ book: Book
   return request("/api/ledger/confirm", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ book, pending }),
+    body: JSON.stringify(withShop({ book, pending })),
   });
 }
 
@@ -129,10 +140,10 @@ export type Overview = {
 };
 
 type ReadBody = { book: Book | null; statements: Statement[]; min_balance?: number | null };
-const readBody = ({ book, statements, min_balance }: ReadBody) => JSON.stringify({
+const readBody = ({ book, statements, min_balance }: ReadBody) => JSON.stringify(withShop({
   book, statements: statements.map((s) => ({ name: s.name, text: s.text })),
   min_balance: min_balance ?? null,
-});
+}));
 
 export function overview(body: ReadBody): Promise<Overview> {
   return request("/api/overview", { method: "POST", headers: { "Content-Type": "application/json" }, body: readBody(body) });
@@ -153,4 +164,42 @@ export type Records = {
 
 export function records(body: ReadBody): Promise<Records> {
   return request("/api/records", { method: "POST", headers: { "Content-Type": "application/json" }, body: readBody(body) });
+}
+
+// ---- signed-in only ------------------------------------------------------------
+
+export type Shop = { id: string; name: string; role: "owner" | "staff" | "accountant"; shop_type: string | null; tracking: string[] };
+export type Me = { user: { id: string; email: string; name: string | null }; businesses: Shop[]; onboarding_step: string | null };
+
+export function me(token: string): Promise<Me> {
+  return request("/api/me", { headers: { Authorization: `Bearer ${token}` } });
+}
+
+export function shopBook(businessId: string): Promise<{ book: Book; role: Shop["role"]; statements: { name: string; text: string }[] }> {
+  return request(`/api/book?business_id=${encodeURIComponent(businessId)}`);
+}
+
+export function saveStatement(name: string, text: string): Promise<{ id: string }> {
+  return request("/api/statements/save", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ business_id: signed?.businessId, name, text }),
+  });
+}
+
+export function removeShopStatements(): Promise<{ removed: number }> {
+  return request("/api/statements/remove", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ business_id: signed?.businessId }),
+  });
+}
+
+export function chatHistory(): Promise<{ messages: Record<string, unknown>[] }> {
+  return request(`/api/chat/history?business_id=${encodeURIComponent(signed?.businessId ?? "")}`);
+}
+
+export function clearChat(): Promise<{ cleared: number }> {
+  return request("/api/chat/clear", {
+    method: "POST", headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ business_id: signed?.businessId }),
+  });
 }

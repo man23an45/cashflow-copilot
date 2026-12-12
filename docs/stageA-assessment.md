@@ -131,3 +131,15 @@ Still open: K10 below.
 ## 9. New conflict found after the audit
 
 **K10. Two landing pages.** The project now also holds `claude/website-phase1-audit.md` from a separate session: a marketing website being built as its own app in `website/` (own Vercel service, honest closed `/register` page, not yet committed). Master Prompt 2 puts the landing page inside the app at `/` for signed-out visitors. Building both would duplicate the landing, sign-up and onboarding. Needs one answer before Stage B.
+
+## 10. K10 resolved (2026-12-12) and Stage B status
+
+Owner: both sites. The marketing website signs people up; the web app is the product they use afterwards. One Supabase project and one account.
+
+Stage B built on `main` (switched off until the Supabase project exists):
+- `supabase/migrations/0001_onboarding.sql` (identical to the website branch) and `0002_shop_book.sql`.
+- API: Supabase token verification (JWKS or legacy secret), membership check, storage adapter, signed-in variants of chat / overview / records / confirm, `/api/me`, `/api/book`, statements, synced chat; `LEDGER_SECRET` enforced with storage on; region `bom1`.
+- Web app: `/signin` (email code, Google when enabled), signed-in workspace on the server book, accountant read-only slips, "name your shop" when an account has none, sign out back to guest.
+- Tests: 13 database tests (isolation, read-only browsers, append-only, roles, exactly-once confirms, secret, engine parity), all green with the 168 existing tests; browser run on a stand-in session at 360 px and desktop.
+
+Still to do in Stage B: bring a device's guest records into an account (import batch with a Confirm slip); phone OTP (SMS provider + DLT); deploying the website as its own Vercel project.

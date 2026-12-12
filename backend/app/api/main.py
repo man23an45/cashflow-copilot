@@ -14,7 +14,7 @@ from decimal import Decimal
 from pathlib import Path
 from typing import Any, Callable
 
-from fastapi import APIRouter, FastAPI, File, HTTPException, UploadFile
+from fastapi import APIRouter, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
@@ -48,6 +48,7 @@ class ChatIn(BaseModel):
     statements: list[Statement] = Field(default_factory=list, max_length=12)
     history: list[Turn] = Field(default_factory=list)
     book: ledger.Book | None = None          # stock, invoices, payments, log (kept in the browser)
+    business_id: str | None = None           # signed in: the shop to use (its book is loaded on the server)
 
 
 class OverviewIn(BaseModel):
@@ -55,11 +56,23 @@ class OverviewIn(BaseModel):
     statements: list[Statement] = Field(default_factory=list, max_length=12)
     as_of: date | None = None                 # defaults to today (tests pin it)
     min_balance: Decimal | None = None        # the owner's own alert level, if set
+    business_id: str | None = None
 
 
 class ConfirmIn(BaseModel):
-    book: ledger.Book
+    book: ledger.Book | None = None          # guest mode only; signed in, the server's book is used
     pending: ledger.Pending
+    business_id: str | None = None
+
+
+class StatementSaveIn(BaseModel):
+    business_id: str
+    name: str = Field(min_length=1, max_length=200)
+    text: str = Field(max_length=MAX_STATEMENT_BYTES)
+
+
+class BusinessIn(BaseModel):
+    business_id: str
 
 
 class ChatOut(BaseModel):
@@ -79,6 +92,21 @@ def _decode(raw: bytes) -> str:
     return raw.decode("latin-1")
 
 
+def _parse_text(name: str, text: str) -> dict[str, Any]:
+    try:
+        result = TransactionStore().add_csv_text(text, source=name)
+    except ValueError as exc:
+        raise HTTPException(422, str(exc)) from exc
+    txs = result.transactions
+    return {
+        "name": name, "text": text,
+        "imported": len(txs), "skipped_rows": result.skipped_rows,
+        "warnings": result.warnings, "columns": result.columns,
+        "from": txs[0].date.isoformat() if txs else None,
+        "to": txs[-1].date.isoformat() if txs else None,
+    }
+
+
 def _store_from(statements: list[Statement], book: ledger.Book | None = None) -> TransactionStore:
     total = sum(len(s.text) for s in statements)
     if total > MAX_TOTAL_BYTES:
@@ -90,6 +118,46 @@ def _store_from(statements: list[Statement], book: ledger.Book | None = None) ->
         except ValueError as exc:
             raise HTTPException(422, f"{s.name}: {exc}") from exc
     return store
+
+
+# ---- signed-in mode (Supabase); guest mode never reaches these helpers ----------
+def _signed_user(request: Request):
+    """The verified user if the request carries a session token, else None (guest)."""
+    header = request.headers.get("authorization", "")
+    if not header.lower().startswith("bearer "):
+        return None
+    if not config.storage_enabled():
+        raise HTTPException(503, "Accounts aren't switched on on this server yet.")
+    from app.storage import auth
+    try:
+        return auth.verify(header[7:].strip())
+    except auth.AuthError as exc:
+        raise HTTPException(401, str(exc)) from exc
+
+
+def _member(cur, business_id: str | None, write: bool = False) -> str:
+    """API-side membership check (rule 10). RLS enforces the same in the database."""
+    from app.storage import book_store
+    if not business_id:
+        raise HTTPException(400, "Which shop? business_id is required when signed in.")
+    try:
+        role = book_store.role(cur, business_id)
+    except Exception as exc:          # malformed id
+        raise HTTPException(404, "Shop not found, or you're not a member of it.") from exc
+    if role is None:
+        raise HTTPException(404, "Shop not found, or you're not a member of it.")
+    if write and role not in ("owner", "staff"):
+        raise HTTPException(403, "Your role can read this shop's book but can't save entries.")
+    return role
+
+
+def _load(user, business_id: str | None) -> tuple[ledger.Book, list[Statement], str]:
+    from app.storage import book_store, db
+    with db.as_user(user.id, user.email) as cur:
+        role = _member(cur, business_id)
+        book = book_store.load_book(cur, business_id)
+        statements = [Statement(name=s["name"], text=s["text"]) for s in book_store.load_statements(cur, business_id)]
+    return book, statements, role
 
 
 def create_app(provider_factory: Callable[[TransactionStore], Provider] | None = None,
@@ -133,8 +201,13 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
         return SAMPLE_BOOK
 
     @api.post("/ledger/confirm")
-    def ledger_confirm(body: ConfirmIn) -> dict[str, Any]:
+    def ledger_confirm(body: ConfirmIn, request: Request) -> dict[str, Any]:
         """The ONLY way an entry is saved: the user pressed Confirm on a checked summary."""
+        user = _signed_user(request)
+        if user is not None:
+            return _confirm_signed(user, body)
+        if body.book is None:
+            raise HTTPException(422, "book is required in guest mode.")
         try:
             new_book, entry = ledger.commit(body.book, body.pending)
         except ledger.LedgerError as exc:
@@ -142,17 +215,108 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
         return {"book": new_book.model_dump(mode="json"), "entry": entry.model_dump(),
                 "message": f"Saved as entry {entry.id}: {entry.summary.split(';')[0]}."}
 
+    def _confirm_signed(user, body: ConfirmIn) -> dict[str, Any]:
+        import psycopg
+        from app.storage import book_store, db
+        try:
+            with db.as_user(user.id, user.email) as cur:
+                _member(cur, body.business_id, write=True)
+                book_store.lock(cur, body.business_id)          # one confirm at a time per shop
+                old = book_store.load_book(cur, body.business_id)
+                new_book, entry = ledger.commit(old, body.pending)
+                book_store.append_commit(cur, body.business_id, old, new_book, entry)
+        except ledger.LedgerError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        except psycopg.errors.UniqueViolation as exc:     # the same slip confirmed twice at once
+            raise HTTPException(409, "Already saved: this entry was confirmed once. Not saved again.") from exc
+        return {"book": new_book.model_dump(mode="json"), "entry": entry.model_dump(),
+                "message": f"Saved as entry {entry.id}: {entry.summary.split(';')[0]}."}
+
+    def _read_inputs(body: OverviewIn, request: Request):
+        user = _signed_user(request)
+        if user is None:
+            return body.book, _store_from(body.statements, body.book)
+        book, statements, _ = _load(user, body.business_id)
+        return book, _store_from(statements, book)
+
     @api.post("/overview")
-    def overview_route(body: OverviewIn) -> dict[str, Any]:
+    def overview_route(body: OverviewIn, request: Request) -> dict[str, Any]:
         """Today screen: needs attention, recent entries, cash position. Read only."""
-        store = _store_from(body.statements, body.book)
-        return build_overview(body.book, store.transactions, body.as_of, body.min_balance)
+        book, store = _read_inputs(body, request)
+        return build_overview(book, store.transactions, body.as_of, body.min_balance)
 
     @api.post("/records")
-    def records_route(body: OverviewIn) -> dict[str, Any]:
+    def records_route(body: OverviewIn, request: Request) -> dict[str, Any]:
         """Records screens: stock, parties and dues, entries log, statements and cash. Read only."""
-        store = _store_from(body.statements, body.book)
-        return build_records(body.book, store, body.as_of, body.min_balance)
+        book, store = _read_inputs(body, request)
+        return build_records(book, store, body.as_of, body.min_balance)
+
+    # ---- signed-in only ----------------------------------------------------------
+    def _need_user(request: Request):
+        user = _signed_user(request)
+        if user is None:
+            raise HTTPException(401, "Please sign in.")
+        return user
+
+    @api.get("/me")
+    def me(request: Request) -> dict[str, Any]:
+        """Who is signed in and which shops they belong to (with their role)."""
+        from app.storage import book_store, db
+        user = _need_user(request)
+        with db.as_user(user.id, user.email) as cur:
+            shops = book_store.businesses(cur)
+            cur.execute("select full_name from public.owners where id = auth.uid()")
+            row = cur.fetchone()
+            cur.execute("select step from public.onboarding_progress where owner_id = auth.uid()")
+            step = cur.fetchone()
+        return {"user": {"id": user.id, "email": user.email, "name": row["full_name"] if row else None},
+                "businesses": [{**b, "created_at": b["created_at"].isoformat()} for b in shops],
+                "onboarding_step": step["step"] if step else None}
+
+    @api.get("/book")
+    def get_book(business_id: str, request: Request) -> dict[str, Any]:
+        """The shop's book and statements for display (signed in). Read only."""
+        user = _need_user(request)
+        book, statements, role = _load(user, business_id)
+        return {"book": book.model_dump(mode="json"), "role": role,
+                "statements": [_parse_text(s.name, s.text) for s in statements]}
+
+    @api.post("/statements/save")
+    def statements_save(body: StatementSaveIn, request: Request) -> dict[str, Any]:
+        """Keep a parsed bank statement with the shop (signed in, owner or staff)."""
+        from app.storage import book_store, db
+        user = _need_user(request)
+        _store_from([Statement(name=body.name, text=body.text)])        # must parse before it is kept
+        with db.as_user(user.id, user.email) as cur:
+            _member(cur, body.business_id, write=True)
+            sid = book_store.save_statement(cur, body.business_id, body.name, body.text)
+        return {"id": sid}
+
+    @api.post("/statements/remove")
+    def statements_remove(body: BusinessIn, request: Request) -> dict[str, Any]:
+        from app.storage import book_store, db
+        user = _need_user(request)
+        with db.as_user(user.id, user.email) as cur:
+            _member(cur, body.business_id, write=True)
+            n = book_store.remove_statements(cur, body.business_id)
+        return {"removed": n}
+
+    @api.get("/chat/history")
+    def chat_history(business_id: str, request: Request) -> dict[str, Any]:
+        """The one conversation, synced across this person's devices."""
+        from app.storage import book_store, db
+        user = _need_user(request)
+        with db.as_user(user.id, user.email) as cur:
+            _member(cur, business_id)
+            return {"messages": book_store.chat_history(cur, business_id)}
+
+    @api.post("/chat/clear")
+    def chat_clear(body: BusinessIn, request: Request) -> dict[str, Any]:
+        from app.storage import book_store, db
+        user = _need_user(request)
+        with db.as_user(user.id, user.email) as cur:
+            _member(cur, body.business_id)
+            return {"cleared": book_store.clear_chat(cur, body.business_id)}
 
     @api.post("/statements/parse")
     async def parse(file: UploadFile = File(...)) -> dict[str, Any]:
@@ -161,24 +325,30 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
             raise HTTPException(413, "File too large (2 MB max).")
         if not (file.filename or "").lower().endswith(".csv"):
             raise HTTPException(415, "Only CSV statements are supported so far.")
-        text = _decode(raw)
-        store = TransactionStore()
-        try:
-            result = store.add_csv_text(text, source=file.filename or "statement.csv")
-        except ValueError as exc:
-            raise HTTPException(422, str(exc)) from exc
-        txs = result.transactions
-        return {
-            "name": file.filename, "text": text,
-            "imported": len(txs), "skipped_rows": result.skipped_rows,
-            "warnings": result.warnings, "columns": result.columns,
-            "from": txs[0].date.isoformat() if txs else None,
-            "to": txs[-1].date.isoformat() if txs else None,
-        }
+        return _parse_text(file.filename or "statement.csv", _decode(raw))
 
     @api.post("/chat", response_model=ChatOut)
-    def chat(body: ChatIn) -> ChatOut:
-        store = _store_from(body.statements, body.book)
+    def chat(body: ChatIn, request: Request) -> ChatOut:
+        user = _signed_user(request)
+        if user is None:
+            return _answer(body, _store_from(body.statements, body.book))
+        # signed in: the shop's own book and statements; then keep both turns for the user's other devices
+        book, statements, _ = _load(user, body.business_id)
+        out = _answer(body, _store_from(statements, book))
+        from app.storage import book_store, db
+        try:
+            with db.as_user(user.id, user.email) as cur:
+                book_store.add_chat(cur, body.business_id, [
+                    {"role": "user", "text": body.message},
+                    {"role": "assistant", "text": out.reply, "toolCalls": out.tool_calls, "mode": out.mode,
+                     "question": body.message,
+                     "pending": out.pending.model_dump(mode="json") if out.pending else None},
+                ])
+        except Exception as exc:      # syncing the chat must never lose the answer
+            print(f"chat sync failed: {exc!r}"[:300])
+        return out
+
+    def _answer(body: ChatIn, store: TransactionStore) -> ChatOut:
         history = [t.model_dump() for t in body.history[-MAX_HISTORY:]]
         history.append({"role": "user", "content": body.message})
         if use_hybrid():

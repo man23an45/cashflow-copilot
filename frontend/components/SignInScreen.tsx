@@ -1,18 +1,85 @@
 "use client";
 
-// Sign-in design (phone + OTP, Google), shipped behind NEXT_PUBLIC_AUTH_ENABLED.
-// It opens like the shop's book: paper, ink, one ruled line. Nothing here talks
-// to a backend yet; the buttons say so instead of pretending to work.
+// Sign in to the shop's book with the same Supabase account the website creates.
+// Email one-time code first (no per-message cost); Google when it is configured;
+// phone OTP once an Indian SMS provider with a DLT template is set up.
+// What the person typed is never cleared on an error.
 import Link from "next/link";
-import { useState } from "react";
+import { useRouter } from "next/navigation";
+import { useEffect, useState, type FormEvent } from "react";
 
 import { t } from "@/lib/strings/en";
+import { SITE_URL, accountsEnabled, getSupabase, googleEnabled } from "@/lib/supabase";
+
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
+function friendly(e: unknown): string {
+  if (typeof navigator !== "undefined" && !navigator.onLine) return t.auth.errors.offline;
+  const msg = (e as { message?: string; status?: number })?.message?.toLowerCase() ?? "";
+  const status = (e as { status?: number })?.status;
+  if (status === 429 || msg.includes("rate") || msg.includes("too many")) return t.auth.errors.rate;
+  if (msg.includes("expired") || msg.includes("invalid") || msg.includes("token")) return t.auth.errors.expired;
+  if (e instanceof TypeError) return t.auth.errors.offline;
+  return t.auth.errors.generic;
+}
 
 export function SignInScreen() {
-  const [phone, setPhone] = useState("");
-  const [step, setStep] = useState<"phone" | "code">("phone");
+  const router = useRouter();
+  const [step, setStep] = useState<"email" | "code">("email");
+  const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
-  const [msg, setMsg] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+
+  // already signed in (e.g. came back from Google): go straight to Today
+  useEffect(() => {
+    if (!accountsEnabled) return;
+    void getSupabase().auth.getSession().then(({ data }) => { if (data.session) router.replace("/"); });
+  }, [router]);
+
+  if (!accountsEnabled) {
+    return (
+      <main className="signin" aria-labelledby="signin-h">
+        <div className="signin-sheet">
+          <p className="signin-name">{t.app.name}</p>
+          <h1 id="signin-h">{t.auth.title}</h1>
+          <p className="secondary" role="status">{t.auth.notReady}</p>
+          <Link href="/" className="btn-link">{t.auth.guest}</Link>
+        </div>
+      </main>
+    );
+  }
+
+  async function sendCode(e?: FormEvent) {
+    e?.preventDefault();
+    if (!EMAIL.test(email.trim())) { setError(t.auth.errors.invalidEmail); return; }
+    setBusy(true); setError("");
+    try {
+      const { error: err } = await getSupabase().auth.signInWithOtp({ email: email.trim(), options: { shouldCreateUser: true } });
+      if (err) throw err;
+      setStep("code");
+    } catch (err) { setError(friendly(err)); }
+    finally { setBusy(false); }
+  }
+
+  async function verify(e: FormEvent) {
+    e.preventDefault();
+    if (code.length !== 6) return;
+    setBusy(true); setError("");
+    try {
+      const { error: err } = await getSupabase().auth.verifyOtp({ email: email.trim(), token: code, type: "email" });
+      if (err) throw err;
+      router.replace("/");          // the workspace picks up the session and opens the shop's book
+    } catch (err) { setError(friendly(err)); setBusy(false); }
+  }
+
+  async function google() {
+    setBusy(true); setError("");
+    const { error: err } = await getSupabase().auth.signInWithOAuth({
+      provider: "google", options: { redirectTo: `${window.location.origin}/signin` },
+    });
+    if (err) { setError(friendly(err)); setBusy(false); }
+  }
 
   return (
     <main className="signin" aria-labelledby="signin-h">
@@ -21,25 +88,46 @@ export function SignInScreen() {
         <h1 id="signin-h">{t.auth.title}</h1>
         <p className="secondary">{t.auth.line}</p>
         <hr className="signin-rule" />
-        {step === "phone" ? (
-          <form className="field" onSubmit={(e) => { e.preventDefault(); setMsg(t.auth.notReady); }}>
-            <label htmlFor="phone">{t.auth.phone}</label>
-            <input id="phone" type="tel" inputMode="tel" autoComplete="tel" value={phone} placeholder="+91"
-                   aria-describedby="phone-help" onChange={(e) => setPhone(e.target.value)} />
-            <span id="phone-help" className="meta">{t.auth.phoneHelp}</span>
-            <button type="submit" className="btn btn-primary" disabled={phone.replace(/\D/g, "").length < 10}>{t.auth.sendCode}</button>
+        {error && <p className="status-error" role="alert" style={{ margin: 0 }}>{error}</p>}
+
+        {step === "email" ? (
+          <form className="field" onSubmit={sendCode} noValidate>
+            <label htmlFor="email">{t.auth.email}</label>
+            <input id="email" type="email" inputMode="email" autoComplete="email" value={email}
+                   aria-describedby="email-help" onChange={(e) => setEmail(e.target.value)} />
+            <span id="email-help" className="meta">{t.auth.emailHelp}</span>
+            <button type="submit" className="btn btn-primary" disabled={busy || !email.trim()}>
+              {busy ? t.auth.sending : t.auth.sendCode}
+            </button>
           </form>
         ) : (
-          <form className="field" onSubmit={(e) => { e.preventDefault(); setMsg(t.auth.notReady); }}>
+          <form className="field" onSubmit={verify}>
             <label htmlFor="code">{t.auth.code}</label>
             <input id="code" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code}
-                   onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} />
-            <button type="submit" className="btn btn-primary" disabled={code.length !== 6}>{t.auth.verify}</button>
-            <button type="button" className="btn-link" onClick={() => setStep("phone")}>{t.auth.phone}</button>
+                   aria-describedby="code-help" onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} />
+            <span id="code-help" className="meta">{t.auth.codeHelp(email.trim())}</span>
+            <button type="submit" className="btn btn-primary" disabled={busy || code.length !== 6}>
+              {busy ? t.auth.verifying : t.auth.verify}
+            </button>
+            <div className="field-row">
+              <button type="button" className="btn-link" disabled={busy} onClick={() => void sendCode()}>{t.auth.resend}</button>
+              <button type="button" className="btn-link" disabled={busy} onClick={() => { setStep("email"); setCode(""); setError(""); }}>
+                {t.auth.changeEmail}
+              </button>
+            </div>
           </form>
         )}
-        <button type="button" className="btn btn-secondary" onClick={() => setMsg(t.auth.notReady)}>{t.auth.google}</button>
-        <p className="meta" role="status">{msg}</p>
+
+        {googleEnabled && step === "email" && (
+          <>
+            <p className="meta" style={{ margin: 0, textAlign: "center" }}>{t.auth.or}</p>
+            <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void google()}>{t.auth.google}</button>
+          </>
+        )}
+
+        {SITE_URL && (
+          <p className="meta" style={{ margin: 0 }}>{t.auth.newHere} <a href={`${SITE_URL.replace(/\/$/, "")}/register`}>{t.auth.signUp}</a></p>
+        )}
         <Link href="/" className="btn-link">{t.auth.guest}</Link>
       </div>
     </main>

@@ -8,6 +8,8 @@ uvicorn==0.54.0
 python-multipart==0.0.32
 httpx==0.29.0
 anthropic==2.17.0
+# signed-in mode (Supabase Postgres + session tokens)
+psycopg[binary]==3.3.10
+pyjwt[crypto]==2.10.1
 # tests
 pytest>=8
-# later phases: pdfplumber, psycopg[binary]

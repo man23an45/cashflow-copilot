@@ -15,9 +15,11 @@ import { plainText } from "@/components/CopyButton";
 import type { SlipState } from "@/components/EntrySlip";
 import type { Undo } from "@/components/UndoToast";
 import {
-  ApiError, confirmEntry, health, overview as fetchOverview, parseStatement, sampleBook, sampleStatement,
-  sendMessage, type Book, type Overview, type Pending, type Statement, type ToolCall, type Turn,
+  ApiError, chatHistory, clearChat, confirmEntry, health, me as fetchMe, overview as fetchOverview, parseStatement,
+  removeShopStatements, sampleBook, sampleStatement, saveStatement, sendMessage, setSigned, shopBook,
+  type Book, type Overview, type Pending, type Shop, type Statement, type ToolCall, type Turn,
 } from "@/lib/api";
+import { accountsEnabled, getSupabase } from "@/lib/supabase";
 import { t } from "@/lib/strings/en";
 
 export type Message =
@@ -27,12 +29,19 @@ export type Message =
   | { role: "error"; text: string; retry?: string };
 
 export type Theme = "system" | "light" | "dark";
+/** Guest: records on this device (as before). Signed: the shop's book on the server. */
+export type Account =
+  | { status: "guest" }
+  | { status: "loading" }
+  | { status: "signed"; userId: string; email: string; name: string | null; shops: Shop[]; shopId: string | null;
+      role: Shop["role"] | null; error?: string };
 export type Settings = { theme: Theme; minBalance: number | null };
 
 const STORE_KEY = "cashflow-copilot:v1";
 const DRAFT_KEY = "cashflow-copilot:draft";
 const BOOK_KEY = "cashflow-copilot:book:v1";
 const SETTINGS_KEY = "cashflow-copilot:settings:v1";
+const SHOP_KEY = "cashflow-copilot:shop";
 
 function read<T>(key: string, fallback: T, store: "local" | "session" = "local"): T {
   try {
@@ -49,6 +58,11 @@ function write(key: string, value: unknown, store: "local" | "session" = "local"
 }
 
 type Ctx = {
+  account: Account;
+  canSave: boolean;                  // false for the accountant role
+  signOut: () => Promise<void>;
+  createShop: (name: string) => Promise<void>;
+  switchShop: (id: string) => void;
   ready: boolean;
   book: Book | null;
   statements: Statement[];
@@ -115,14 +129,18 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [evidence, setEvidence] = useState<number | null>(null);
   const [focusComposer, setFocusComposer] = useState(0);
   const overviewSeq = useRef(0);
+  const [account, setAccount] = useState<Account>({ status: accountsEnabled ? "loading" : "guest" });
+  const signedRef = useRef(false);            // true while working on a shop's server book
+  const tokenRef = useRef<string | null>(null);
 
-  // ---- load once -------------------------------------------------------------
-  useEffect(() => {
+  // ---- guest mode: records on this device (unchanged) --------------------------
+  const loadGuest = useCallback(() => {
+    signedRef.current = false;
+    setSigned(null);
+    setAccount({ status: "guest" });
     const saved = read<{ statements: Statement[]; messages: Message[] }>(STORE_KEY, { statements: [], messages: [] });
     setStatements(saved.statements);
     setMessages(saved.messages);
-    setInput(read<string>(DRAFT_KEY, "", "session"));
-    setSettings((s) => ({ ...s, ...read<Partial<Settings>>(SETTINGS_KEY, {}) }));
     const b = read<Book | null>(BOOK_KEY, null);
     if (b) {
       setBook(b);
@@ -132,12 +150,96 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         .catch(() => setNotice("Couldn't load the sample shop records."))
         .finally(() => setReady(true));
     }
-    health().then((h) => { setProvider(h.provider); setHybrid(!!h.hybrid); })
-      .catch(() => setNotice("Can't reach the server right now."));
   }, []);
 
+  // ---- signed in: the shop's book, statements and synced chat come from the server ----
+  const openShop = useCallback(async (token: string, info: Awaited<ReturnType<typeof fetchMe>>, wanted?: string | null) => {
+    const shops = info.businesses;
+    const shopId = shops.find((b) => b.id === (wanted ?? read<string | null>(SHOP_KEY, null)))?.id ?? shops[0]?.id ?? null;
+    const base = { status: "signed" as const, userId: info.user.id, email: info.user.email, name: info.user.name, shops };
+    signedRef.current = true;
+    if (!shopId) {
+      setSigned(null);
+      setBook(null); setStatements([]); setMessages([]);
+      setAccount({ ...base, shopId: null, role: null });
+      setReady(true);
+      return;
+    }
+    write(SHOP_KEY, shopId);
+    setSigned({ token, businessId: shopId });
+    const [b, h] = await Promise.all([shopBook(shopId), chatHistory()]);
+    setBook(b.book);
+    setStatements(b.statements as Statement[]);
+    setMessages(h.messages.map((m): Message => {
+      if (m.role !== "assistant") return { role: m.role as "user" | "error", text: String(m.text ?? "") } as Message;
+      const pending = (m.pending as Pending | null) ?? null;
+      const saved = pending ? b.book.log.find((e) => e.pending_id === pending.id) : undefined;
+      return { role: "assistant", text: String(m.text ?? ""), toolCalls: (m.toolCalls as ToolCall[]) ?? [],
+               mode: m.mode as "free" | "ai" | "fallback", question: m.question as string | undefined, pending,
+               pendingState: pending ? (saved ? "saved" : "open") : undefined, savedId: saved?.id };
+    }));
+    setAccount({ ...base, shopId, role: b.role });
+    setReady(true);
+  }, []);
+
+  const enterSigned = useCallback(async (token: string, wanted?: string | null) => {
+    tokenRef.current = token;
+    setReady(false);
+    setAccount({ status: "loading" });
+    try {
+      await openShop(token, await fetchMe(token), wanted);
+    } catch (e) {
+      // keep the person signed in but say what failed; nothing from this device is touched
+      setAccount({ status: "signed", userId: "", email: "", name: null, shops: [], shopId: null, role: null,
+                   error: (e as Error).message });
+      setReady(true);
+    }
+  }, [openShop]);
+
+  // ---- load once -------------------------------------------------------------
   useEffect(() => {
-    if (ready) write(STORE_KEY, { statements, messages: messages.slice(-40) });
+    setInput(read<string>(DRAFT_KEY, "", "session"));
+    setSettings((s) => ({ ...s, ...read<Partial<Settings>>(SETTINGS_KEY, {}) }));
+    health().then((h) => { setProvider(h.provider); setHybrid(!!h.hybrid); })
+      .catch(() => setNotice("Can't reach the server right now."));
+    if (!accountsEnabled) { loadGuest(); return; }
+    const sb = getSupabase();
+    sb.auth.getSession().then(({ data }) => {
+      if (data.session) void enterSigned(data.session.access_token); else loadGuest();
+    }).catch(() => loadGuest());
+    const { data: sub } = sb.auth.onAuthStateChange((event, session) => {
+      if (event === "TOKEN_REFRESHED" && session) {
+        tokenRef.current = session.access_token;
+        const shop = read<string | null>(SHOP_KEY, null);
+        if (signedRef.current && shop) setSigned({ token: session.access_token, businessId: shop });
+      } else if (event === "SIGNED_OUT") {
+        loadGuest();
+      }
+    });
+    return () => sub.subscription.unsubscribe();
+  }, [enterSigned, loadGuest]);
+
+  const signOut = useCallback(async () => {
+    if (accountsEnabled) await getSupabase().auth.signOut().catch(() => undefined);
+    loadGuest();
+  }, [loadGuest]);
+
+  const switchShop = useCallback((id: string) => {
+    if (tokenRef.current) void enterSigned(tokenRef.current, id);
+  }, [enterSigned]);
+
+  const createShop = useCallback(async (name: string) => {
+    const sb = getSupabase();
+    const { data } = await sb.auth.getUser();
+    if (!data.user || !tokenRef.current) throw new Error("Please sign in again.");
+    const { data: row, error } = await sb.from("businesses").insert({ owner_id: data.user.id, name: name.trim().slice(0, 120) })
+      .select("id").single();
+    if (error) throw new Error(error.message);
+    await enterSigned(tokenRef.current, row.id as string);
+  }, [enterSigned]);
+
+  useEffect(() => {
+    if (ready && !signedRef.current) write(STORE_KEY, { statements, messages: messages.slice(-40) });
   }, [ready, statements, messages]);
   useEffect(() => { write(DRAFT_KEY, input, "session"); }, [input]);
   useEffect(() => { if (ready) write(SETTINGS_KEY, settings); }, [ready, settings]);
@@ -163,7 +265,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, [refreshOverview]);
 
   // ---- book and statements ------------------------------------------------------
-  const saveBook = useCallback((b: Book | null) => { setBook(b); write(BOOK_KEY, b); }, []);
+  const saveBook = useCallback((b: Book | null) => { setBook(b); if (!signedRef.current) write(BOOK_KEY, b); }, []);
 
   const onFiles = useCallback(async (files: FileList | null) => {
     if (!files) return;
@@ -172,6 +274,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     for (const file of Array.from(files)) {
       try {
         const st = await parseStatement(file);
+        if (signedRef.current) await saveStatement(st.name, st.text);   // kept with the shop
         setStatements((l) => [...l.filter((x) => x.name !== st.name), st]);
         setAnnounce(`${st.name}: ${st.imported} transactions added.`);
       } catch (e) {
@@ -187,6 +290,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     try {
       const s = await sampleStatement();
       const st = await parseStatement(new File([s.text], s.name, { type: "text/csv" }));
+      if (signedRef.current) await saveStatement(st.name, st.text);
       setStatements([st]);
       setAnnounce(`Sample statement added: ${st.imported} transactions.`);
     } catch (e) {
@@ -195,17 +299,27 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     setUploading(false);
   }, []);
 
+  // Signed in, removals wait until the undo window closes before reaching the server.
+  const pendingClear = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const later = (fn: () => void) => {
+    if (pendingClear.current) clearTimeout(pendingClear.current);
+    pendingClear.current = setTimeout(() => { pendingClear.current = null; fn(); }, 10_500);
+    return () => { if (pendingClear.current) clearTimeout(pendingClear.current); pendingClear.current = null; };
+  };
+
   const removeStatements = useCallback(() => {
     const before = statements;
     setStatements([]);
-    setUndo({ message: t.records.removed, undo: () => setStatements(before) });
+    const cancel = signedRef.current ? later(() => { void removeShopStatements().catch(() => setNotice(t.records.error)); }) : () => {};
+    setUndo({ message: t.records.removed, undo: () => { cancel(); setStatements(before); } });
   }, [statements]);
 
   const newConversation = useCallback(() => {
     const before = messages;
     setMessages([]);
     setEvidence(null);
-    setUndo({ message: t.chat.newConversation, undo: () => setMessages(before) });
+    const cancel = signedRef.current ? later(() => { void clearChat().catch(() => undefined); }) : () => {};
+    setUndo({ message: t.chat.newConversation, undo: () => { cancel(); setMessages(before); } });
   }, [messages]);
 
   const resetBook = useCallback(async () => {
@@ -221,8 +335,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   const setBusinessName = useCallback((name: string) => {
     if (!book || !name.trim()) return;
+    if (signedRef.current && account.status === "signed" && account.shopId) {
+      // the shop profile (not a ledger entry); only the owner may change it (database policy)
+      void getSupabase().from("businesses").update({ name: name.trim().slice(0, 120) }).eq("id", account.shopId)
+        .then(({ error }) => { if (error) setNotice(error.message); else saveBook({ ...book, business: name.trim() }); });
+      return;
+    }
     saveBook({ ...book, business: name.trim().slice(0, 80) });
-  }, [book, saveBook]);
+  }, [book, saveBook, account]);
 
   const updateSettings = useCallback((s: Partial<Settings>) => setSettings((old) => ({ ...old, ...s })), []);
 
@@ -309,7 +429,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     : null;
   const closeUndo = useCallback(() => setUndo(null), []);
 
+  const canSave = account.status !== "signed" || account.role === "owner" || account.role === "staff";
   const value = useMemo<Ctx>(() => ({
+    account, canSave, signOut, createShop, switchShop,
     ready, book, statements, messages, input, setInput, busy, uploading, notice, provider, hybrid, badge,
     settings, updateSettings, setBusinessName, overview, overviewError, refreshOverview,
     lowCount: overview?.attention?.low_stock_count ?? 0,
@@ -318,7 +440,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }), [ready, book, statements, messages, input, busy, uploading, notice, provider, hybrid, badge, settings,
        updateSettings, setBusinessName, overview, overviewError, refreshOverview, ask, prefill, confirm, cancel,
        onFiles, useSample, removeStatements, newConversation, resetBook, announce, undo, closeUndo, evidence,
-       focusComposer]);
+       focusComposer, account, canSave, signOut, createShop, switchShop]);
 
   return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>;
 }

@@ -1,0 +1,147 @@
+"""Load a business into the engine's `Book`, and append what `commit()` produced.
+
+Writes are append-only: rows that are new in the committed book are inserted,
+nothing is updated or deleted (the database refuses both anyway). Each write
+runs under a per-business advisory lock, so two confirms of the same business
+are serialised: entry numbers stay gap-free and the duplicate check sees the
+latest book. `unique (business_id, pending_id)` is the last line of defence.
+"""
+from __future__ import annotations
+
+from decimal import Decimal
+from typing import Any
+
+import psycopg
+
+from app.ledger import book as ledger
+
+
+def _d(x) -> Decimal:
+    """Database numerics back as plain Decimals: 10.000 -> 10, 2.500 -> 2.5."""
+    x = Decimal(x)
+    return Decimal(int(x)) if x == x.to_integral() else x.normalize()
+
+
+def role(cur: psycopg.Cursor, business_id: str) -> str | None:
+    """The API-side membership check (rule 10); RLS enforces the same in the database."""
+    cur.execute("select public.member_role(%s::uuid) as role", (business_id,))
+    row = cur.fetchone()
+    return row["role"] if row else None
+
+
+def businesses(cur: psycopg.Cursor) -> list[dict[str, Any]]:
+    cur.execute("""
+        select b.id::text, b.name, m.role, b.shop_type, b.tracking, b.created_at
+        from public.business_members m join public.businesses b on b.id = m.business_id
+        where m.user_id = auth.uid() order by b.created_at""")
+    return [dict(r) for r in cur.fetchall()]
+
+
+def lock(cur: psycopg.Cursor, business_id: str) -> None:
+    cur.execute("select pg_advisory_xact_lock(hashtextextended(%s, 0))", (f"book:{business_id}",))
+
+
+def load_book(cur: psycopg.Cursor, business_id: str) -> ledger.Book:
+    cur.execute("select name from public.businesses where id = %s", (business_id,))
+    biz = cur.fetchone()
+    if biz is None:
+        raise LookupError("business not found")
+    q = lambda sql: (cur.execute(sql, (business_id,)), cur.fetchall())[1]  # noqa: E731
+    items = [ledger.Item(sku=r["sku"], name=r["name"], unit=r["unit"], unit_note=r["unit_note"],
+                         reorder_level=_d(r["reorder_level"]), aliases=r["aliases"])
+             for r in q("select * from public.items where business_id = %s order by created_at, sku")]
+    parties = [ledger.Party(name=r["name"], kind=r["kind"], phone=r["phone"])
+               for r in q("select * from public.parties where business_id = %s order by created_at, name")]
+    movements = [ledger.Movement(id=r["id"], date=r["date"], type=r["type"], sku=r["sku"],
+                                 qty=_d(r["qty"]), party=r["party"], note=r["note"])
+                 for r in q("select * from public.movements where business_id = %s order by date, id")]
+    invoices = [ledger.Invoice(id=r["id"], kind=r["kind"], party=r["party"], date=r["date"], due=r["due"],
+                               amount=r["amount"], note=r["note"])
+                for r in q("select * from public.invoices where business_id = %s order by date, id")]
+    allocs: dict[str, list[ledger.Allocation]] = {}
+    for r in q("select * from public.allocations where business_id = %s order by payment_id, invoice_id"):
+        allocs.setdefault(r["payment_id"], []).append(ledger.Allocation(invoice=r["invoice_id"], amount=r["amount"]))
+    payments = [ledger.Payment(id=r["id"], date=r["date"], direction=r["direction"], party=r["party"],
+                               amount=r["amount"], note=r["note"], allocations=allocs.get(r["id"], []))
+                for r in q("select * from public.payments where business_id = %s order by date, id")]
+    log = [ledger.LogEntry(id=r["id"], at=r["created_at"].isoformat(), action=r["action"], summary=r["summary"],
+                           fingerprint=r["fingerprint"], pending_id=r["pending_id"])
+           for r in q("select * from public.entries where business_id = %s order by seq")]
+    return ledger.Book(business=biz["name"], items=items, parties=parties, movements=movements,
+                       invoices=invoices, payments=payments, log=log)
+
+
+def load_statements(cur: psycopg.Cursor, business_id: str) -> list[dict[str, str]]:
+    cur.execute("""select id::text, name, text from public.statements
+                   where business_id = %s and removed_at is null order by created_at""", (business_id,))
+    return [dict(r) for r in cur.fetchall()]
+
+
+def save_statement(cur: psycopg.Cursor, business_id: str, name: str, text: str) -> str:
+    # replacing a statement of the same name hides the old one (no deletes)
+    cur.execute("""update public.statements set removed_at = now()
+                   where business_id = %s and name = %s and removed_at is null""", (business_id, name))
+    cur.execute("""insert into public.statements (business_id, name, text) values (%s, %s, %s)
+                   returning id::text""", (business_id, name, text))
+    return cur.fetchone()["id"]
+
+
+def remove_statements(cur: psycopg.Cursor, business_id: str) -> int:
+    cur.execute("""update public.statements set removed_at = now()
+                   where business_id = %s and removed_at is null""", (business_id,))
+    return cur.rowcount
+
+
+def append_commit(cur: psycopg.Cursor, business_id: str, old: ledger.Book, new: ledger.Book,
+                  entry: ledger.LogEntry) -> None:
+    """Insert the rows `commit()` added, all linked to `entry`. Raises on any constraint."""
+    cur.execute("""insert into public.entries (business_id, id, seq, action, summary, fingerprint, pending_id, created_at)
+                   values (%s, %s, %s, %s, %s, %s, %s, %s)""",
+                (business_id, entry.id, int(entry.id[1:]), entry.action, entry.summary,
+                 entry.fingerprint, entry.pending_id, entry.at))
+    have = lambda rows, key: {key(r) for r in rows}  # noqa: E731
+    for it in new.items:
+        if it.sku not in have(old.items, lambda r: r.sku):
+            cur.execute("""insert into public.items (business_id, sku, name, unit, unit_note, reorder_level, aliases, entry_id)
+                           values (%s,%s,%s,%s,%s,%s,%s,%s)""",
+                        (business_id, it.sku, it.name, it.unit, it.unit_note, it.reorder_level, it.aliases, entry.id))
+    for p in new.parties:
+        if (p.name, p.kind) not in have(old.parties, lambda r: (r.name, r.kind)):
+            cur.execute("""insert into public.parties (business_id, name, kind, phone, entry_id)
+                           values (%s,%s,%s,%s,%s)""", (business_id, p.name, p.kind, p.phone, entry.id))
+    for m in new.movements:
+        if m.id not in have(old.movements, lambda r: r.id):
+            cur.execute("""insert into public.movements (business_id, id, date, type, sku, qty, party, note, entry_id)
+                           values (%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                        (business_id, m.id, m.date, m.type, m.sku, m.qty, m.party, m.note, entry.id))
+    for i in new.invoices:
+        if i.id not in have(old.invoices, lambda r: r.id):
+            cur.execute("""insert into public.invoices (business_id, id, kind, party, date, due, amount, note, entry_id)
+                           values (%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                        (business_id, i.id, i.kind, i.party, i.date, i.due, i.amount, i.note, entry.id))
+    for p in new.payments:
+        if p.id not in have(old.payments, lambda r: r.id):
+            cur.execute("""insert into public.payments (business_id, id, date, direction, party, amount, note, entry_id)
+                           values (%s,%s,%s,%s,%s,%s,%s,%s)""",
+                        (business_id, p.id, p.date, p.direction, p.party, p.amount, p.note, entry.id))
+            for a in p.allocations:
+                cur.execute("""insert into public.allocations (business_id, payment_id, invoice_id, amount)
+                               values (%s,%s,%s,%s)""", (business_id, p.id, a.invoice, a.amount))
+
+
+def chat_history(cur: psycopg.Cursor, business_id: str, limit: int = 40) -> list[dict[str, Any]]:
+    cur.execute("""select role, body from public.chat_messages where business_id = %s and user_id = auth.uid()
+                   order by id desc limit %s""", (business_id, limit))
+    return [{"role": r["role"], **r["body"]} for r in reversed(cur.fetchall())]
+
+
+def add_chat(cur: psycopg.Cursor, business_id: str, messages: list[dict[str, Any]]) -> None:
+    for m in messages:
+        body = {k: v for k, v in m.items() if k != "role"}
+        cur.execute("insert into public.chat_messages (business_id, role, body) values (%s, %s, %s::jsonb)",
+                    (business_id, m["role"], psycopg.types.json.Jsonb(body)))
+
+
+def clear_chat(cur: psycopg.Cursor, business_id: str) -> int:
+    cur.execute("delete from public.chat_messages where business_id = %s and user_id = auth.uid()", (business_id,))
+    return cur.rowcount
