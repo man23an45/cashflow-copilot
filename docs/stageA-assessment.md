@@ -142,4 +142,6 @@ Stage B built on `main` (switched off until the Supabase project exists):
 - Web app: `/signin` (email code, Google when enabled), signed-in workspace on the server book, accountant read-only slips, "name your shop" when an account has none, sign out back to guest.
 - Tests: 13 database tests (isolation, read-only browsers, append-only, roles, exactly-once confirms, secret, engine parity), all green with the 168 existing tests; browser run on a stand-in session at 360 px and desktop.
 
-Still to do in Stage B: bring a device's guest records into an account (import batch with a Confirm slip); phone OTP (SMS provider + DLT); deploying the website as its own Vercel project.
+Still to do in Stage B: bring a device's guest records into an account (import batch with a Confirm slip); phone OTP (SMS provider + DLT); deploying the website as its own Vercel project (owner step).
+
+2026-12-12: `website-phase2` merged into `main` (owner choice). Both sites now build from one codebase; `supabase/migrations/0001` was identical on both sides; DESIGN.md decision rows from both kept. CI builds the website too. One chat builds both from here.

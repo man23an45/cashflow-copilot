@@ -12,3 +12,4 @@ data/samples/*
 frontend/next-env.d.ts
 *.tsbuildinfo
 .env.local
+website/next-env.d.ts
