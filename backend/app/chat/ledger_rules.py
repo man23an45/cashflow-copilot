@@ -167,6 +167,24 @@ def ledger_reply(provider, question: str) -> Reply | None:
                      f"missing, tell me what happened (for example **Received ₹5,000 from "
                      f"{known[0].name}**) and I'll prepare the entry for you to confirm.", calls)
 
+    # ---- Hinglish, first slice (#37): "Sharma ne 5000 diye", "kitna sugar bacha hai" ----------
+    hi_paid = re.search(r"^\s*(.+?)\s+ne\s+(?:₹|rs\.?\s*)?(\d[\d,]*(?:\.\d+)?)\s*(?:rupaye|rupees|rs)?\s*"
+                        r"(diye|diya|de diye|de diya|bheje|bheja|jama kiye|jama kiya|lautaye|chukaye)\b", t)
+    if hi_paid and not HYPOTHETICAL.search(question):
+        who = next((p for p in parties if p.kind == "customer"), None)
+        name = question[hi_paid.start(1):hi_paid.end(1)].strip()
+        out = run("prepare_entry", {"action": "payment_in", "party": who.name if who else name,
+                                    "amount": float(Decimal(hi_paid.group(2).replace(",", ""))), "date": when})
+        return Reply(_confirm_text(out) if "error" not in out else out["error"], calls)
+    if items and re.search(r"\bkitn[ae]\b.*\b(bacha|bachi|bache|hai|hain|pada|padi|stock)\b|\b(bacha|bachi|bache) (hai|hain|kitna)", t):
+        out = run("get_stock", {"item": items[0].name})
+        line = f"**{out['item']}**: {out['quantity']} {out['unit']} in stock"
+        if out["unit_note"]:
+            line += f" ({out['unit_note']})"
+        if out["below_reorder_level"]:
+            line += f". ⚠ Below the reorder level of {out['reorder_level']}"
+        return Reply(line + ".", calls)
+
     # ---- recording ------------------------------------------------------------
     record_word = re.search(r"\b(record|add|enter|log|note|book)\b", t)
     hypo = HYPOTHETICAL.search(question) and not record_word

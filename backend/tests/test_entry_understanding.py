@@ -110,3 +110,40 @@ def test_loan_advice_redirected(book):
 def test_routine_should_unaffected(book):
     r, _ = ask(book, "Who should I follow up with today?")
     assert "Follow up with these customers" in r.text
+
+
+# Hinglish, first slice (#37)
+@pytest.mark.parametrize("q", ["Sharma ne 5000 diye", "Sharma Stores ne ₹5,000 de diye", "sharma ne 5000 bheje"])
+def test_hinglish_payment_in(book, q):
+    _, p = ask(book, q)
+    assert p is not None and p.action == "payment_in"
+    assert p.data["party"] == "Sharma Stores" and p.data["amount"] == "5000.00"
+
+
+def test_hinglish_unknown_payer_is_not_guessed(book):
+    r, p = ask(book, "Ramesh ne 500 diye")
+    assert p is None and "Ramesh" in r.text
+
+
+@pytest.mark.parametrize("q", ["kitna sugar bacha hai", "sugar kitna bacha hai?", "basmati kitne cartons bache hain"])
+def test_hinglish_stock_question(book, q):
+    r, p = ask(book, q)
+    assert p is None and ("14 bags" in r.text or "32 cartons" in r.text)
+
+
+def test_hinglish_hypothetical_payment_is_not_an_entry(book):
+    _, p = ask(book, "agar Sharma ne 5000 diye to kya hoga, should I wait?")
+    assert p is None
+
+
+def test_free_only_demo_never_uses_the_ai():
+    from fastapi.testclient import TestClient
+    from app.api.main import create_app
+
+    def boom(store):
+        raise AssertionError("the paid AI must not be called in demo mode")
+    c = TestClient(create_app(provider_factory=boom, hybrid=True))
+    book = c.get("/api/ledger/sample").json()
+    r = c.post("/api/chat", json={"message": "Why did my sales drop, and what should I do?", "book": book,
+                                   "free_only": True})
+    assert r.status_code == 200 and r.json()["mode"] == "free"

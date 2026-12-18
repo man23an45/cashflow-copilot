@@ -49,6 +49,7 @@ class ChatIn(BaseModel):
     history: list[Turn] = Field(default_factory=list)
     book: ledger.Book | None = None          # stock, invoices, payments, log (kept in the browser)
     business_id: str | None = None           # signed in: the shop to use (its book is loaded on the server)
+    free_only: bool = False                  # public website demo: never call the paid AI
 
 
 class OverviewIn(BaseModel):
@@ -351,6 +352,11 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
     def _answer(body: ChatIn, store: TransactionStore) -> ChatOut:
         history = [t.model_dump() for t in body.history[-MAX_HISTORY:]]
         history.append({"role": "user", "content": body.message})
+        if body.free_only:
+            runner = ToolRunner(store)
+            reply = RulesProvider(runner).respond(history)
+            return ChatOut(reply=reply.text, tool_calls=reply.tool_calls, provider="rules",
+                           mode="free", pending=runner.pending)
         if use_hybrid():
             quick_runner = ToolRunner(store)
             quick = RulesProvider(quick_runner).respond_if_confident(history)
