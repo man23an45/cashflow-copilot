@@ -145,3 +145,16 @@ def test_records_entries_full_log_newest_first():
 def test_records_endpoint_guest():
     d = client.post("/api/records", json={}).json()
     assert d["stock"] == [] and d["cash"] is None
+
+
+def test_overview_shows_today_sales_and_expenses():
+    from datetime import datetime, timedelta, timezone
+    from app.ledger import book as L
+    from app.ledger.sample import sample_book
+    from app.overview import build_overview
+    b = sample_book()
+    b = L.commit(b, L.prepare_cash_sale(b, amount=3500, method="upi"))[0]
+    b = L.commit(b, L.prepare_expense(b, 2000, "electricity"), now=datetime.now(timezone.utc) + timedelta(minutes=20))[0]
+    d = build_overview(b, [])["today"]
+    assert d["sales_total"]["display"] == "₹3,500.00" and d["expenses_total"]["display"] == "₹2,000.00"
+    assert d["counts"] == {"counter_sales": 1, "credit_invoices": 0, "expenses": 1}

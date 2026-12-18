@@ -118,6 +118,9 @@ def _unknown_name(book, question: str) -> str | None:
     if not m:
         return None
     n = m.group(1).strip().lower()
+    if re.fullmatch(r"(upi|cash|card|bank|neft|rtgs|imps|cheque|gpay|g pay|google pay|phonepe|phone pe|paytm|bhim|"
+                    r"qr|today|yesterday)( \w+)?", n):
+        return None                       # "by UPI", "by Cash": how it was paid, not who
     for p in book.parties:
         name = p.name.lower()
         if name == n or name.startswith(n + " ") or n.startswith(name):
@@ -178,11 +181,45 @@ def ledger_reply(provider, question: str) -> Reply | None:
                          f"**{out['item']}**: {out['quantity']} {out['unit']} in stock now. To see whether "
                          "you can afford it, tell me what it will cost, for example **Can I afford to "
                          "spend ₹ (cost) next week?**", calls)
-    if not hypo and money is not None and re.search(r"\b(bought|purchased|purchase)\b", t) and not items and not unit_given:
+    if not hypo and money is not None and not items and not unit_given and (
+            re.search(r"\b(bought|purchased|purchase)\b", t)
+            or re.search(r"\b(spent|spend|kharch\w*)\b.*\b(stock|maal|goods|items?)\b", t)):
         return Reply(f"Which items did you buy for {inr(money)}, and how many of each? I need the items "
                      "to keep your stock right. For example: **Bought 20 bags of sugar from Shree Sugar Co "
                      "at ₹1,800 each**. Nothing has been recorded yet.", calls, confident=False)
     goods_with_price = RATE.search(question) or (items and unit_given)
+    is_question = "?" in question or re.match(r"\s*(how|what|show|tell|kitn|kya|which|did|do|have)\b", t)
+
+    # ---- shop expenses: "Paid ₹2,000 electricity bill", "Rent 15000 diya" -----------------
+    cat = L.expense_category(t)
+    spend_verb = re.search(r"\b(spent|spend|expenses?|kharch\w*|paid|pay|gave|diya|diye|bill|bhara)\b", t)
+    if not hypo and not is_question and not (items and (unit_given or cat == L.OTHER_EXPENSE)) \
+            and not RATE.search(question) and not parties and not unknown \
+            and spend_verb and (cat != L.OTHER_EXPENSE or re.search(r"\b(spent|expenses?|kharch\w*)\b", t)) \
+            and not re.search(r"\b(stock|maal|goods)\b", t):
+        amount = money
+        if amount is None and cat != L.OTHER_EXPENSE:
+            nums = [Decimal(n.replace(",", "")) for n in PLAIN_NUMBER.findall(question)]
+            amount = max(nums) if nums else None
+        if amount is not None:
+            out = run("prepare_entry", {"action": "expense", "amount": float(amount), "category": cat,
+                                        "method": L.payment_method(t), "date": when})
+            return Reply(_confirm_text(out) if "error" not in out else out["error"], calls)
+        return Reply(f"How much was the {cat.lower()} expense? For example **Paid ₹2,000 electricity bill**.",
+                     calls, confident=False)
+
+    # ---- counter sales without items: "Today's cash sales ₹8,500", "aaj 8500 ki bikri" ---------
+    if not hypo and not is_question and not items and not unit_given and \
+            not any(p.kind == "customer" for p in parties) and \
+            re.search(r"\b(sold|sales?|bikri|becha|counter|galla)\b", t):
+        amount = money
+        if amount is None and re.search(r"\b(sales?|bikri|galla|counter)\b", t):
+            nums = [Decimal(n.replace(",", "")) for n in PLAIN_NUMBER.findall(question)]
+            amount = max(nums) if nums else None
+        if amount is not None:
+            out = run("prepare_entry", {"action": "cash_sale", "amount": float(amount),
+                                        "method": L.payment_method(t), "date": when})
+            return Reply(_confirm_text(out) if "error" not in out else out["error"], calls)
     if not hypo and money is not None and not goods_with_price and re.search(r"\b(received|got|collected|came in|deposited|paid (me|us)|payment from|from)\b", t) \
             and not re.search(r"\b(paid to|pay to|payment to|gave to|sent to)\b", t):
         who = next((p for p in parties if p.kind == "customer"), parties[0] if parties else None)
@@ -237,11 +274,47 @@ def ledger_reply(provider, question: str) -> Reply | None:
             if cand and not re.search(verbs, cand) and cand not in ("goods", "stock", "items", "material",
                                                                     "more", "new", "the"):
                 item_name = cand
+        method_said = L.payment_method(t, default="")
+        if is_sale and items and ((who is None and not unknown and (rate is not None or money is not None))
+                                  or method_said):
+            out = run("prepare_entry", {"action": "cash_sale", "item": item_name, "quantity": float(qty),
+                                        "unit": unit, "rate": rate,
+                                        "amount": float(money) if (money is not None and rate is None) else None,
+                                        "method": method_said or "cash",
+                                        "party": who.name if who else "", "date": when})
+            return Reply(_confirm_text(out) if "error" not in out else out["error"], calls)
         out = run("prepare_entry", {"action": "sell_goods" if is_sale else "receive_goods",
                                     "item": item_name, "quantity": float(qty),
                                     "unit": unit, "party": who.name if who else (unknown or ""), "rate": rate,
                                     "date": when})
         return Reply(_confirm_text(out) if "error" not in out else out["error"], calls)
+
+    # ---- sales and expenses questions ------------------------------------------------
+    sales_q = re.search(r"\b(sell|sold|sales?|bikri|becha|bika|kamai|income today)\b", t)
+    exp_q = re.search(r"\b(expenses?|kharch\w*|spent|spend)\b", t) and book.expenses
+    if is_question and money is None and (sales_q or exp_q) and not items:
+        period = ("yesterday" if re.search(r"yesterday|\bkal\b", t) else
+                  "last_week" if re.search(r"last week|pichhle hafte|pichle hafte", t) else
+                  "this_week" if re.search(r"this week|is hafte|week", t) else
+                  "last_month" if re.search(r"last month|pichhle mahine|pichle mahine", t) else
+                  "this_month" if re.search(r"this month|is mahine|month", t) else "today")
+        out = run("get_sales_and_expenses", {"period": period})
+        lines = []
+        if sales_q:
+            lines.append(f"Sales {out['period']}: **{out['sales_total']['display']}**")
+            lines.append(f"- Paid on the spot: {out['sales_paid_now']['display']}"
+                         + ("" if not out["paid_by_method"] else " (" + ", ".join(
+                             f"{L.METHOD_WORD[k]} {v['display']}" for k, v in out["paid_by_method"].items()) + ")"))
+            lines.append(f"- On credit (invoices): {out['sales_on_credit']['display']}")
+        if exp_q or (sales_q and out["counts"]["expenses"]):
+            lines.append(f"Expenses {out['period']}: **{out['expenses_total']['display']}**")
+            lines += [f"- {r['category']}: {r['amount']['display']}" for r in out["expenses_by_category"]]
+        if not any(out["counts"].values()):
+            lines = [f"Nothing recorded {out['period']} yet. Record a sale like **Sold ₹4,500 cash** or an "
+                     f"expense like **Paid ₹2,000 electricity bill**."]
+        else:
+            lines.append("These are from entries saved in your book; bank-statement spending is separate.")
+        return Reply("\n".join(lines), calls)
 
     # ---- collections ------------------------------------------------------------
     if re.search(r"\b(draft|write|prepare|make|create|send)\b.{0,30}\b(reminder|message|msg|whatsapp|sms|note)\b", t):

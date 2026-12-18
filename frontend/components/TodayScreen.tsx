@@ -151,6 +151,41 @@ function Cash({ c }: { c: Overview["cash"] }) {
   );
 }
 
+function SoFar({ d }: { d: NonNullable<Overview["today"]> }) {
+  const { prefill } = useWorkspace();
+  const empty = d.counts.counter_sales + d.counts.credit_invoices + d.counts.expenses === 0;
+  return (
+    <section className="section" aria-labelledby="sofar-h">
+      <h2 id="sofar-h">{t.today.soFar}</h2>
+      {empty ? (
+        <div className="empty-state">
+          <p>{t.today.nothingToday}</p>
+          <p className="secondary">{t.today.nothingTodayHelp}</p>
+          <div style={{ display: "flex", gap: "var(--space-3)", flexWrap: "wrap" }}>
+            <button type="button" className="btn-link" onClick={() => prefill(t.ask.recordSales)}>{t.today.recordSale}</button>
+            <button type="button" className="btn-link" onClick={() => prefill(t.ask.recordExpense)}>{t.today.recordExpense}</button>
+          </div>
+        </div>
+      ) : (
+        <ul className="ledger">
+          <li>
+            <button type="button" className="ledger-row" onClick={() => prefill(t.ask.salesToday)}>
+              <span>{t.today.sales}<span className="sub">{t.today.paidNow(d.sales_paid_now.display)} · {t.today.onCredit(d.sales_on_credit.display)}</span></span>
+              <span className="fig">{d.sales_total.display}</span>
+            </button>
+          </li>
+          <li>
+            <button type="button" className="ledger-row" onClick={() => prefill(t.ask.expensesToday)}>
+              <span>{t.today.expenses}</span>
+              <span className="fig">{d.expenses_total.display}</span>
+            </button>
+          </li>
+        </ul>
+      )}
+    </section>
+  );
+}
+
 function Recent({ entries }: { entries: Overview["recent_entries"] }) {
   const { prefill } = useWorkspace();
   return (
@@ -289,6 +324,7 @@ function TodayContent() {
             </p>
           )}
           {o?.attention && <Attention o={o.attention} />}
+          {o?.today && <SoFar d={o.today} />}
           {o && <Cash c={o.cash} />}
           {o?.has_book && <Recent entries={o.recent_entries} />}
           {business.includes("(sample)") && <p className="meta" style={{ margin: 0 }}>{t.today.sample}</p>}

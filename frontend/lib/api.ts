@@ -32,6 +32,9 @@ export type Book = {
   invoices: { id: string; kind: "sale" | "purchase"; party: string; date: string; due: string; amount: number | string }[];
   payments: { id: string; date: string; direction: "in" | "out"; party: string; amount: number | string;
               allocations: { invoice: string; amount: number | string }[] }[];
+  cash_sales?: { id: string; date: string; amount: number | string; method: string; sku?: string;
+                 qty?: number | string | null; customer?: string }[];
+  expenses?: { id: string; date: string; amount: number | string; category: string; paid_from: string; note?: string }[];
   log: { id: string; at: string; action: string; summary: string; pending_id?: string }[];
 };
 
@@ -131,6 +134,8 @@ export type Overview = {
     follow_ups: { party: string; invoices: string[]; days_overdue: number; outstanding: Money }[];
     follow_up_count: number;
   };
+  today?: { sales_total: Money; sales_paid_now: Money; sales_on_credit: Money; expenses_total: Money;
+           counts: { counter_sales: number; credit_invoices: number; expenses: number } };
   recent_entries: { id: string; at: string; action: string; summary: string }[];
   cash: null | {
     balance: Money; balance_on: string; forecast_days: number; end_balance: Money; lowest_balance: Money;

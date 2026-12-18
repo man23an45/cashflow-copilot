@@ -265,3 +265,26 @@ def test_guest_mode_unchanged_when_storage_is_on(client):
     from app.ledger.sample import SAMPLE_BOOK
     r = client.post("/api/chat", json={"message": "How much stock of Basmati rice is left?", "book": SAMPLE_BOOK}).json()
     assert "32" in r["reply"]
+
+
+def test_cash_sales_and_expenses_are_stored_and_reloaded(client, world, dburl):
+    h, shop = _h(world["a"]), world["shop_a"]
+    for msg in ("Sold 2 bags of sugar at ₹2,100 each by UPI", "Paid ₹2,000 electricity bill", "Today's cash sales ₹3,500"):
+        pending = client.post("/api/chat", json={"message": msg, "business_id": shop}, headers=h).json()["pending"]
+        assert pending and pending["action"] in ("cash_sale", "expense"), msg
+        assert client.post("/api/ledger/confirm", json={"business_id": shop, "pending": pending}, headers=h).status_code == 200
+    with psycopg.connect(dburl) as c:
+        sales = c.execute("select amount, method, sku from cash_sales where business_id = %s order by id", (shop,)).fetchall()
+        assert [(str(a), m, s) for a, m, s in sales] == [("4200.00", "upi", "SUGAR"), ("3500.00", "cash", "")]
+        assert c.execute("select category, amount::text from expenses where business_id = %s", (shop,)).fetchall() \
+            == [("Electricity & utilities", "2000.00")]
+    book = client.get(f"/api/book?business_id={shop}", headers=h).json()["book"]
+    assert len(book["cash_sales"]) == 2 and len(book["expenses"]) == 1
+    r = client.post("/api/chat", json={"message": "How much did I sell today?", "business_id": shop}, headers=h).json()
+    assert "₹7,700.00" in r["reply"]                         # hand-checked: 4,200 + 3,500
+    with _as(dburl, world["a"]) as conn:                      # browsers still can't write
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            conn.execute("insert into expenses (business_id, id, date, amount, category) values (%s, 'X1', now(), 1, 'Rent')", (shop,))
+    with _as(dburl, world["a"], "cashflow_api") as conn:      # and the API can't edit or delete
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            conn.execute("delete from cash_sales where business_id = %s", (shop,))

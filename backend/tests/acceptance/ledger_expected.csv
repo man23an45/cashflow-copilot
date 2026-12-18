@@ -21,3 +21,9 @@ no,step,check,expected,working
 18,sell 5 Sugar to Reddy Supermart,low stock count,4,sugar 14 - 5 = 9 < 10 joins the list
 19,payment_out 10000 to Patel Traders,total we owe suppliers,24000,34000 - 10000
 20,,follow-up total on 2026-12-07,48000,Reddy 27000 overdue + Sharma 21000 due today
+21,cash_sale 2 Sugar 2100,stock Sugar,7,14 - 5 sold to Reddy (row 18) - 2 sold at the counter
+22,,cash sales today,4200,2 bags x 2100
+23,cash_sale_amount 3500 upi,cash sales today,7700,4200 + 3500 counter total by UPI
+24,expense 2000 electricity,expenses today,2000,one electricity bill
+25,expense 450 tea,expenses today,2450,2000 + 450
+26,,sales today total,7700,7700 paid on the spot + 0 on credit (rows 15-25 raise no invoice)

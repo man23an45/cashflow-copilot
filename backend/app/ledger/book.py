@@ -75,6 +75,30 @@ class Payment(BaseModel):
     note: str = ""
 
 
+METHODS = ("cash", "upi", "card", "bank")
+
+
+class CashSale(BaseModel):
+    """Money taken at the counter (cash, UPI, card or bank), with or without item lines."""
+    id: str
+    date: date
+    amount: Decimal
+    method: Literal["cash", "upi", "card", "bank"] = "cash"
+    sku: str = ""                     # set when the sale names an item (stock goes down)
+    qty: Decimal | None = None
+    customer: str = ""
+    note: str = ""
+
+
+class Expense(BaseModel):
+    id: str
+    date: date
+    amount: Decimal
+    category: str
+    paid_from: Literal["cash", "upi", "card", "bank"] = "cash"
+    note: str = ""
+
+
 class LogEntry(BaseModel):
     id: str
     at: str                           # ISO timestamp (UTC)
@@ -91,13 +115,15 @@ class Book(BaseModel):
     movements: list[Movement] = Field(default_factory=list)
     invoices: list[Invoice] = Field(default_factory=list)
     payments: list[Payment] = Field(default_factory=list)
+    cash_sales: list[CashSale] = Field(default_factory=list)
+    expenses: list[Expense] = Field(default_factory=list)
     log: list[LogEntry] = Field(default_factory=list)
 
 
 class Pending(BaseModel):
     """A validated entry waiting for the user's Confirm."""
     id: str
-    action: Literal["receive_goods", "sell_goods", "payment_in", "payment_out"]
+    action: Literal["receive_goods", "sell_goods", "payment_in", "payment_out", "cash_sale", "expense"]
     summary: str                      # what the user sees before confirming
     lines: list[str]                  # the summary as bullet lines
     data: dict                        # exactly what will be saved
@@ -320,12 +346,13 @@ def _sign(p: Pending) -> str:
     return hmac.new(_secret(), body.encode(), hashlib.sha256).hexdigest()
 
 
-def _pending(action: str, lines: list[str], data: dict) -> Pending:
+def _pending(action: str, lines: list[str], data: dict, headline: str | None = None) -> Pending:
     fp_src = json.dumps({"action": action, **{k: v for k, v in data.items() if k not in ("note",)}},
                         sort_keys=True, default=str)
     fp = hashlib.sha256(fp_src.encode()).hexdigest()[:16]
     pid = hashlib.sha256(f"{fp}{datetime.now(timezone.utc).isoformat()}".encode()).hexdigest()[:12]
-    p = Pending(id=pid, action=action, summary="; ".join(lines), lines=lines, data=data, fingerprint=fp)
+    summary = "; ".join(([headline] if headline else []) + lines)
+    p = Pending(id=pid, action=action, summary=summary, lines=lines, data=data, fingerprint=fp)
     p.signature = _sign(p)
     return p
 
@@ -480,6 +507,169 @@ def prepare_payment(book: Book, party: str, amount, direction: str, invoice: str
     return _pending("payment_in" if direction == "in" else "payment_out", lines, data)
 
 
+# ---------------------------------------------------- counter sales and expenses --
+# Shop expense categories (Stage A list), with English and Hinglish words that point to them.
+EXPENSE_CATEGORIES: list[tuple[str, str]] = [
+    (r"\brent\b|kiraya|kiraaya|\blease\b", "Rent"),
+    (r"salar|wage|tankhwah|tankha|pagar|\bstaff pay|helper", "Salaries & wages"),
+    (r"electric|bijli|light bill|\bwater bill|pani ka bill|\butilit", "Electricity & utilities"),
+    (r"transport|delivery|freight|bhada|bhaada|tempo|\bauto\b|rickshaw|petrol|diesel|fuel|courier|porter|hamali|loading",
+     "Transport & delivery"),
+    (r"packing|packaging|polythene|carry ?bags?|\bthaili|stationery|register|bill book", "Shop supplies & packing"),
+    (r"repair|maintenance|mistri|plumber|electrician|\bfix", "Repairs & maintenance"),
+    (r"\btea\b|\bchai\b|snacks?|\bfood\b|lunch|nashta|khana", "Tea, food & staff"),
+    (r"\bphone\b|mobile (bill|recharge)|recharge|internet|broadband|wifi|data pack", "Phone & internet"),
+    (r"bank charges?|\bcharges\b|\bfees?\b|commission", "Bank charges & fees"),
+    (r"\bgst\b|\btax\b|licen[cs]e|municipal|trade licen", "Taxes, licences & fees"),
+]
+OTHER_EXPENSE = "Other"
+
+
+def expense_category(text: str) -> str:
+    t = text.lower()
+    for rx, name in EXPENSE_CATEGORIES:
+        if re.search(rx, t):
+            return name
+    return OTHER_EXPENSE
+
+
+def payment_method(text: str, default: str = "cash") -> str:
+    t = text.lower()
+    if re.search(r"\bupi\b|gpay|g pay|google pay|phonepe|phone pe|paytm|bhim|\bqr\b|scan", t):
+        return "upi"
+    if re.search(r"\bcard\b|debit card|credit card|swipe", t):
+        return "card"
+    if re.search(r"\bbank\b|neft|rtgs|imps|cheque|check\b|transfer", t):
+        return "bank"
+    if re.search(r"\bcash\b|nakad|naqad|galla|counter", t):
+        return "cash"
+    return default
+
+
+METHOD_WORD = {"cash": "cash", "upi": "UPI", "card": "card", "bank": "bank transfer"}
+
+
+def _method(m: str | None) -> str:
+    m = (m or "cash").lower()
+    if m not in METHODS:
+        raise LedgerError("Was it cash, UPI, card or a bank transfer?")
+    return m
+
+
+def prepare_cash_sale(book: Book, amount=None, item: str = "", qty=None, unit: str | None = None,
+                      rate=None, method: str | None = "cash", customer: str = "",
+                      on: str | date | None = None) -> Pending:
+    """A sale paid on the spot. With an item, stock goes down; without one, it's the counter total."""
+    m = _method(method)
+    day = _on(on)
+    cust = find_party(book, customer, "customer") if customer else None
+    lines: list[str] = []
+    data: dict = {"method": m, "date": day.isoformat(), "customer": cust.name if cust else ""}
+    if item.strip():
+        it = find_item(book, item)
+        if qty in (None, ""):
+            raise LedgerError(f"How many {it.unit} of {it.name}?")
+        q = _qty(qty, it, unit)
+        now = stock_of(book, it.sku)
+        if q > now:
+            raise LedgerError(f"Only {_num(now)} {it.unit} of {it.name} in stock, so I can't record "
+                              f"a sale of {_num(q)}. Record the goods received first if stock arrived.")
+        if amount in (None, "") and rate in (None, ""):
+            raise LedgerError(f"How much did you get for the {_num(q)} {it.unit} of {it.name}? "
+                              f"Give the total or the rate, e.g. “at ₹2,100 each”.")
+        total = _amount(amount) if amount not in (None, "") else _q(q * _amount(rate))
+        lines.append(f"Goods sold: {_num(q)} {it.unit} of {it.name}")
+        data.update({"sku": it.sku, "qty": str(q)})
+        lines.append(f"Money received: {inr(total)} by {METHOD_WORD[m]}"
+                     + (f" ({_num(q)} × {inr(_amount(rate))})" if amount in (None, "") else ""))
+        lines.append(f"Stock after saving: {_num(now)} → {_num(now - q)} {it.unit}")
+        if now - q < it.reorder_level:
+            lines.append(f"⚠ This takes {it.name} below its reorder level of {_num(it.reorder_level)}")
+    else:
+        if amount in (None, ""):
+            raise LedgerError("How much was the sale? Please give the amount in rupees.")
+        total = _amount(amount)
+        lines.append(f"Amount: {inr(total)} by {METHOD_WORD[m]}")
+        lines.append("Counter total with no items, so stock doesn't change.")
+    lines.insert(1 if item.strip() else 1, f"Customer: {cust.name}" if cust else "Customer: walk-in")
+    lines.insert(2, f"Date: {day:%d %b %Y}")
+    data["amount"] = str(total)
+    what = (f"Sold {_num(Decimal(data['qty']))} {it.unit} of {it.name} for {inr(total)}" if item.strip()
+            else f"Counter sales {inr(total)}")
+    return _pending("cash_sale", lines, data, headline=f"{what} by {METHOD_WORD[m]}")
+
+
+def prepare_expense(book: Book, amount, category: str = "", paid_from: str | None = "cash",
+                    note: str = "", on: str | date | None = None) -> Pending:
+    a = _amount(amount)
+    m = _method(paid_from)
+    day = _on(on)
+    names = [n for _, n in EXPENSE_CATEGORIES] + [OTHER_EXPENSE]
+    cat = next((n for n in names if n.lower() == (category or "").strip().lower()), None) \
+        or expense_category(category or note)
+    lines = [f"Amount: {inr(a)}", f"Category: {cat}", f"Paid by: {METHOD_WORD[m]}", f"Date: {day:%d %b %Y}"]
+    if note.strip():
+        lines.append(f"Note: {note.strip()[:80]}")
+    data = {"amount": str(a), "category": cat, "paid_from": m, "date": day.isoformat(),
+            "note": note.strip()[:80]}
+    return _pending("expense", lines, data, headline=f"Expense {inr(a)} for {cat} ({METHOD_WORD[m]})")
+
+
+def _period(period: str | None, start: date | None = None, end: date | None = None,
+            today: date | None = None) -> tuple[date, date, str]:
+    today = today or date.today()
+    p = (period or "").lower().replace(" ", "_")
+    if start and end:
+        return start, end, f"{start:%d %b} to {end:%d %b %Y}"
+    if p in ("", "today"):
+        return today, today, "today"
+    if p == "yesterday":
+        y = today - timedelta(days=1)
+        return y, y, "yesterday"
+    if p == "this_week":
+        s = today - timedelta(days=today.weekday())
+        return s, today, "this week"
+    if p == "last_week":
+        s = today - timedelta(days=today.weekday() + 7)
+        return s, s + timedelta(days=6), "last week"
+    if p == "this_month":
+        return today.replace(day=1), today, "this month"
+    if p == "last_month":
+        e = today.replace(day=1) - timedelta(days=1)
+        return e.replace(day=1), e, e.strftime("%B %Y")
+    raise LedgerError("Which period: today, yesterday, this week, last week, this month or last month?")
+
+
+def sales_and_expenses(book: Book, period: str | None = "today", start: date | None = None,
+                       end: date | None = None, today: date | None = None) -> dict:
+    """Sales (paid at the counter + on credit) and recorded expenses for a period."""
+    s, e, label = _period(period, start, end, today)
+    inside = lambda d: s <= d <= e  # noqa: E731
+    counter = [c for c in book.cash_sales if inside(c.date)]
+    credit = [i for i in book.invoices if i.kind == "sale" and inside(i.date)]
+    exps = [x for x in book.expenses if inside(x.date)]
+    by_method: dict[str, Decimal] = {}
+    for c in counter:
+        by_method[c.method] = by_method.get(c.method, Decimal("0")) + c.amount
+    by_cat: dict[str, Decimal] = {}
+    for x in exps:
+        by_cat[x.category] = by_cat.get(x.category, Decimal("0")) + x.amount
+    paid = sum((c.amount for c in counter), Decimal("0"))
+    on_credit = sum((i.amount for i in credit), Decimal("0"))
+    spent = sum((x.amount for x in exps), Decimal("0"))
+    return {
+        "period": label, "from": s.isoformat(), "to": e.isoformat(),
+        "sales_paid_now": _money(paid), "sales_on_credit": _money(on_credit),
+        "sales_total": _money(paid + on_credit),
+        "paid_by_method": {k: _money(v) for k, v in sorted(by_method.items())},
+        "expenses_total": _money(spent),
+        "expenses_by_category": [{"category": k, "amount": _money(v)}
+                                 for k, v in sorted(by_cat.items(), key=lambda kv: -kv[1])],
+        "counts": {"counter_sales": len(counter), "credit_invoices": len(credit), "expenses": len(exps)},
+        "note": "From entries saved in this book only; bank-statement spending is separate.",
+    }
+
+
 DUPLICATE_WINDOW = timedelta(minutes=10)
 
 
@@ -523,6 +713,18 @@ def commit(book: Book, pending: Pending, now: datetime | None = None) -> tuple[B
             new.invoices.append(Invoice(id=f"INV-{entry_id}", kind="sale", party=d["party"],
                                         date=day, due=day + timedelta(days=15),
                                         amount=_q(Decimal(d["qty"]) * Decimal(d["rate"]))))
+    elif pending.action == "cash_sale":
+        if d.get("sku"):
+            if Decimal(d["qty"]) > stock_of(new, d["sku"]):
+                raise LedgerError("Not enough stock any more. Please check and try again.")
+            new.movements.append(Movement(id=entry_id, date=day, type="sold", sku=d["sku"],
+                                          qty=Decimal(d["qty"]), party=d.get("customer", "")))
+        new.cash_sales.append(CashSale(id=entry_id, date=day, amount=Decimal(d["amount"]), method=d["method"],
+                                       sku=d.get("sku", ""), qty=Decimal(d["qty"]) if d.get("sku") else None,
+                                       customer=d.get("customer", "")))
+    elif pending.action == "expense":
+        new.expenses.append(Expense(id=entry_id, date=day, amount=Decimal(d["amount"]), category=d["category"],
+                                    paid_from=d["paid_from"], note=d.get("note", "")))
     else:
         for a in d["allocations"]:
             inv = next((i for i in new.invoices if i.id == a["invoice"]), None)

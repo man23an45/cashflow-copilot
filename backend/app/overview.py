@@ -97,6 +97,10 @@ def build_overview(book: ledger.Book | None, txs: list[Transaction], as_of: date
         "dues": _dues(book, as_of),
         "follow_ups": follow[:ATTENTION_LIMIT], "follow_up_count": len(follow),
     }
+    day = ledger.sales_and_expenses(book, "today", today=as_of)
+    out["today"] = {"sales_total": day["sales_total"], "sales_paid_now": day["sales_paid_now"],
+                    "sales_on_credit": day["sales_on_credit"], "expenses_total": day["expenses_total"],
+                    "counts": day["counts"]}
     out["recent_entries"] = [e.model_dump(mode="json", exclude={"fingerprint", "pending_id"})
                              for e in reversed(book.log[-RECENT_ENTRIES:])]
     out["counts"] = {"items": len(book.items), "parties": len(book.parties),

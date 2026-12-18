@@ -64,11 +64,19 @@ def load_book(cur: psycopg.Cursor, business_id: str) -> ledger.Book:
     payments = [ledger.Payment(id=r["id"], date=r["date"], direction=r["direction"], party=r["party"],
                                amount=r["amount"], note=r["note"], allocations=allocs.get(r["id"], []))
                 for r in q("select * from public.payments where business_id = %s order by date, id")]
+    cash_sales = [ledger.CashSale(id=r["id"], date=r["date"], amount=r["amount"], method=r["method"],
+                                  sku=r["sku"], qty=_d(r["qty"]) if r["qty"] is not None else None,
+                                  customer=r["customer"], note=r["note"])
+                  for r in q("select * from public.cash_sales where business_id = %s order by date, id")]
+    expenses = [ledger.Expense(id=r["id"], date=r["date"], amount=r["amount"], category=r["category"],
+                               paid_from=r["paid_from"], note=r["note"])
+                for r in q("select * from public.expenses where business_id = %s order by date, id")]
     log = [ledger.LogEntry(id=r["id"], at=r["created_at"].isoformat(), action=r["action"], summary=r["summary"],
                            fingerprint=r["fingerprint"], pending_id=r["pending_id"])
            for r in q("select * from public.entries where business_id = %s order by seq")]
     return ledger.Book(business=biz["name"], items=items, parties=parties, movements=movements,
-                       invoices=invoices, payments=payments, log=log)
+                       invoices=invoices, payments=payments, cash_sales=cash_sales, expenses=expenses,
+                       log=log)
 
 
 def load_statements(cur: psycopg.Cursor, business_id: str) -> list[dict[str, str]]:
@@ -127,6 +135,16 @@ def append_commit(cur: psycopg.Cursor, business_id: str, old: ledger.Book, new: 
             for a in p.allocations:
                 cur.execute("""insert into public.allocations (business_id, payment_id, invoice_id, amount)
                                values (%s,%s,%s,%s)""", (business_id, p.id, a.invoice, a.amount))
+    for c in new.cash_sales:
+        if c.id not in have(old.cash_sales, lambda r: r.id):
+            cur.execute("""insert into public.cash_sales (business_id, id, date, amount, method, sku, qty, customer, note, entry_id)
+                           values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                        (business_id, c.id, c.date, c.amount, c.method, c.sku, c.qty, c.customer, c.note, entry.id))
+    for x in new.expenses:
+        if x.id not in have(old.expenses, lambda r: r.id):
+            cur.execute("""insert into public.expenses (business_id, id, date, amount, category, paid_from, note, entry_id)
+                           values (%s,%s,%s,%s,%s,%s,%s,%s)""",
+                        (business_id, x.id, x.date, x.amount, x.category, x.paid_from, x.note, entry.id))
 
 
 def chat_history(cur: psycopg.Cursor, business_id: str, limit: int = 40) -> list[dict[str, Any]]:

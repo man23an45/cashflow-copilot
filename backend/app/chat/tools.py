@@ -182,20 +182,36 @@ LEDGER_TOOLS: list[dict[str, Any]] = [
                     "themselves. Never sends anything.",
      "input_schema": {"type": "object", "properties": {"party": {"type": "string"}},
                       "required": ["party"]}},
+    {"name": "get_sales_and_expenses",
+     "description": "Sales (paid at the counter plus on credit) and expenses recorded in the book for a "
+                    "period, with totals by payment method and by expense category. Only entries saved "
+                    "in the book; bank-statement spending is separate.",
+     "input_schema": {"type": "object", "properties": {
+         "period": {"type": "string", "enum": ["today", "yesterday", "this_week", "last_week",
+                                               "this_month", "last_month"], "default": "today"}}}},
     {"name": "get_activity_log",
      "description": "Entries saved through the chat (newest first).",
      "input_schema": {"type": "object", "properties": {"limit": {"type": "integer", "default": 10}}}},
     {"name": "prepare_entry",
      "description": "Check a new record and show the user a summary to confirm. It does NOT save: "
                     "the user must press Confirm. action: receive_goods (stock in from a supplier), "
-                    "sell_goods (stock out to a customer), payment_in (money from a customer), "
-                    "payment_out (money to a supplier). Leave item empty if the user didn't name it.",
+                    "sell_goods (stock out to a customer on credit, raises an invoice when a rate is given), "
+                    "payment_in (money from a customer), payment_out (money to a supplier), cash_sale (a sale "
+                    "paid on the spot by cash/UPI/card, with or without an item; give amount or rate), "
+                    "expense (shop running costs such as rent, electricity, wages, transport, tea; give "
+                    "amount and category). Leave item empty if the user didn't name it. Never call it for "
+                    "questions or plans (\"can I afford\", \"what if\", \"should I\").",
      "input_schema": {"type": "object", "properties": {
-         "action": {"type": "string", "enum": ["receive_goods", "sell_goods", "payment_in", "payment_out"]},
+         "action": {"type": "string", "enum": ["receive_goods", "sell_goods", "payment_in", "payment_out",
+                                                    "cash_sale", "expense"]},
          "item": {"type": "string"}, "quantity": {"type": "number"},
          "unit": {"type": "string", "description": "Unit the user said, e.g. cartons, bags, kg."},
          "party": {"type": "string", "description": "Supplier or customer name."},
-         "amount": {"type": "number", "description": "Rupees, for payments."},
+         "amount": {"type": "number", "description": "Rupees: payments, expenses, or a cash sale's total."},
+         "method": {"type": "string", "enum": ["cash", "upi", "card", "bank"],
+                    "description": "How a cash sale was paid or an expense was paid from; default cash."},
+         "category": {"type": "string", "description": "Expense category in the user's words, e.g. "
+                                                       "electricity, rent, staff salary, transport, tea."},
          "rate": {"type": "number", "description": "Price per unit, only if the user gave one."},
          "invoice": {"type": "string"}, "date": {"type": "string", "description": "YYYY-MM-DD; default today."}},
          "required": ["action"]}},
@@ -222,6 +238,7 @@ class ToolRunner:
             "get_follow_ups": self.get_follow_ups,
             "draft_reminder": self.draft_reminder,
             "get_activity_log": self.get_activity_log,
+            "get_sales_and_expenses": self.get_sales_and_expenses,
             "prepare_entry": self.prepare_entry,
         }
 
@@ -391,10 +408,15 @@ class ToolRunner:
         b = self._book()
         return {"entries": [e.model_dump() for e in reversed(b.log[-max(1, min(int(limit), 50)):])]}
 
+    def get_sales_and_expenses(self, period: str = "today") -> dict[str, Any]:
+        from app.ledger import book as L
+        return L.sales_and_expenses(self._book(), period)
+
     def prepare_entry(self, action: str, item: str = "", quantity: float | None = None,
                       unit: str | None = None, party: str = "", amount: float | None = None,
                       rate: float | None = None, invoice: str | None = None,
-                      date: str | None = None) -> dict[str, Any]:
+                      date: str | None = None, method: str | None = None,
+                      category: str = "") -> dict[str, Any]:
         from app.ledger import book as L
         b = self._book()
         if action in ("receive_goods", "sell_goods"):
@@ -408,6 +430,12 @@ class ToolRunner:
             if not party:
                 raise ValueError("Who was the payment " + ("from?" if action == "payment_in" else "to?"))
             p = L.prepare_payment(b, party, amount, "in" if action == "payment_in" else "out", invoice, date)
+        elif action == "cash_sale":
+            p = L.prepare_cash_sale(b, amount, item or "", quantity, unit, rate, method or "cash", party, date)
+        elif action == "expense":
+            if amount is None:
+                raise ValueError("How much was the expense? Please give the amount in rupees.")
+            p = L.prepare_expense(b, amount, category, method or "cash", "", date)
         else:
             raise ValueError(f"Unknown action {action}.")
         self.pending = p
