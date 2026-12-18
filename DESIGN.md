@@ -556,6 +556,7 @@ None of these without a clear, product-specific reason:
 | 2026-12-12 | Browsers can only read the book; every write goes through the API (`cashflow_api` role, RLS with the user's claims) and the Confirm slip | Rule 1 and rule 10 together | Let the browser insert under RLS | Database, API |
 | 2026-12-12 | API functions run in Mumbai (`bom1`) to sit next to the database | Latency (Stage A K8) | Default region (Washington) | Vercel |
 | 2026-12-12 | Website branch `website-phase2` merged into `main`: both sites build from one codebase and one Supabase schema; the website deploys as its own Vercel project (Root Directory `website`); one chat builds both | Owner choice (avoid two chats diverging) | Keep separate branches | Repo, Vercel |
+| 2026-12-18 | Direction: a money assistant on top of how shops already work (khata/UPI/billing apps), not a replacement khata. Hinglish understanding and voice are now in scope for the app (landing stays English); WhatsApp reminder share (owner presses send); pilot with 5–10 shops before Stages C–G are built in full | Owner agreed after competitor review (Khatabook, Vyapar, OkCredit) | Full khata replacement; English-only app | Product, chat, roadmap |
 
 ---
 

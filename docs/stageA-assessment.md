@@ -145,3 +145,13 @@ Stage B built on `main` (switched off until the Supabase project exists):
 Still to do in Stage B: bring a device's guest records into an account (import batch with a Confirm slip); phone OTP (SMS provider + DLT); deploying the website as its own Vercel project (owner step).
 
 2026-12-12: `website-phase2` merged into `main` (owner choice). Both sites now build from one codebase; `supabase/migrations/0001` was identical on both sides; DESIGN.md decision rows from both kept. CI builds the website too. One chat builds both from here.
+
+## 11. Direction and roadmap (2026-12-18)
+
+Agreed with the owner: Cashflow Copilot is the money assistant on top of how a shop already works, not another khata app. It answers what khata/billing apps don't (afford, chase, run short), understands Hinglish and voice, reads UPI and PDF statements, drafts WhatsApp reminders the owner sends, and can sit alongside Khatabook or Vyapar.
+
+This changes one earlier decision: Hindi is no longer "kept ready, not built". Hinglish input is built for the pilot; voice follows. The landing page stays English.
+
+**Phase 5 (pilot):** owner switches on accounts (Supabase, Vercel settings, website project, email sender), picks a paid AI tier, reviews the privacy notice and recruits 5–10 shops. Build before the pilot: cash sales and expenses, Hinglish understanding, new parties and old dues from chat, WhatsApp reminder share, shop setup and guest-record import.
+
+**Phase 6 (v1, ordered by the pilot review):** voice input, UPI/PDF statements and Khatabook/Vyapar exports, spreadsheet import, staff invites and phone sign-in, Insights and the full-journey check (Stages F–G). The Notion board (tasks #32–#47) tracks each item.
