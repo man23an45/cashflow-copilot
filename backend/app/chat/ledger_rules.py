@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 from datetime import date, timedelta
 from decimal import Decimal
+from app.engine.summary import inr
 from typing import Any
 
 from app.chat.agent import Reply
@@ -25,6 +26,7 @@ OUT_OF_SCOPE = re.compile(
     r"\b(file|filing|return|itr|deduct\w*|claim|save)\b.{0,30}\b(tax|gst|tds)\b|"
     r"\b(tax|gst|tds)\b.{0,20}\b(advice|filing|return|rate|slab|rules?|law|planning)\b|"
     r"\b(legal|lawyer|advocate|court|sue|lawsuit|notice|contract|agreement|police)\b|"
+    r"\b(should|can|shall|could) (i|we)\b.{0,25}\b(take|get|apply for|borrow)\b.{0,12}\bloans?\b|"
     r"\b(invest\w*|stock market|shares?|sensex|nifty|mutual funds?|crypto|bitcoin|gold rate|fd rates?)\b|"
     r"\b(joke|weather|news|cricket|ipl|movie|film|song|poem|recipe|horoscope|girlfriend|boyfriend)\b|"
     r"\b(who (made|built|created) you|are you (human|real|chatgpt|an ai))\b",
@@ -101,6 +103,28 @@ def _err(out: dict) -> Reply:
     return Reply(out["error"], [])
 
 
+# A name written after from/to/by, e.g. "from Gupta Traders at ₹1,800" -> "Gupta Traders".
+NAMED = re.compile(r"\b(?:from|to|by)\s+([A-Z][\w&.'-]*(?:\s+(?:[A-Z][\w&.'-]*|&))*)")
+# Questions and plans, not things that happened: these never become entries.
+HYPOTHETICAL = re.compile(r"\b(can|could|should|shall|may) (i|we)\b|\bafford\b|\bwhat if\b|\bif (i|we)\b|"
+                          r"\bsuppose\b|\bplanning to\b|\bthinking of\b|\bshould\b", re.IGNORECASE)
+OWES_CLAIM = re.compile(r"^\s*([a-z][\w .&'-]{0,40}?)\s+owes\s+(?:me|us)\b", re.IGNORECASE)
+PLAIN_NUMBER = re.compile(r"(?<![\w.])(\d[\d,]*(?:\.\d+)?)")
+
+
+def _unknown_name(book, question: str) -> str | None:
+    """The party the owner named, if it isn't one we know (so a look-alike isn't used instead)."""
+    m = NAMED.search(question)
+    if not m:
+        return None
+    n = m.group(1).strip().lower()
+    for p in book.parties:
+        name = p.name.lower()
+        if name == n or name.startswith(n + " ") or n.startswith(name):
+            return None
+    return m.group(1).strip()
+
+
 def ledger_reply(provider, question: str) -> Reply | None:
     """Answer a stock/payment question, or None if it isn't one."""
     from app.ledger import book as L
@@ -113,18 +137,61 @@ def ledger_reply(provider, question: str) -> Reply | None:
     items = L.items_in_text(book, question)
     money = _money(question)
     when = _date(question)
+    unknown = _unknown_name(book, question)
+    if unknown:   # "Gupta Traders" must not turn into "Gupta Kirana"
+        parties = [p for p in parties if p.name.lower() in t]
+
+    # ---- "X owes me 8,000": a claim to check, not a question about everyone ----------
+    claim = OWES_CLAIM.match(question)
+    if claim and "?" not in question and not re.match(r"\s*(who|how|what|which|does|do)\b", t):
+        name = claim.group(1).strip()
+        num = money if money is not None else (
+            Decimal(PLAIN_NUMBER.search(question[claim.end():]).group(1).replace(",", ""))
+            if PLAIN_NUMBER.search(question[claim.end():]) else None)
+        said = f" {inr(num)}" if num is not None else ""
+        known = [p for p in parties if p.kind == "customer"]
+        if not known:
+            names = ", ".join(p.name for p in book.parties if p.kind == "customer")
+            return Reply(f"**{name}** isn't one of your customers yet, so I haven't recorded anything. "
+                         f"I can't add money someone already owed you before you started (an opening "
+                         f"balance) from the chat yet. Your customers are: {names}.", calls)
+        out = run("get_balances", {"party": known[0].name})
+        owed = Decimal(out["owes_you"]["value"])
+        head = f"Your book shows **{known[0].name}** owes you **{out['owes_you']['display']}**"
+        if num is None or num == owed:
+            return Reply(head + (", which matches what you said." if num is not None else "."), calls)
+        return Reply(head + f", not{said}. I haven't changed anything. If a sale or payment is "
+                     f"missing, tell me what happened (for example **Received ₹5,000 from "
+                     f"{known[0].name}**) and I'll prepare the entry for you to confirm.", calls)
 
     # ---- recording ------------------------------------------------------------
     record_word = re.search(r"\b(record|add|enter|log|note|book)\b", t)
-    if money is not None and re.search(r"\b(received|got|collected|came in|deposited|paid (me|us)|payment from|from)\b", t) \
+    hypo = HYPOTHETICAL.search(question) and not record_word
+    goods_in_words = r"\b(received|receive|arrived|delivered by|delivery from|came in|got|purchased|bought|stock in|inward)\b"
+    unit_given = any(m.group(2) for m in QTY.finditer(question))
+    if hypo:
+        if money is not None:
+            return None          # "can I afford to pay ₹50,000": the what-if tool answers this
+        if items and unit_given and re.search(goods_in_words + r"|\b(buy|order|stock up)\b", t):
+            out = run("get_stock", {"item": items[0].name})
+            return Reply("That's a question, so I haven't made an entry. "
+                         f"**{out['item']}**: {out['quantity']} {out['unit']} in stock now. To see whether "
+                         "you can afford it, tell me what it will cost, for example **Can I afford to "
+                         "spend ₹ (cost) next week?**", calls)
+    if not hypo and money is not None and re.search(r"\b(bought|purchased|purchase)\b", t) and not items and not unit_given:
+        return Reply(f"Which items did you buy for {inr(money)}, and how many of each? I need the items "
+                     "to keep your stock right. For example: **Bought 20 bags of sugar from Shree Sugar Co "
+                     "at ₹1,800 each**. Nothing has been recorded yet.", calls, confident=False)
+    goods_with_price = RATE.search(question) or (items and unit_given)
+    if not hypo and money is not None and not goods_with_price and re.search(r"\b(received|got|collected|came in|deposited|paid (me|us)|payment from|from)\b", t) \
             and not re.search(r"\b(paid to|pay to|payment to|gave to|sent to)\b", t):
         who = next((p for p in parties if p.kind == "customer"), parties[0] if parties else None)
-        out = run("prepare_entry", {"action": "payment_in", "party": who.name if who else "",
+        out = run("prepare_entry", {"action": "payment_in", "party": who.name if who else (unknown or ""),
                                     "amount": float(money), "date": when})
         return Reply(_confirm_text(out) if "error" not in out else out["error"], calls)
-    if money is not None and re.search(r"\b(paid|pay|payment to|gave|sent|transferred)\b", t):
+    if not hypo and money is not None and not goods_with_price and re.search(r"\b(paid|pay|payment to|gave|sent|transferred)\b", t):
         who = next((p for p in parties if p.kind == "supplier"), parties[0] if parties else None)
-        out = run("prepare_entry", {"action": "payment_out", "party": who.name if who else "",
+        out = run("prepare_entry", {"action": "payment_out", "party": who.name if who else (unknown or ""),
                                     "amount": float(money), "date": when})
         return Reply(_confirm_text(out) if "error" not in out else out["error"], calls)
 
@@ -137,9 +204,9 @@ def ledger_reply(provider, question: str) -> Reply | None:
             continue
         qty_m = m
         break
-    goods_in = re.search(r"\b(received|receive|arrived|delivered by|delivery from|came in|got|purchased|bought|stock in|inward)\b", t)
+    goods_in = re.search(goods_in_words, t)
     goods_out = re.search(r"\b(sold|sell|sale|dispatched|delivered to|supplied to|gave|issued|outward)\b", t)
-    if qty_m and (goods_in or goods_out) and (record_word or items or parties):
+    if not hypo and qty_m and (goods_in or goods_out) and (record_word or items or parties):
         qty, unit = qty_m.group(1), qty_m.group(2)
         rate_m = RATE.search(question)
         rate = float(rate_m.group(1).replace(",", "")) if rate_m else None
@@ -151,6 +218,15 @@ def ledger_reply(provider, question: str) -> Reply | None:
             is_sale = False
         kind = "customer" if is_sale else "supplier"
         who = next((p for p in parties if p.kind == kind), None)
+        if not items and not unit and goods_in and not is_sale and money is None and \
+                (not parties or any(p.kind == "customer" for p in parties)):
+            # "Received 5,000 from Sharma Stores": rupees or goods? Ask rather than guess.
+            raw = PLAIN_NUMBER.search(question[qty_m.start():])
+            n = raw.group(1) if raw else qty
+            frm = parties[0].name if parties else (unknown or "them")
+            return Reply(f"Is that a payment or goods? If {frm} paid you, say **Received ₹{n} from {frm}**. "
+                         f"If goods arrived, tell me the item and unit, for example **Received 20 bags of "
+                         f"sugar**. Nothing has been recorded yet.", calls, confident=False)
         item_name = items[0].name if items else ""
         if not items:
             # an item the user named but we don't stock -> let validation say so
@@ -163,7 +239,7 @@ def ledger_reply(provider, question: str) -> Reply | None:
                 item_name = cand
         out = run("prepare_entry", {"action": "sell_goods" if is_sale else "receive_goods",
                                     "item": item_name, "quantity": float(qty),
-                                    "unit": unit, "party": who.name if who else "", "rate": rate,
+                                    "unit": unit, "party": who.name if who else (unknown or ""), "rate": rate,
                                     "date": when})
         return Reply(_confirm_text(out) if "error" not in out else out["error"], calls)
 
