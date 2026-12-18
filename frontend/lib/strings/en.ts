@@ -258,6 +258,8 @@ export const en = {
     balance: "Projected balance",
   },
   auth: {
+    opening: "Opening your shop…",
+    openingHelp: "You're signed in from the website. Taking you to Today.",
     title: "Sign in to your shop's book",
     line: "Your stock, dues and entries, on any phone or computer.",
     email: "Email",

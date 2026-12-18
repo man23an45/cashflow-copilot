@@ -31,9 +31,24 @@ export function SignInScreen() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
-  // already signed in (e.g. came back from Google): go straight to Today
+  // already signed in (e.g. came back from Google): go straight to Today.
+  // Coming from the website's sign-up, the session arrives in the URL fragment
+  // (#cc_at=…&cc_rt=…; a fragment never reaches any server). It is stored by
+  // Supabase, wiped from the address bar, and the person lands on Today.
+  const [handoff, setHandoff] = useState(false);
   useEffect(() => {
     if (!accountsEnabled) return;
+    const h = new URLSearchParams(window.location.hash.slice(1));
+    const at = h.get("cc_at"), rt = h.get("cc_rt");
+    if (at && rt) {
+      setHandoff(true);
+      window.history.replaceState(null, "", window.location.pathname);
+      void getSupabase().auth.setSession({ access_token: at, refresh_token: rt }).then(({ error: err }) => {
+        if (err) { setHandoff(false); setError(t.auth.errors.expired); return; }
+        router.replace("/");
+      });
+      return;
+    }
     void getSupabase().auth.getSession().then(({ data }) => { if (data.session) router.replace("/"); });
   }, [router]);
 
@@ -45,6 +60,18 @@ export function SignInScreen() {
           <h1 id="signin-h">{t.auth.title}</h1>
           <p className="secondary" role="status">{t.auth.notReady}</p>
           <Link href="/" className="btn-link">{t.auth.guest}</Link>
+        </div>
+      </main>
+    );
+  }
+
+  if (handoff) {
+    return (
+      <main className="signin" aria-labelledby="signin-h">
+        <div className="signin-sheet">
+          <p className="signin-name">{t.app.name}</p>
+          <h1 id="signin-h">{t.auth.opening}</h1>
+          <p className="secondary" role="status">{t.auth.openingHelp}</p>
         </div>
       </main>
     );

@@ -1,10 +1,10 @@
 import type { Metadata, Viewport } from "next";
-// Inter, self-hosted. Hindi will need a Devanagari face added later.
-import "@fontsource/inter/400.css";
-import "@fontsource/inter/500.css";
-import "@fontsource/inter/600.css";
-import "@fontsource/inter/700.css";
-import "@fontsource/inter/900.css";
+// Anek Latin (EK Type, variable width + weight) for display; Mukta (EK Type,
+// the app's own face, Latin + Devanagari) for reading text.
+import "@fontsource-variable/anek-latin/standard.css";
+import "@fontsource/mukta/400.css";
+import "@fontsource/mukta/500.css";
+import "@fontsource/mukta/700.css";
 import "./globals.css";
 
 import { en } from "@/lib/strings/en";
@@ -21,8 +21,8 @@ export const viewport: Viewport = {
   initialScale: 1,
   viewportFit: "cover",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#fefdfb" },
-
+    { media: "(prefers-color-scheme: light)", color: "#0f3a3c" },
+    { media: "(prefers-color-scheme: dark)", color: "#0f3a3c" },
   ],
 };
 

@@ -1,22 +1,23 @@
+import { DayStory } from "@/components/DayStory";
+import { JoinPilot } from "@/components/JoinPilot";
+import { Hero, Trust, Works } from "@/components/Sections";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
-import { Features, FinalCta, HowItWorks, Hero, ProductPreview, Problems, Solution, Trust } from "@/components/Landing";
+import { en } from "@/lib/strings/en";
 
-// Landing page: value, problem, solution, how it works, features, product preview, trust, final CTA.
+// Landing: live demo first, then a real day at the counter, why it's safe,
+// what it works with, and the pilot sign-up.
 export default function HomePage() {
   return (
     <>
-      <a href="#main" className="skip-link">Skip to content</a>
+      <a href="#main" className="skip-link">{en.skip}</a>
       <SiteHeader />
       <main id="main">
         <Hero />
-        <Problems />
-        <Solution />
-        <HowItWorks />
-        <Features />
-        <ProductPreview />
+        <DayStory />
         <Trust />
-        <FinalCta />
+        <Works />
+        <JoinPilot />
       </main>
       <SiteFooter />
     </>
