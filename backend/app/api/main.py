@@ -8,6 +8,7 @@ the server. Phase 4 adds login and a database.
 """
 from __future__ import annotations
 
+import logging
 import os
 import re
 from datetime import date
@@ -186,6 +187,39 @@ def _load(user, business_id: str | None) -> tuple[ledger.Book, list[Statement], 
     return book, statements, role
 
 
+log = logging.getLogger("cashflow")
+
+
+def _setup_problem(exc: Exception) -> str:
+    """A plain description of what is wrong with the server's setup, safe to show."""
+    msg = str(exc)
+    try:
+        import psycopg
+        from psycopg import errors as pe
+    except ImportError:  # pragma: no cover
+        psycopg = pe = None
+    if isinstance(exc, RuntimeError) and "SUPABASE_DB_URL" in msg:
+        return "Setup: SUPABASE_DB_URL is not set in Vercel."
+    if isinstance(exc, RuntimeError) and "LEDGER_SECRET" in msg:
+        return "Setup: LEDGER_SECRET is missing or too short in Vercel."
+    if pe is not None:
+        if isinstance(exc, (pe.UndefinedTable, pe.UndefinedFunction, pe.UndefinedColumn)):
+            return ("Setup: the database is missing part of its tables or functions. "
+                    "Run migrations 0001 to 0005 in order in Supabase's SQL Editor.")
+        if isinstance(exc, pe.InvalidPassword) or "password authentication failed" in msg:
+            return "Setup: the database password in SUPABASE_DB_URL is wrong."
+        if isinstance(exc, pe.InsufficientPrivilege):
+            return ("Setup: the database refused the API's role (cashflow_api). "
+                    "Check migration 0002 ran without errors.")
+        if isinstance(exc, psycopg.OperationalError):
+            if "tenant" in msg.lower() or "user not found" in msg.lower():
+                return ("Setup: the database user in SUPABASE_DB_URL is wrong. Copy the Transaction "
+                        "pooler string again (user looks like postgres.<project-ref>).")
+            return ("Setup: the server couldn't connect to the database. Check SUPABASE_DB_URL: "
+                    "Transaction pooler string, port 6543, your password in place of [YOUR-PASSWORD].")
+    return f"Server error ({type(exc).__name__})."
+
+
 def create_app(provider_factory: Callable[[TransactionStore], Provider] | None = None,
                hybrid: bool | None = None) -> FastAPI:
     app = FastAPI(title="Cashflow Copilot API", version="0.2.0",
@@ -194,6 +228,14 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
     app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["*"], allow_headers=["*"])
     api = APIRouter(prefix="/api")
     factory = provider_factory or make_provider
+
+    @app.exception_handler(Exception)
+    async def storage_errors(request: Request, exc: Exception):
+        """Name the kind of setup problem (never a secret or a query) so the owner can fix it;
+        the full error goes to the server log."""
+        from fastapi.responses import JSONResponse
+        log.exception("unhandled error on %s", request.url.path)
+        return JSONResponse({"detail": _setup_problem(exc)}, status_code=500)
 
     def use_hybrid() -> bool:
         return config.hybrid_enabled() if hybrid is None else hybrid

@@ -74,3 +74,13 @@ def test_chat_with_claude_stand_in_gets_history():
     assert r["tool_calls"][0]["output"]["money_in"]["value"] == "325111.40"
     sent = seen["client"].calls[0]["messages"]
     assert [m["role"] for m in sent] == ["user", "assistant", "user"]
+
+
+def test_setup_problems_are_named_without_secrets():
+    from psycopg import OperationalError, errors as pe
+    from app.api.main import _setup_problem
+    assert "SUPABASE_DB_URL is not set" in _setup_problem(RuntimeError("SUPABASE_DB_URL is not set"))
+    assert "password" in _setup_problem(OperationalError('password authentication failed for user "postgres.x"'))
+    assert "couldn't connect" in _setup_problem(OperationalError("connection refused"))
+    assert "migrations" in _setup_problem(pe.UndefinedFunction("function sync_membership() does not exist"))
+    assert _setup_problem(ValueError("secret-ish detail")) == "Server error (ValueError)."
