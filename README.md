@@ -124,8 +124,23 @@ import batch with a Confirm slip), phone OTP (needs an Indian SMS provider with
 a DLT template), invites for staff and accountants (the roles exist).
 
 ## Status
-- Phase 1 data foundation: CSV import (HDFC / ICICI / amount+Dr/Cr layouts), categoriser.
-- Phase 2 engine: recurring detection, 30–180 day forecast with alerts, what-if scenarios.
-- Phase 3 chatbot: pluggable providers incl. free mode; web UI with forecast chart.
-- Stage B (accounts and storage): built and tested; switched on once the Supabase project exists.
-- Next: Stage C shop setup, Stage D ledger extensions, Stage E imports, Stage F insights.
+Development phase complete (23 Dec 2026). Everything below is built, tested and pushed;
+pieces marked *waiting* need something only the owner can provide.
+
+- Data and engine: bank CSV import (HDFC / ICICI / amount+Dr/Cr), categoriser, recurring detection,
+  30–180 day forecast with alerts, what-if scenarios.
+- Chat: free mode + pluggable AI (Gemini, Claude, OpenAI-compatible), hybrid routing, figure check on AI replies.
+- The book: stock in/out, credit sales, payments, counter sales (cash/UPI/card), expenses, new items,
+  customers and suppliers, money owed from before, corrections (append-only reversals), spreadsheet import
+  with preview and undo. Every save goes through a Confirm slip.
+- Language: English, Hinglish (65+ tested phrasings) and Hindi voice (Devanagari is converted before the rules).
+- Screens: Today (setup checklist, today so far, attention, cash), Chat, Records, Insights, Settings
+  (people and invites, voice language), WhatsApp reminder share.
+- Accounts: Supabase email sign-in, per-shop Postgres with RLS, owner/staff/accountant roles and invites.
+  *Waiting:* the Supabase project (run migrations 0001–0005), then live sign-in testing.
+- Website: live demo of the real app (free mode), pilot sign-up that hands the session to the app.
+  *Waiting:* its own Vercel project.
+- Tests: 374 backend tests (Postgres included), 32/32 hand-checked figures, a 43-check end-to-end journey
+  on a fresh database, WCAG 2.2 AA checks at 360 px and desktop.
+- *Waiting on samples:* PDF and UPI-app statements, Khatabook/Vyapar exports, categoriser tuning on real data.
+- *Waiting on an SMS provider:* phone-number sign-in (MSG91 + DLT).

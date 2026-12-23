@@ -141,17 +141,18 @@ export const en = {
     lede: "You don't have to give up your khata app or your bank. Cashflow Copilot reads what you have and answers the questions they don't.",
     now: "Works today",
     nowItems: [
-      "Typing in English or simple Hinglish",
-      "Stock in and out, sales on credit, payments, counter sales and expenses",
+      "Typing or speaking in English, Hinglish or Hindi",
+      "Stock in and out, sales on credit or paid now, payments, expenses and money owed from before",
+      "Bringing in your items, customers and suppliers from a spreadsheet",
+      "Staff who record and an accountant who can only read",
       "Bank statement CSV from HDFC and ICICI for cash flow and what-if questions",
-      "Reminder drafts you can share to WhatsApp",
+      "Reminder drafts you send on WhatsApp yourself",
     ],
     next: "Coming during the pilot",
     nextItems: [
-      "Speaking instead of typing",
       "UPI app statements (PhonePe, Google Pay, Paytm) and PDF bank statements",
       "Bringing in records from Khatabook or Vyapar",
-      "Adding new customers and old dues from the chat",
+      "Signing in with your phone number",
     ],
   },
   join: {
