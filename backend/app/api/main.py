@@ -217,6 +217,10 @@ def _setup_problem(exc: Exception) -> str:
                         "pooler string again (user looks like postgres.<project-ref>).")
             return ("Setup: the server couldn't connect to the database. Check SUPABASE_DB_URL: "
                     "Transaction pooler string, port 6543, your password in place of [YOUR-PASSWORD].")
+    if psycopg is not None and isinstance(exc, psycopg.Error) and not isinstance(exc, psycopg.OperationalError):
+        # the database's own words (a table, function or rule name; never a password or URL)
+        first = msg.strip().splitlines()[0][:200] if msg.strip() else ""
+        return f"Server error ({type(exc).__name__}): {first}"
     return f"Server error ({type(exc).__name__})."
 
 
