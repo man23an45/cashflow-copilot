@@ -1,0 +1,9 @@
+Display Name,Company Name,Contact Type,EmailID,Mobile Phone,Currency Code,Payment Terms,Receivables,Payables
+Sharma Stores,Sharma Stores,customer,,+91 9488408887,INR,Net 15,18200.00,0.00
+Gupta Kirana,Gupta Kirana,customer,,+91 9808967291,INR,Net 15,0.00,0.00
+Reddy Supermart,Reddy Supermart,customer,,+91 9198941401,INR,Net 15,12500.00,0.00
+Joshi General Store,Joshi General Store,customer,,+91 9402330109,INR,Net 15,7600.00,0.00
+Patil Provisions,Patil Provisions,customer,,+91 9935407935,INR,Net 15,4800.00,0.00
+Patel Traders,Patel Traders,vendor,,+91 9340117068,INR,Net 15,0.00,14000.00
+Mehta Agro,Mehta Agro,vendor,,+91 9814131997,INR,Net 15,0.00,22800.00
+Shree Sugar Co,Shree Sugar Co,vendor,,+91 9457034084,INR,Net 15,0.00,6500.00

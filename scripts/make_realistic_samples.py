@@ -358,16 +358,174 @@ def khata_files():
             "customers_with_dues": sum(1 for *_, a, s in people if s == "get" and a), "people_rows": len(people)}
 
 
+# ---- more Indian bank layouts (same money as BANK) ------------------------------------------
+def more_indian_banks():
+    from openpyxl import Workbook
+
+    def csv_file(name, pre, header, row_fn):
+        with open(OUT / name, "w", newline="") as f:
+            w = csv.writer(f)
+            for line in [[SYN], *pre, []]:
+                w.writerow(line)
+            w.writerow(header)
+            for i, r in enumerate(BANK, 1):
+                w.writerow(row_fn(i, r))
+
+    def xlsx_file(name, pre, header, row_fn):
+        wb = Workbook(); ws = wb.active
+        for line in [[SYN], *pre, []]:
+            ws.append(line)
+        ws.append(header)
+        for i, r in enumerate(BANK, 1):
+            ws.append(row_fn(i, r))
+        wb.save(OUT / name)
+
+    d = lambda r, f="%d/%m/%Y": r["date"].strftime(f)  # noqa: E731
+    csv_file("bank_hdfc_style.csv", [["Account No", "XXXXXXXX4410"]],
+             ["Date", "Narration", "Chq./Ref.No.", "Value Dt", "Withdrawal Amt.", "Deposit Amt.", "Closing Balance"],
+             lambda i, r: [d(r, "%d/%m/%y"), r["desc"], r["ref"], d(r, "%d/%m/%y"), fmt(r["dr"]), fmt(r["cr"]), fmt(r["bal"])])
+    xlsx_file("bank_icici_style.xlsx", [["DETAILED STATEMENT"], ["Account Number", "XXXXXXXX1187"]],
+              ["S No.", "Value Date", "Transaction Date", "Cheque Number", "Transaction Remarks",
+               "Withdrawal Amount (INR )", "Deposit Amount (INR )", "Balance (INR )"],
+              lambda i, r: [i, d(r), d(r), "", r["desc"], float(r["dr"] or 0), float(r["cr"] or 0), float(r["bal"])])
+    csv_file("bank_pnb_style.csv", [["Customer Name", "SHREE GANESH KIRANA"], ["Statement For", "2026/10/01 to 2026/12/31"]],
+             ["Transaction Date", "Cheque Number", "Withdrawal", "Deposit", "Balance", "Narration"],
+             lambda i, r: [d(r, "%d-%m-%Y"), "", fmt(r["dr"]), fmt(r["cr"]), f"{fmt(r['bal'])} Cr.", r["desc"]])
+    xlsx_file("bank_bob_style.xlsx", [["Account Statement"], ["A/c No", "XXXXXXXXXX0921"]],
+              ["TRAN DATE", "VALUE DATE", "NARRATION", "CHQ.NO.", "WITHDRAWAL(DR)", "DEPOSIT(CR)", "BALANCE(INR)"],
+              lambda i, r: [d(r, "%d-%m-%Y"), d(r, "%d-%m-%Y"), r["desc"], "", fmt(r["dr"]), fmt(r["cr"]), fmt(r["bal"])])
+    csv_file("bank_canara_style.csv", [["Account Number", "XXXXXXXX2204"], ["Searched By", "From 01-Oct-2026 To 31-Dec-2026"]],
+             ["Txn Date", "Value Date", "Cheque No.", "Description", "Branch Code", "Debit", "Credit", "Balance"],
+             lambda i, r: [d(r, "%d-%m-%Y %H:%M:%S").replace("00:00:00", f"{8 + i % 10:02d}:{i % 60:02d}:00"),
+                           d(r, "%d %b %Y"), "", r["desc"], "1234", fmt(r["dr"]), fmt(r["cr"]), fmt(r["bal"])])
+    csv_file("bank_union_style.csv", [["Account No", "XXXXXXXXXX5530"]],
+             ["Date", "Tran Id", "Remarks", "Amount(Rs.)", "Balance(Rs.)"],
+             lambda i, r: [d(r), f"S{70000000 + i}", r["desc"],
+                           f"{fmt(r['dr'] or r['cr'])}({'Dr' if r['dr'] else 'Cr'})", f"{fmt(r['bal'])}(Cr)"])
+    csv_file("bank_idfc_style.csv", [["Account Number", "XXXXXXXX6691"]],
+             ["Transaction Date", "Value Date", "Particulars", "Cheque No", "Debit", "Credit", "Balance"],
+             lambda i, r: [d(r, "%d-%b-%Y"), d(r, "%d-%b-%Y"), r["desc"], "", fmt(r["dr"]), fmt(r["cr"]), fmt(r["bal"])])
+
+
+# ---- US banks: a made-up store in New Jersey, in dollars, dates month first -------------------
+def us_events():
+    ev, d = [], date(2026, 10, 1)
+    vendors = ["SYSCO FOOD SERVICES", "RESTAURANT DEPOT", "PSE&G ELECTRIC", "VERIZON WIRELESS", "ADP PAYROLL"]
+    while d <= date(2026, 12, 31):
+        ev.append(("card_in", d, "SQUARE INC DEPOSIT", money(rng.choice([612.40, 845.10, 930.75, 1204.30, 1388.95]))))
+        if rng.random() < 0.6:
+            ev.append(("ach_out", d, rng.choice(vendors[:2]), money(rng.choice([214.18, 389.60, 702.15, 1120.00]))))
+        if d.day == 1:
+            ev.append(("rent", d, "ZELLE TO R MARTINEZ RENT", money(3200)))
+        if d.day == 15:
+            ev.append(("util", d, rng.choice(vendors[2:4]), money(rng.choice([186.42, 214.90, 241.07]))))
+        if d.day in (14, 28):
+            ev.append(("payroll", d, "ADP PAYROLL", money(rng.choice([2480.55, 2512.10]))))
+        d += timedelta(days=1)
+    bal, rows = money(18450.62), []
+    for kind, d, who, amt in ev:
+        signed = amt if kind == "card_in" else -amt
+        bal += signed
+        rows.append({"date": d, "desc": f"{who} {rng.randint(100000, 999999)}", "amt": signed, "bal": money(bal)})
+    return rows
+
+
+US = us_events()
+
+
+def us_banks():
+    def w(name, rows):
+        with open(OUT / name, "w", newline="") as f:
+            csv.writer(f).writerows(rows)
+    mdy = lambda r: r["date"].strftime("%m/%d/%Y")  # noqa: E731
+    w("us_chase_style.csv", [["Details", "Posting Date", "Description", "Amount", "Type", "Balance", "Check or Slip #"],
+        *[["CREDIT" if r["amt"] > 0 else "DEBIT", mdy(r), f"{r['desc']} (SYNTHETIC)", f"{r['amt']:.2f}",
+           "ACH_CREDIT" if r["amt"] > 0 else "ACH_DEBIT", f"{r['bal']:.2f}", ""] for r in reversed(US)]])
+    w("us_bofa_style.csv", [["Description", "", "Summary Amt."], [SYN, "", ""],
+        ["Beginning balance as of 10/01/2026", "", "18,450.62"],
+        ["Total credits", "", f"{sum(r['amt'] for r in US if r['amt'] > 0):,.2f}"],
+        ["Total debits", "", f"{sum(r['amt'] for r in US if r['amt'] < 0):,.2f}"],
+        ["Ending balance as of 12/31/2026", "", f"{US[-1]['bal']:,.2f}"], [],
+        ["Date", "Description", "Amount", "Running Bal."],
+        ["10/01/2026", "Beginning balance as of 10/01/2026", "", "18,450.62"],
+        *[[mdy(r), r["desc"], f"{r['amt']:,.2f}", f"{r['bal']:,.2f}"] for r in US]])
+    w("us_wellsfargo_style.csv", [[mdy(r), f"{r['amt']:.2f}", "*", "", r["desc"]] for r in US])
+    w("us_citi_style.csv", [["Status", "Date", "Description", "Debit", "Credit"],
+        *[["Cleared", mdy(r), r["desc"], f"{-r['amt']:.2f}" if r["amt"] < 0 else "",
+           f"{-r['amt']:.2f}" if r["amt"] > 0 else ""] for r in US]])
+    w("us_capitalone_style.csv", [["Transaction Date", "Posted Date", "Card No.", "Description", "Category", "Debit", "Credit"],
+        *[[r["date"].isoformat(), r["date"].isoformat(), "0042", r["desc"], "Other",
+           f"{-r['amt']:.2f}" if r["amt"] < 0 else "", f"{r['amt']:.2f}" if r["amt"] > 0 else ""] for r in US]])
+    return {"rows": len(US), "money_in": str(money(sum(r["amt"] for r in US if r["amt"] > 0))),
+            "money_out": str(money(-sum(r["amt"] for r in US if r["amt"] < 0))), "closing": str(US[-1]["bal"])}
+
+
+# ---- shop software: TallyPrime, Zoho Books, myBillBook ---------------------------------------
+STOCK = [("Sugar", "kg", 310, 40), ("Basmati Rice", "kg", 180, 82), ("Toor Dal", "kg", 95, 118),
+         ("Sunflower Oil 1L", "pcs", 64, 142), ("Wheat Atta 10kg", "bags", 22, 385), ("Tea 250g", "pcs", 48, 118)]
+
+
+def shop_software():
+    from openpyxl import Workbook
+    people = [(n, f"9{rng.randint(100000000, 999999999)}", money(a), "get") for n, a in
+              zip(CUSTOMERS[:5], [18200, 0, 12500, 7600, 4800])] + \
+             [(n, f"9{rng.randint(100000000, 999999999)}", money(a), "give") for n, a in zip(SUPPLIERS[:3], [14000, 22800, 6500])]
+    # TallyPrime Stock Summary: two-row header, quantity with unit in one cell
+    wb = Workbook(); ws = wb.active; ws.title = "Stock Summary"
+    for line in [[SYN], ["Shree Ganesh Kirana"], ["Stock Summary"], ["1-Oct-26 to 31-Dec-26"],
+                 ["Particulars", "Closing Balance", "", ""], ["", "Quantity", "Rate", "Value"]]:
+        ws.append(line)
+    for n, u, q, rate in STOCK:
+        ws.append([n, f"{q} {u}", rate, q * rate])
+    ws.append(["Grand Total", "", "", sum(q * r for _, _, q, r in STOCK)])
+    wb.save(OUT / "soft_tally_style_stock_summary.xlsx")
+    # TallyPrime Group Outstandings (Sundry Debtors and Creditors): "Closing Balance" with Dr / Cr
+    wb = Workbook(); ws = wb.active; ws.title = "Outstandings"
+    for line in [[SYN], ["Shree Ganesh Kirana"], ["Group Outstandings"], ["Particulars", "Closing Balance"]]:
+        ws.append(line)
+    for n, _, a, side in people:
+        ws.append([n, f"{a:,.2f} {'Dr' if side == 'get' else 'Cr'}" if a else ""])
+    ws.append(["Grand Total", ""])
+    wb.save(OUT / "soft_tally_style_outstandings.xlsx")
+    # Zoho Books: contacts and items CSV exports
+    with open(OUT / "soft_zohobooks_style_contacts.csv", "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["Display Name", "Company Name", "Contact Type", "EmailID", "Mobile Phone", "Currency Code",
+                    "Payment Terms", "Receivables", "Payables"])
+        for n, ph, a, side in people:
+            w.writerow([n, n, "customer" if side == "get" else "vendor", "", f"+91 {ph}", "INR", "Net 15",
+                        f"{a:.2f}" if side == "get" else "0.00", f"{a:.2f}" if side == "give" else "0.00"])
+    with open(OUT / "soft_zohobooks_style_items.csv", "w", newline="") as f:
+        w = csv.writer(f)
+        w.writerow(["Item Name", "SKU", "Rate", "Purchase Rate", "Usage unit", "Stock On Hand", "Reorder Point", "Item Type"])
+        for i, (n, u, q, rate) in enumerate(STOCK, 1):
+            w.writerow([n, f"SGK-{i:03d}", rate + 6, rate, u, q, 10, "Inventory"])
+    # myBillBook-style party list
+    wb = Workbook(); ws = wb.active; ws.title = "Parties"
+    ws.append([SYN]); ws.append([])
+    ws.append(["Party Name", "Mobile Number", "Party Type", "Category", "Balance"])
+    for n, ph, a, side in people:
+        ws.append([n, ph, "Customer" if side == "get" else "Supplier", "Retail" if side == "get" else "Wholesale", float(a)])
+    wb.save(OUT / "soft_mybillbook_style_parties.xlsx")
+    return {"people": len(people), "owed_to_you": str(money(sum(a for *_, a, s in people if s == "get"))),
+            "you_owe": str(money(sum(a for *_, a, s in people if s == "give"))), "items": len(STOCK),
+            "stock_units": {n: [q, u] for n, u, q, _ in STOCK}}
+
+
 if __name__ == "__main__":
     OUT.mkdir(parents=True, exist_ok=True)
     sbi_xlsx(); axis_csv(); kotak_csv(); pdfs()
-    upi = upi_files(); khata = khata_files()
-    write_expected({"upi": upi, "khata": khata})
+    upi = upi_files(); khata = khata_files(); more_indian_banks()
+    us = us_banks(); soft = shop_software()
+    write_expected({"upi": upi, "khata": khata, "us": us, "software": soft})
     (OUT / "README.md").write_text(
         "# Realistic synthetic samples\n\n" + SYN + "\n\nOne made-up shop (Shree Ganesh Kirana, Pune), 1 Oct to 31 Dec 2026, "
         "seen through a bank account (three bank-style layouts, a ruled PDF and a text-only PDF), UPI apps "
-        "(PhonePe-, Google Pay- and Paytm-style), and khata/billing apps (Khatabook-style customer PDF, Vyapar-style "
-        "parties and stock Excel). Layouts follow common Indian exports; no real names, logos or documents. "
+        "(PhonePe-, Google Pay- and Paytm-style), khata/billing apps (Khatabook-style customer PDF, Vyapar-style "
+        "parties and stock Excel) and accounting software (TallyPrime-, Zoho Books- and myBillBook-style exports). "
+        "Indian bank layouts: SBI, HDFC, ICICI, Axis, Kotak, PNB, Bank of Baroda, Canara, Union, IDFC FIRST style. "
+        "A second made-up store in New Jersey, in dollars, covers US layouts: Chase, Bank of America, Wells Fargo "
+        "(no header row), Citi and Capital One style. Layouts follow common Indian exports; no real names, logos or documents. "
         "Regenerate with `python3 scripts/make_realistic_samples.py`. `expected.json` holds totals computed by the "
         "generator, independently of the importers. Replace or extend with real masked files when available.\n")
     print("written:", sorted(p.name for p in OUT.iterdir()))

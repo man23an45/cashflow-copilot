@@ -15,10 +15,48 @@
   },
   "khata": {
     "people": 13,
-    "owed_to_you": "81400.00",
-    "you_owe": "66100.00",
+    "owed_to_you": "43100.00",
+    "you_owe": "57300.00",
     "items": 7,
-    "customers_with_dues": 7,
+    "customers_with_dues": 4,
     "people_rows": 13
+  },
+  "us": {
+    "rows": 159,
+    "money_in": "93474.10",
+    "money_out": "60612.38",
+    "closing": "51312.34"
+  },
+  "software": {
+    "people": 8,
+    "owed_to_you": "43100.00",
+    "you_owe": "43300.00",
+    "items": 6,
+    "stock_units": {
+      "Sugar": [
+        310,
+        "kg"
+      ],
+      "Basmati Rice": [
+        180,
+        "kg"
+      ],
+      "Toor Dal": [
+        95,
+        "kg"
+      ],
+      "Sunflower Oil 1L": [
+        64,
+        "pcs"
+      ],
+      "Wheat Atta 10kg": [
+        22,
+        "bags"
+      ],
+      "Tea 250g": [
+        48,
+        "pcs"
+      ]
+    }
   }
 }

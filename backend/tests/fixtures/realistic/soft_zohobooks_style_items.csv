@@ -1,0 +1,7 @@
+Item Name,SKU,Rate,Purchase Rate,Usage unit,Stock On Hand,Reorder Point,Item Type
+Sugar,SGK-001,46,40,kg,310,10,Inventory
+Basmati Rice,SGK-002,88,82,kg,180,10,Inventory
+Toor Dal,SGK-003,124,118,kg,95,10,Inventory
+Sunflower Oil 1L,SGK-004,148,142,pcs,64,10,Inventory
+Wheat Atta 10kg,SGK-005,391,385,bags,22,10,Inventory
+Tea 250g,SGK-006,124,118,pcs,48,10,Inventory

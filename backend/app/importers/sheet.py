@@ -1,4 +1,5 @@
-"""Spreadsheet import (Notion #43): items or customers/suppliers from a CSV or Excel file.
+"""Spreadsheet import (Notion #43): items or customers/suppliers from a CSV, Excel or PDF file:
+our own templates, and exports from Khatabook, Vyapar, myBillBook, Zoho Books and TallyPrime.
 
 Reading only: this turns a file into checked rows. Every row gets a status the owner
 sees before anything happens: "new" (will be added), "skip" (already in the book or
@@ -17,22 +18,31 @@ MAX_ROWS = 500
 MAX_BYTES = 2_000_000
 
 ITEM_HEADERS = {
-    "name": ("item", "item name", "name", "product", "product name", "particulars", "description", "saman"),
-    "unit": ("unit", "units", "uom", "unit of measure", "pack"),
+    "name": ("item", "item name", "name", "product", "product name", "particulars", "description", "saman",
+             "stock item", "stock item name", "item description"),
+    "unit": ("unit", "units", "uom", "unit of measure", "pack", "usage unit", "primary unit", "base unit"),
     "stock": ("stock", "qty", "quantity", "opening stock", "stock in hand", "in stock", "closing stock", "balance qty",
-              "stock qty", "stock quantity", "current stock", "closing qty", "available qty"),
+              "stock qty", "stock quantity", "current stock", "closing qty", "available qty", "stock on hand",
+              "quantity on hand", "available stock", "closing quantity", "closing balance quantity",
+              "closing balance qty"),
     "reorder": ("reorder", "reorder level", "reorder at", "min", "minimum", "min stock", "reorder point",
                 "min stock qty", "minimum stock qty", "low stock level"),
     "note": ("note", "size", "unit note", "pack size", "weight"),
 }
 PARTY_HEADERS = {
-    "name": ("name", "party", "party name", "customer", "customer name", "supplier", "supplier name", "ledger"),
-    "kind": ("type", "kind", "customer/supplier", "party type", "category"),
-    "phone": ("phone", "mobile", "mobile no", "phone no", "phone number", "contact", "contact no", "whatsapp", "number"),
-    "dues": ("dues", "old dues", "balance", "opening balance", "amount due", "outstanding", "due", "baki", "udhaar"),
+    "name": ("name", "party", "party name", "customer", "customer name", "supplier", "supplier name", "ledger",
+             "display name", "contact name", "vendor name", "ledger name", "account name", "particulars"),
+    "kind": ("type", "kind", "customer/supplier", "party type", "category", "contact type", "party category"),
+    "phone": ("phone", "mobile", "mobile no", "phone no", "phone number", "contact", "contact no", "whatsapp", "number",
+              "mobile phone", "mobilephone", "mobile number", "contact number"),
+    "dues": ("dues", "old dues", "balance", "opening balance", "amount due", "outstanding", "due", "baki", "udhaar",
+             "closing balance", "current balance"),
     # khata-app exports keep two columns: what customers owe you, and what you owe suppliers
-    "get": ("you ll get", "you will get", "receivable balance", "receivable", "to receive", "to collect", "lena"),
-    "give": ("you ll give", "you will give", "payable balance", "payable", "to pay", "dena"),
+    # (TallyPrime's two-row "Closing Balance / Debit | Credit" header is merged into one name)
+    "get": ("you ll get", "you will get", "receivable balance", "receivable", "receivables", "to receive",
+            "to collect", "lena", "outstanding receivables", "closing balance debit", "debit", "dr balance"),
+    "give": ("you ll give", "you will give", "payable balance", "payable", "payables", "to pay", "dena",
+             "outstanding payables", "closing balance credit", "credit", "cr balance"),
 }
 
 
@@ -72,12 +82,27 @@ def read_table(filename: str, content: bytes) -> list[list[str]]:
     else:
         raise SheetError("Please use a .csv, .xlsx or .pdf file.")
     rows = [r for r in rows if any(c for c in r)]
-    # exports often start with a title or notes: start at the first row that looks like a header
+    # exports often start with a title or notes: start at the first row that looks like a header.
+    # Tally puts a heading over sub-columns ("Closing Balance" over "Quantity | Rate | Value"), so
+    # also try each row merged with the one under it.
+    from app.importers.csv_importer import _is_header
+    if any(_is_header(r) for r in rows[:15]):
+        raise SheetError("This looks like a bank statement. Add it under Bank statements instead.")
     for i, r in enumerate(rows[:15]):
+        nxt = rows[i + 1] if i + 1 < len(rows) else []
+        sub_header = bool(nxt) and not nxt[0] and not any(re.search(r"\d", c) for c in nxt)
         try:
+            if sub_header:
+                raise SheetError("sub-header below")
             detect(r)
         except SheetError:
-            continue
+            merged = _merge_header(r, nxt)
+            try:
+                detect(merged)
+            except SheetError:
+                continue
+            rows = [merged, *rows[i + 2:]]
+            break
         rows = rows[i:]
         break
     if len(rows) < 2:
@@ -85,6 +110,19 @@ def read_table(filename: str, content: bytes) -> list[list[str]]:
     if len(rows) - 1 > MAX_ROWS:
         raise SheetError(f"That file has {len(rows) - 1} rows. Please import at most {MAX_ROWS} at a time.")
     return rows
+
+
+def _merge_header(top: list[str], sub: list[str]) -> list[str]:
+    """'Closing Balance' spanning three columns over 'Quantity | Rate | Value' becomes
+    'Closing Balance Quantity | Closing Balance Rate | Closing Balance Value'."""
+    out, carry = [], ""
+    for j in range(max(len(top), len(sub))):
+        t = top[j] if j < len(top) else ""
+        b = sub[j] if j < len(sub) else ""
+        if t:
+            carry = t
+        out.append(f"{carry} {b}".strip() if b else t)
+    return out
 
 
 def _map(header: list[str], wanted: dict[str, tuple[str, ...]]) -> dict[str, int]:
@@ -99,6 +137,9 @@ def _map(header: list[str], wanted: dict[str, tuple[str, ...]]) -> dict[str, int
 
 
 def detect(header: list[str]) -> tuple[str, dict[str, int]]:
+    from app.importers.csv_importer import _is_header
+    if _is_header(header):
+        raise SheetError("This looks like a bank statement. Add it under Bank statements instead.")
     items, parties = _map(header, ITEM_HEADERS), _map(header, PARTY_HEADERS)
     item_score = len(items) + (2 if "unit" in items else 0) + (1 if "stock" in items else 0)
     party_score = len(parties) + (2 if "kind" in parties or "phone" in parties else 0) + \
@@ -151,13 +192,19 @@ def check_rows(book, filename: str, content: bytes) -> dict:
             elif nm.lower() in seen:
                 res.update(status="skip", reason="repeated in this file")
             elif kind == "items":
-                if "unit" not in cols:
+                qty_cell = get(r, "stock")
+                m = re.fullmatch(r"([\d,]+(?:\.\d+)?)\s*([A-Za-z.]+)", qty_cell)
+                if m:                                      # Tally: "310 kg", "22 bags"
+                    qty_cell = m[1]
+                if "unit" not in cols and m:
+                    unit, note = L._unit(m[2].rstrip(".")), ""
+                elif "unit" not in cols:
                     unit, note = "units", " (no unit column in the file, so counted in units)"
                 elif not get(r, "unit"):
                     raise SheetError("unit is missing (bags, cartons, kg…)")
                 else:
                     unit, note = L._unit(get(r, "unit")), ""
-                stock, reorder = _dec(get(r, "stock"), "Stock"), _dec(get(r, "reorder"), "Reorder level")
+                stock, reorder = _dec(qty_cell, "Stock"), _dec(get(r, "reorder"), "Reorder level")
                 new.append({"name": nm, "unit": unit, "qty": str(stock), "reorder": str(reorder),
                             "unit_note": get(r, "note")[:40]})
                 res["detail"] = f"{L._num(stock)} {unit}" + (f", reorder at {L._num(reorder)}" if reorder else "") + note
@@ -168,7 +215,13 @@ def check_rows(book, filename: str, content: bytes) -> dict:
                 if k is None:
                     raise SheetError(f"type “{get(r, 'kind')}” should be customer or supplier")
                 phone = L._phone(get(r, "phone"))
-                dues = _dec(get(r, "dues"), "Old dues")
+                dues_cell = get(r, "dues")
+                side = re.search(r"\b(dr|cr)\.?$", dues_cell, re.IGNORECASE)
+                if side:                                   # Tally: "18,200.00 Dr" = they owe you
+                    dues_cell = dues_cell[:side.start()]
+                    if "kind" not in cols:
+                        k = "customer" if side[1].lower() == "dr" else "supplier"
+                dues = _dec(dues_cell, "Old dues")
                 gets, gives = _dec(get(r, "get"), "Amount to get"), _dec(get(r, "give"), "Amount to give")
                 if gets and gives:
                     raise SheetError("has amounts in both get and give columns")

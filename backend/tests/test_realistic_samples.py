@@ -103,3 +103,61 @@ def test_text_pdf_sign_comes_from_balance_not_wording():
     from app.importers.statement_files import _text_bank_rows
     rows, notes = _text_bank_rows(lines)
     assert rows[0][3] == "200.00" and rows[1][2] == "50.00" and not notes
+
+
+# ---- more banks (India + US) and shop software ---------------------------------------------------
+INDIAN = ["bank_hdfc_style.csv", "bank_icici_style.xlsx", "bank_pnb_style.csv", "bank_bob_style.xlsx",
+          "bank_canara_style.csv", "bank_union_style.csv", "bank_idfc_style.csv"]
+
+
+@pytest.mark.parametrize("name", INDIAN)
+def test_more_indian_banks(name):
+    test_bank_statements_match_generator(name)
+
+
+@pytest.mark.parametrize("name", ["us_chase_style.csv", "us_bofa_style.csv", "us_wellsfargo_style.csv",
+                                  "us_citi_style.csv", "us_capitalone_style.csv"])
+def test_us_banks_month_first_dates(name):
+    n, tin, tout, txs = totals(name)
+    assert (n, tin, tout) == (E["us"]["rows"], Decimal(E["us"]["money_in"]), Decimal(E["us"]["money_out"]))
+    assert txs[0].date.isoformat() == "2026-10-01" and txs[-1].date.isoformat() == "2026-12-31"
+
+
+def test_us_statement_is_flagged_as_not_rupees():
+    text, _ = to_statement_csv("c.csv", (F / "us_chase_style.csv").read_bytes())
+    assert "US bank statement" in import_csv_text(text, "c.csv").warnings[0]
+    text, _ = to_statement_csv("h.csv", (F / "bank_hdfc_style.csv").read_bytes())
+    assert not import_csv_text(text, "h.csv").warnings
+
+
+def test_date_order_is_decided_per_file():
+    from app.importers.csv_importer import date_order
+    assert date_order(["03/04/2026", "13/04/2026"]) == "dmy"        # 13 can only be a day
+    assert date_order(["03/04/2026", "03/14/2026"]) == "mdy"        # 14 can only be a day: month first
+    assert date_order(["01/02/2026", "02/02/2026", "03/02/2026"]) == "dmy"   # in order either way: India
+    assert date_order(["01/02/2026", "02/01/2026", "03/01/2026"]) == "mdy"   # only in order month first
+
+
+@pytest.mark.parametrize("name", ["soft_tally_style_outstandings.xlsx", "soft_zohobooks_style_contacts.csv",
+                                  "soft_mybillbook_style_parties.xlsx"])
+def test_accounting_software_people(name):
+    r = check_rows(Book(), name, (F / name).read_bytes())
+    assert r["kind"] == "parties" and r["counts"]["new"] == E["software"]["people"] and r["counts"]["error"] == 0
+    owed = sum(Decimal(n["dues"]) for n in r["new"] if n["kind"] == "customer")
+    owe = sum(Decimal(n["dues"]) for n in r["new"] if n["kind"] == "supplier")
+    assert (owed, owe) == (Decimal(E["software"]["owed_to_you"]), Decimal(E["software"]["you_owe"]))
+
+
+@pytest.mark.parametrize("name", ["soft_tally_style_stock_summary.xlsx", "soft_zohobooks_style_items.csv"])
+def test_accounting_software_stock(name):
+    r = check_rows(Book(), name, (F / name).read_bytes())
+    assert r["kind"] == "items" and r["counts"]["new"] == E["software"]["items"] and r["counts"]["error"] == 0
+    got = {n["name"]: n for n in r["new"]}
+    assert got["Sugar"]["qty"] == "310" and got["Sugar"]["unit"] == "kg"
+    assert got["Wheat Atta 10kg"]["unit"] == "bags"
+
+
+def test_bank_statement_in_people_import_is_redirected():
+    from app.importers.sheet import SheetError
+    with pytest.raises(SheetError, match="Bank statements instead"):
+        check_rows(Book(), "b.csv", (F / "bank_hdfc_style.csv").read_bytes())
