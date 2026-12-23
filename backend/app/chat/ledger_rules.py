@@ -107,6 +107,7 @@ def _err(out: dict) -> Reply:
 NAMED = re.compile(r"\b(?:from|to|by)\s+([A-Z][\w&.'-]*(?:\s+(?:[A-Z][\w&.'-]*|&))*)")
 # Questions and plans, not things that happened: these never become entries.
 HYPOTHETICAL = re.compile(r"\b(can|could|should|shall|may) (i|we)\b|\bafford\b|\bwhat if\b|\bif (i|we)\b|"
+                          r"\bagar\b|\bsakta\b|\bsakti\b|\bchahiye\b|\b(doon|dun|mangwaun|karun)\b|\bya nahi\b|"
                           r"\bsuppose\b|\bplanning to\b|\bthinking of\b|\bshould\b", re.IGNORECASE)
 OWES_CLAIM = re.compile(r"^\s*([a-z][\w .&'-]{0,40}?)\s+owes\s+(?:me|us)\b", re.IGNORECASE)
 PLAIN_NUMBER = re.compile(r"(?<![\w.])(\d[\d,]*(?:\.\d+)?)")

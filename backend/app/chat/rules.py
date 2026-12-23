@@ -136,9 +136,10 @@ class RulesProvider(Provider):
     name = "rules"
 
     def respond(self, history: list[dict[str, str]]) -> Reply:
+        from app.chat.hinglish import normalise
         from app.chat.ledger_rules import GREETING, OUT_OF_SCOPE, REDIRECT, ledger_help, ledger_reply
 
-        q = history[-1]["content"].strip()
+        q = normalise(history[-1]["content"].strip())        # Hinglish → the English the rules know
         t = q.lower()
         calls: list[dict[str, Any]] = []
         book = self.tools.store.book
@@ -195,7 +196,8 @@ class RulesProvider(Provider):
     def respond_if_confident(self, history: list[dict[str, str]]) -> Reply | None:
         """Hybrid mode: an instant free answer if this question is clearly one free mode
         handles well; None means "send it to the AI"."""
-        q = history[-1]["content"].strip()
+        from app.chat.hinglish import normalise
+        q = normalise(history[-1]["content"].strip())
         if not is_simple(q, has_history=len(history) > 1):
             return None
         reply = self.respond(history)
