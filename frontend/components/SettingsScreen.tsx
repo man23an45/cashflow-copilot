@@ -91,6 +91,18 @@ export function SettingsScreen() {
             ))}
           </fieldset>
 
+          <fieldset className="field">
+            <legend>{t.voice.setting}</legend>
+            {([["en-IN", t.voice.english], ["hi-IN", t.voice.hindi]] as const).map(([v, label]) => (
+              <label key={v} className="radio">
+                <input type="radio" name="voice" value={v} checked={(w.settings.voiceLang ?? "en-IN") === v}
+                       onChange={() => w.updateSettings({ voiceLang: v })} aria-describedby="voice-help" />
+                {label}
+              </label>
+            ))}
+            <span id="voice-help" className="meta">{t.voice.help}</span>
+          </fieldset>
+
           <form id="alert" className="field" onSubmit={(e) => {
             e.preventDefault();
             const n = alert.trim() === "" ? null : Number(alert.replace(/[,₹\s]/g, ""));

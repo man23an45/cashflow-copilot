@@ -35,7 +35,7 @@ export type Account =
   | { status: "loading" }
   | { status: "signed"; userId: string; email: string; name: string | null; shops: Shop[]; shopId: string | null;
       role: Shop["role"] | null; error?: string };
-export type Settings = { theme: Theme; minBalance: number | null };
+export type Settings = { theme: Theme; minBalance: number | null; voiceLang?: "en-IN" | "hi-IN" };
 
 const STORE_KEY = "cashflow-copilot:v1";
 const CARRIED_KEY = "cashflow-copilot:statements-offered";

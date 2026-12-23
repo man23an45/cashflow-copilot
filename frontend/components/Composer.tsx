@@ -7,6 +7,9 @@ import { Paperclip } from "lucide-react";
 import { useEffect, useRef, ViewTransition, type FormEvent, type KeyboardEvent } from "react";
 
 import { t } from "@/lib/strings/en";
+import { useWorkspace } from "@/lib/workspace";
+
+import { VoiceButton } from "./VoiceButton";
 
 type Props = {
   value: string;
@@ -22,6 +25,8 @@ type Props = {
 };
 
 export function Composer({ value, onChange, onSubmit, busy, disabled, onFiles, uploading, focusKey, id = "question", rows = 1 }: Props) {
+  const { settings } = useWorkspace();
+  const voiceLang = settings.voiceLang ?? "en-IN";
   const ref = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -81,6 +86,7 @@ export function Composer({ value, onChange, onSubmit, busy, disabled, onFiles, u
               autoCapitalize="sentences"
               disabled={disabled}
             />
+            <VoiceButton lang={voiceLang} base={value} onText={onChange} disabled={disabled || busy} />
             <button type="submit" className="btn btn-primary send" disabled={!canSend}>
               {busy ? t.composer.sending : t.composer.send}
             </button>

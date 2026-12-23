@@ -646,3 +646,13 @@ dialog.evidence-dialog .evidence { width: 100%; height: 100%; box-sizing: border
 .import-table th { position: sticky; top: 0; background: var(--color-surface); font-weight: 500; }
 .import-table td:first-child { font-variant-numeric: tabular-nums; color: var(--color-text-secondary); width: 3.5rem; }
 .import-table tr.is-error td:last-child strong { color: var(--color-error); }
+
+/* voice: a square mic button beside Send; red ring while listening */
+.composer .mic { flex: none; width: 2.75rem; padding: 0; }
+.composer .mic svg { width: 1.25rem; height: 1.25rem; }
+.composer .mic.is-listening { border-color: var(--color-error); color: var(--color-error); box-shadow: 0 0 0 3px color-mix(in oklab, var(--color-error) 25%, transparent); }
+.voice-status { flex-basis: 100%; order: 10; }
+@media (prefers-reduced-motion: no-preference) {
+  .composer .mic.is-listening { animation: mic-pulse 1.4s ease-in-out infinite; }
+  @keyframes mic-pulse { 50% { box-shadow: 0 0 0 6px color-mix(in oklab, var(--color-error) 15%, transparent); } }
+}

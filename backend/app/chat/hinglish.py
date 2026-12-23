@@ -101,6 +101,7 @@ HINDI_HINT = re.compile(
 
 def normalise(text: str) -> str:
     """Rewrite common Hinglish into the English the rules understand. English passes through."""
+    text = transliterate(text)
     if not text or not HINDI_HINT.search(text):
         return text
     out = text
@@ -109,3 +110,73 @@ def normalise(text: str) -> str:
     for rx, rep in _COMPILED:
         out = rx.sub(rep, out)
     return re.sub(r"\s{2,}", " ", out).strip()
+
+
+# ---- Devanagari → Latin (voice input in Hindi comes back in Devanagari) ------------------
+# Common shop words spelled the way owners type them, then a letter-by-letter fallback
+# (with the final inherent "a" dropped, as spoken) for names and anything else.
+DEV_WORDS = {
+    "ने": "ne", "से": "se", "को": "ko", "का": "ka", "की": "ki", "के": "ke", "में": "me", "मे": "me", "पे": "pe",
+    "पर": "par", "है": "hai", "हैं": "hain", "दिए": "diye", "दिये": "diye", "दिया": "diya", "दी": "di",
+    "दे": "de", "दिया।": "diya", "आया": "aaya", "आए": "aaye", "आये": "aaye", "आई": "aayi", "मिला": "mila",
+    "मिले": "mile", "भेजे": "bheje", "भेजा": "bheja", "बेचा": "becha", "बेच": "bech", "बिक्री": "bikri",
+    "कितना": "kitna", "कितने": "kitne", "कितनी": "kitni", "बचा": "bacha", "बचे": "bache", "बची": "bachi",
+    "बाकी": "baki", "बाक़ी": "baki", "लेना": "lena", "लेने": "lene", "देना": "dena", "देने": "dene", "आज": "aaj",
+    "कल": "kal", "अगर": "agar", "क्या": "kya", "मैं": "main", "सकता": "sakta", "हूं": "hoon", "हूँ": "hoon",
+    "चीनी": "cheeni", "शक्कर": "shakkar", "तेल": "tel", "चावल": "chawal", "आटा": "atta", "दाल": "daal",
+    "बोरी": "bori", "बैग": "bag", "डिब्बे": "cartons", "पेटी": "peti", "रुपये": "rupaye", "रुपए": "rupaye",
+    "बिजली": "bijli", "किराया": "kiraya", "बिल": "bill", "भरा": "bhara", "चाय": "chai", "खर्चा": "kharcha",
+    "उधार": "udhaar", "पुराना": "purana", "नया": "naya", "ग्राहक": "grahak", "किसने": "kisne", "किसको": "kisko",
+    "पैसे": "paise", "यूपीआई": "UPI", "कैश": "cash", "नकद": "nakad", "स्टॉक": "stock", "कम": "kam",
+    "ख़त्म": "khatam", "खत्म": "khatam", "रेट": "rate", "भाव": "bhav", "रुपया": "rupaya",
+}
+_V = {"अ": "a", "आ": "aa", "इ": "i", "ई": "ee", "उ": "u", "ऊ": "oo", "ए": "e", "ऐ": "ai", "ओ": "o", "औ": "au", "ऋ": "ri"}
+_M = {"ा": "aa", "ि": "i", "ी": "ee", "ु": "u", "ू": "oo", "े": "e", "ै": "ai", "ो": "o", "ौ": "au", "ृ": "ri"}
+_C = {"क": "k", "ख": "kh", "ग": "g", "घ": "gh", "ङ": "n", "च": "ch", "छ": "chh", "ज": "j", "झ": "jh", "ञ": "n",
+      "ट": "t", "ठ": "th", "ड": "d", "ढ": "dh", "ण": "n", "त": "t", "थ": "th", "द": "d", "ध": "dh", "न": "n",
+      "प": "p", "फ": "ph", "ब": "b", "भ": "bh", "म": "m", "य": "y", "र": "r", "ल": "l", "व": "v", "श": "sh",
+      "ष": "sh", "स": "s", "ह": "h", "क़": "q", "ख़": "kh", "ग़": "g", "ज़": "z", "ड़": "d", "ढ़": "dh", "फ़": "f"}
+_DIGITS = str.maketrans("०१२३४५६७८९", "0123456789")
+DEVANAGARI = re.compile(r"[\u0900-\u097F]")
+
+
+def _translit_word(w: str) -> str:
+    if w in DEV_WORDS:
+        return DEV_WORDS[w]
+    out, i = [], 0
+    while i < len(w):
+        ch = w[i]
+        if ch in _V:
+            out.append(_V[ch])
+        elif ch in _C or (i + 1 < len(w) and w[i:i + 2] in _C):
+            cons = _C.get(w[i:i + 2]) if w[i:i + 2] in _C else _C[ch]
+            if w[i:i + 2] in _C and len(w[i:i + 2]) == 2:
+                i += 1
+            nxt = w[i + 1] if i + 1 < len(w) else ""
+            if nxt == "्":
+                out.append(cons); i += 1
+            elif nxt in _M:
+                out.append(cons + _M[nxt]); i += 1
+            else:
+                out.append(cons + ("a" if i + 1 < len(w) else ""))
+        elif ch in ("ं", "ँ"):
+            out.append("n")
+        elif ch == "ः":
+            out.append("h")
+        elif ch in _M:
+            out.append(_M[ch])
+        elif ch in ("।", "॥"):
+            pass
+        else:
+            out.append(ch)
+        i += 1
+    word = "".join(out)
+    return word[:-1] if word.endswith("aa") and len(word) > 3 else word      # शर्मा → sharma, not sharmaa
+
+
+def transliterate(text: str) -> str:
+    """Devanagari words → Latin Hinglish; Latin text and digits pass through."""
+    if not DEVANAGARI.search(text or ""):
+        return text
+    text = text.translate(_DIGITS)
+    return re.sub(r"[\u0900-\u097F]+", lambda m: _translit_word(m.group(0)), text).replace("।", ".")

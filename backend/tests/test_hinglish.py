@@ -134,3 +134,18 @@ def test_yesterday_and_today():
     assert p.data["date"] == (date.today() - timedelta(days=1)).isoformat()
     _, p = ask("aaj ki bikri 12000 cash")
     assert p.data["date"] == date.today().isoformat()
+
+
+# Voice input in Hindi arrives in Devanagari (#41)
+@pytest.mark.parametrize("q, exp", [
+    ("शर्मा ने 5000 दिए", ("slip", "payment_in", {"party": "Sharma Stores", "amount": "5000.00"})),
+    ("कितना चीनी बचा है", ("answer", "14 bags")),
+    ("पटेल ट्रेडर्स से 20 बोरी चीनी आया", ("slip", "receive_goods", {"party": "Patel Traders", "qty": "20"})),
+    ("आज की बिक्री 8500 यूपीआई से", ("slip", "cash_sale", {"amount": "8500.00", "method": "upi"})),
+    ("बिजली का बिल 2000 भरा", ("slip", "expense", {"category": "Electricity & utilities"})),
+    ("किसने पैसे देने हैं", ("answer", "₹95,500.00")),
+    ("Sharma ne ५००० diye", ("slip", "payment_in", {"amount": "5000.00"})),
+    ("अगर शर्मा 5000 दे दे तो क्या होगा", ("none",)),
+])
+def test_devanagari_voice(q, exp):
+    test_hinglish(q, exp)
