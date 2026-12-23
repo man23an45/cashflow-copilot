@@ -216,6 +216,8 @@ export const en = {
   },
   settings: {
     title: "Settings",
+    help: "Help",
+    helpText: "Questions, problems or a wrong figure? Email",
     business: "Business name",
     businessHelp: "Used on Today and in reminder drafts. Saved on this device.",
     save: "Save",

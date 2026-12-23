@@ -3,6 +3,7 @@
 // Settings: business name, theme, cash alert level, which answers mode is on
 // (read only), and the data kept on this device. Changing the business name is
 // a setting, not a ledger entry, so it needs no slip.
+import { SUPPORT_EMAIL } from "@/lib/config";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
@@ -138,6 +139,11 @@ export function SettingsScreen() {
                 <button type="button" className="btn btn-secondary" onClick={() => void w.resetBook()}>{t.settings.reset}</button>
               )}
             </div>
+          </div>
+
+          <div className="field">
+            <span style={{ fontWeight: "var(--weight-strong)" }}>{t.settings.help}</span>
+            <span className="meta">{t.settings.helpText} <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a></span>
           </div>
         </div>
       </main>
