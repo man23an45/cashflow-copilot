@@ -23,6 +23,18 @@ ITEM_WORDS = [
     (r"\bdo\b(?=\s+(bag|bags|tin|tins|carton|cartons|packet|packets|box|boxes|kg|bori|peti))", "2"),
     (r"\bteen\b(?=\s+(bag|bags|tin|tins|carton|cartons|packet|packets|box|boxes|kg|bori|peti))", "3"),
     (r"\b(bori|boriyan|katta|katte)\b", "bags"), (r"\b(peti|petiyan)\b", "cartons"),
+    (r"\b(dabba|dabbe|dibba|dibbe|piipa|peepa|peepe)\b", "tins"),
+]
+
+# Everyday spellings and fillers, tidied before the rules (Notion #23: real shopkeeper phrasing).
+TIDY: list[tuple[str, str]] = [
+    (r"\b(\d+(?:\.\d+)?)\s*(?:lakh|lac|lakhs)\b", "<lakh:\\1>"),         # 1.5 lakh -> 150000 (done in normalise)
+    (r"\b(\d+)\s*k\b", r"\g<1>000"),                                        # 2k -> 2000
+    (r"\bdia\b", "diya"), (r"\bdiye?e\b", "diye"), (r"\bhe\b(?=\s*\??\s*$)", "hai"),
+    (r"(?<=\w)\s+(?:bhai|bhaiya|bhaisaab|ji|seth|sethji|sahab|saab)\b", ""),    # Sharma ji, Patel bhai
+    (r"\b(\d[\d,]*)\s*(?:wali|wale|wala)\b", r"at ₹\1 each"),                    # 2100 wali (rate)
+    (r"\b(?:purane|purana|pichle|pichla)\s+(?=lene|dene|baki|baaki)", ""),
+    (r"^\s*(?:nayi|naya|new)\s+party\s+(.+?)\s+(supplier|customer|grahak)\s*(?:hai|he)?\s*$", r"naya \2 \1"),
 ]
 
 NUM = r"(?:₹\s*|rs\.?\s*)?(\d[\d,]*(?:\.\d+)?)"
@@ -44,6 +56,20 @@ RULES: list[tuple[str, str]] = [
     (r"^(.*?)\bya nahi\b\s*\??\s*$", r"should I \1?"),
     (r"^\s*kya mujhe (.*?)\b(?:lena|leni|karna|karni)\s+chahiye\s*\??\s*$", r"should I take \1?"),
     (r"\bgst\b.{0,20}\b(kitna|kitni|lagega|lagegi|bharna|bharni|rate)\b", "gst rate"),
+    (r"^.*\b(?:income ?tax|itr|tds|tax return|gst return)\b.*$", "gst rate"),
+
+    # ---- how much is owed, in everyday words ----
+    (r"^\s*(?:total\s+)?(?:udhaar|udhar|udhari)\s+kitna\s*(?:baaki|baki)?\s*(?:hai)?\s*\??\s*$", "Who owes me money?"),
+    (r"^.*\bmarket\s+(?:me|mein)\s+kitna\s+(?:paisa|paise)?\s*(?:fasa|fansa|phasa|atka|baaki|baki)\b.*$", "Who owes me money?"),
+    (r"^\s*(?:kiska|kis ka|kis kis ka)\s+kitna\s+(?:baaki|baki|udhaar|udhar)\b.*$", "Who owes me money?"),
+    (r"^.*\bsupplier\w*\b.*\bkitna\b.*\b(?:dena|baaki|baki)\b.*$", "How much do I owe suppliers?"),
+    (r"^\s*(?:kisko|kis ko)\s+(?:kisko\s+|kis ko\s+)?(?:paisa|paise)?\s*dena\s+(?:hai|hain)\b.*$", "How much do I owe suppliers?"),
+    (r"^\s*(.+?)\s+(?:ka|ke)\s+(?:hisaab|hisab|khata)\s*(?:batao|bata do|dikhao|bolo|kya hai)?\s*\??\s*$",
+     r"How much does \1 owe me?"),
+    (r"^.*\b(?:vasooli|vasuli|vasool|tagada)\b.*\b(?:kisse|kis se|kisko|kis ko|kiski|kis ki)\b.*$",
+     "Who should I follow up with today?"),
+    (r"^\s*(?:kya kya|kya|kaunsa|kaun sa)\s+(?:saman|maal)?\s*(?:mangwana|mangana|mangwaana|order karna|lana)\s+(?:hai|hain)\b.*$",
+     "Which items are running low?"),
 
     # ---- questions about stock, dues, follow-ups, sales ----
     (r"^\s*(?:kya kya|kaunsa|kaun sa|kaunse|kis cheez ka|kya)\b.*\b(khatam|kam)\b.*$", "Which items are running low?"),
@@ -54,10 +80,11 @@ RULES: list[tuple[str, str]] = [
     (r"^\s*(?:mujhe|hume|humko)\s+kitna\s+lena\s+hai\b(?!.*supplier).*$", "Who owes me money?"),
     (r"^\s*kis kis se\s+(?:paise|paisa)?\s*lene\s+hain?\b.*$", "Who owes me money?"),
     (r"^\s*(?:mujhe|hume|humko)\s+kitna\s+dena\s+hai\b.*$", "How much do I owe suppliers?"),
-    (r"^\s*(.+?)\s+(?:ka|ke|se)\s+kitna\s+(?:baki|baaki|lena|udhaar|udhar)\s*(?:hai)?\s*\??\s*$", r"How much does \1 owe me?"),
+    (r"^\s*(.+?)\s+(?:ka|ke|se|pe|par)\s+kitna\s+(?:baki|baaki|lena|udhaar|udhar)\s*(?:hai)?\s*\??\s*$", r"How much does \1 owe me?"),
     (r"^.*\b(?:kisko|kis ko|kisse|kis se)\b.*\b(?:yaad dila\w*|phone kar\w*|follow up|maang\w*|tagada)\b.*$",
      "Who should I follow up with today?"),
-    (r"^\s*(.+?)\s+ko\s+(?:reminder|yaad)\s*(?:bhejo|bhej do|dilao|dila do|likho)\b.*$", r"Draft a reminder for \1"),
+    (r"^\s*(.+?)\s+ko\s+(?:(?:whatsapp|sms|message)\s*(?:pe|par|se)?\s*)?(?:reminder|yaad)\s*(?:bhejo|bhej do|dilao|dila do|likho)\b.*$",
+     r"Draft a reminder for \1"),
     (r"^\s*aaj\s+(?:kitna|kitni|ki)\s+(?:becha|bikri|sale|bika)\b(?!.*\d).*$", "How much did I sell today?"),
     (r"^\s*aaj ki bikri kitni\b(?!.*\d).*$", "How much did I sell today?"),
 
@@ -66,10 +93,25 @@ RULES: list[tuple[str, str]] = [
      r"\1 owes me \2 from before"),
 
     # ---- money in / out with a party ----
+    (rf"^\s*(.+?)\s+ka\s+payment\s+(?:aa gaya|aa gayi|aaya|aayi|mila)\s+{NUM}\b(.*)$", r"received ₹\2 from \1\3"),
+    (rf"^\s*(.+?)\s+se\s+{NUM}\s*(?:ki|ka)?\s*(?:vasooli|vasuli|recovery)\s*(?:hui|ho gayi|kiya|ki)?\b(.*)$",
+     r"received ₹\2 from \1\3"),
+    (rf"^\s*(.+?)\s+ne\s+{NUM}\s*(?:rupaye|rs)?\s*(?:ka cheque|ka check|ka payment|ki payment)?\s*(?:de diye|de diya|diye|diya|di|"
+     r"bheje|bheja|bhej diye|transfer kiye|transfer kiya|kiye|kiya|jama kiye|jama karaye|de gaya|de gaye)\b(.*)$",
+     r"received ₹\2 from \1\3"),
+    (rf"^\s*(.+?)\s+ko\s+(?:neft|imps|rtgs|upi|online|transfer|payment)\s+(?:kiya|kiye|kar diya|kar diye)\s+{NUM}\b(.*)$",
+     r"paid ₹\2 to \1\3"),
+    (r"\b(?:ka|ke)\s+(?:hisaab|hisab)\s+(?=\d)", "ko "),
+    (rf"^(.*?)\b(?:auto|tempo|rickshaw|riksha|thela|coolie|kuli|hamal|palledar|mazdoor|majdoor)\s*(?:wale|wala|wali|bhaiya)?\s+ko\s+"
+     rf"{NUM}\s*(?:diye|diya|de diye|de diya|di)\b(.*)$", r"transport paid ₹\2"),
+    # ---- counter sales in everyday words ----
+    (r"\b(?:rokad|nakad|naqad)\b(?!\s*(?:me|mein|se|pe))", "cash sales"),
+    (rf"^\s*(?:aaj|today'?s?)?\s*{NUM}\s*(?:ka|ki|ke)?\s*(?:scan|qr|upi|online)\s+(?:aaya|aaye|aayi|hua|hue)\b.*$",
+     r"today's sales ₹\1 by UPI"),
     (rf"^\s*(.+?)\s+(?:se|ka|ki taraf se)\s+{NUM}\s*(?:rupaye|rs)?\s*(?:mile|mila|aaye|aaya|aa gaye|aa gaya|aa gayi|jama)\b(.*)$",
      r"received ₹\2 from \1\3"),
-    (rf"^\s*(.+?)\s+(?:ko|ka)\s+{NUM}\s*(?:rupaye|rs)?\s*(?:de diye|de diya|diye|diya|di|bheje|bheja|bhej diye|chuka diya|"
-     r"chukaya|chuka diye|transfer kiye|transfer kiya|payment kiya)\b(.*)$", r"paid ₹\2 to \1\3"),
+    (rf"^\s*(.+?)\s+(?:ko|ka)\s+{NUM}\s*(?:rupaye|rs)?\s*(?:(?:ka|ki)\s+)?(?:de diye|de diya|diye|diya|di|bheje|bheja|bhej diye|chuka diya|"
+     r"chukaya|chuka diye|transfer kiye|transfer kiya|payment kiya|payment kar diya)\b(.*)$", r"paid ₹\2 to \1\3"),
 
     # ---- goods in / out ----
     (r"\b(\d[\d,]*(?:\.\d+)?)\s*(?:ke|ki)?\s*(?:rate|bhav|bhaav|daam)\s*(?:se|pe|par|me|mein)?\b", r"at ₹\1 each"),
@@ -77,7 +119,7 @@ RULES: list[tuple[str, str]] = [
     (rf"\b{NUM}\s+(?:me|mein)\s+(?=becha|bech|bika|diya)", r"for ₹\1 "),
     (r"^\s*(.+?)\s+se\s+(.+?)\s+(?:aaya|aaye|aayi|mila|mile|aa gaya|aa gaye|utra|utre)\b(.*)$", r"received \2 from \1\3"),
     (r"^\s*(.+?)\s+(?:aaya|aaye|aayi|aa gaya|aa gaye|utra|utre)\s+(.+?)\s+se\b(.*)$", r"received \1 from \2\3"),
-    (r"^\s*(.+?)\s+ko\s+(.+?)\s+(?:bech diya|bech diye|becha|beche|diya|diye|de diya|bheja|bheje|bhej diya)\b(.*)$",
+    (r"^\s*(.+?)\s+ko\s+(.+?)\s+(?:bech diya|bech diye|becha|beche|diya|diye|de diya|di|de di|bheja|bheje|bheji|bhej diya|bhej di)\b(.*)$",
      r"sold \2 to \1\3"),
     (r"^\s*(.+?)\s+(?:bech diya|bech diye|becha|beche|bika|bike)\b(.*)$", r"sold \1\2"),
     (r"\b(?:udhaar|udhar|udhari)\s*(?:pe|par|me|mein)?\b", ""),
@@ -87,15 +129,21 @@ RULES: list[tuple[str, str]] = [
     (r"\b(?:cash|nakad|naqad)\s*(?:me|mein|se|pe)\b", "by cash"),
 
     # ---- expenses: Hindi verbs for paying a bill ----
+    (r"\b(kiraya|rent|bill|salary|tankhwah|bhada|kharcha)\b(.*?)\b(?:gaya|gaye|laga|lage)\b", r"\1\2paid"),
+    (r"^(.*\b(?:thaili|thaila|packing|packaging|polythene|carry bag|stationery|recharge|internet|wifi|safai|jhadu)\b.*?)"
+     r"\b(?:ki li|ka liya|ke liye|li|liya|liye|kiya|karaya|karwaya)\b(.*)$", r"\1 paid \2"),
     (r"\b(?:bhara|bhar diya|di|de di|diya|dalwaya|dalwaye|kharcha|kharch kiya|kharche)\b", "paid"),
 ]
 
 _COMPILED = [(re.compile(p, re.IGNORECASE), r) for p, r in RULES]
+_TIDY = [(re.compile(p, re.IGNORECASE), r) for p, r in TIDY]
 _ITEMS = [(re.compile(p, re.IGNORECASE), r) for p, r in ITEM_WORDS]
 HINDI_HINT = re.compile(
     r"\b(hai|hain|kitna|kitne|kitni|diye|diya|de|mile|mila|aaya|aaye|becha|bikri|ko|se|ne|ka|ke|ki|aaj|kal|agar|"
     r"bacha|bache|baki|baaki|lena|dena|bhejo|bhara|kharcha|naya|nayi|purana|kya|kaunsa|kisko|kisne|mujhe|sakta|"
-    r"doon|dun|tel|cheeni|chawal|daal|bori|peti|udhaar|udhar|galla|bhada|kiraya|bijli|tankhwah|kal)\b",
+    r"doon|dun|tel|cheeni|chawal|daal|bori|peti|udhaar|udhar|galla|bhada|kiraya|bijli|tankhwah|kal|jama|rokad|nakad|"
+    r"vasooli|vasuli|hisaab|hisab|dabba|dabbe|wali|wale|dia|gaya|scan|mangwana|fasa|purane|party|bhai|ji|kiya|"
+    r"li|batao|pe|par|dhanda|thaili)\b",
     re.IGNORECASE)
 
 
@@ -105,6 +153,9 @@ def normalise(text: str) -> str:
     if not text or not HINDI_HINT.search(text):
         return text
     out = text
+    for rx, rep in _TIDY:
+        out = rx.sub(rep, out)
+    out = re.sub(r"<lakh:(\d+(?:\.\d+)?)>", lambda m: str(int(float(m[1]) * 100000)), out)
     for rx, rep in _ITEMS:
         out = rx.sub(rep, out)
     for rx, rep in _COMPILED:
