@@ -11,6 +11,7 @@ import { EvidencePanel } from "@/components/EvidencePanel";
 import { ForecastChart } from "@/components/ForecastChart";
 import { RichText } from "@/components/RichText";
 import { ShareButton } from "@/components/ShareButton";
+import { WhatsAppButton } from "@/components/WhatsAppButton";
 import type { Pending, ToolCall } from "@/lib/api";
 import { t } from "@/lib/strings/en";
 import { useWorkspace } from "@/lib/workspace";
@@ -148,6 +149,8 @@ export function ChatScreen() {
                           {t.chat.figures(m.toolCalls.length)} <span aria-hidden="true">→</span>
                         </button>
                       )}
+                      {draft && <WhatsAppButton text={draft.output.draft as string} phone={draft.output.phone as string | undefined}
+                                                party={draft.output.party as string | undefined} />}
                       {draft && <ShareButton text={draft.output.draft as string} label={t.chat.shareReminder} />}
                       {draft ? <CopyButton text={draft.output.draft as string} label={t.chat.copyReminder} />
                              : <CopyButton text={plainText(text) || (m.pending?.lines.join("\n") ?? "")} />}

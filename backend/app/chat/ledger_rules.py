@@ -167,7 +167,7 @@ def ledger_reply(provider, question: str) -> Reply | None:
                          "last entry**. I'll show what changes before anything is saved, and the old entry stays "
                          "in your records, marked as cancelled.", calls)
         return _slip({"action": "correction", "entry": ent.group(1).upper() if ent else "",
-                      "reason": "said in chat"})
+                      "reason": ""})
 
     # ---- a new customer or supplier: "Add customer Ramesh Kumar 98765 43210" ----------------------
     newp = re.search(r"\b(add|new|naya|nayi|nya)\b.{0,12}?\b(customer|supplier|grahak|vendor|party)\b"

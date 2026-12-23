@@ -124,6 +124,8 @@ export const en = {
     recordHelp: "Saved only after you confirm the slip",
   },
   chat: {
+    whatsapp: "Send on WhatsApp",
+    whatsappTo: (party: string) => `Open WhatsApp to send this to ${party}`,
     title: "Chat",
     emptyTitle: "Namaste. What would you like to check or record?",
     emptyHelp: "Answers come from your shop's book. Tap a line or type in your own words.",
