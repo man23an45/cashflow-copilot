@@ -32,7 +32,9 @@ def test_parse_returns_text_and_report():
 def test_rejects_bad_uploads():
     c = rules_client()
     assert c.post("/api/statements/parse",
-                  files={"file": ("x.pdf", b"%PDF", "application/pdf")}).status_code == 415
+                  files={"file": ("x.docx", b"PK", "application/octet-stream")}).status_code == 415
+    broken = c.post("/api/statements/parse", files={"file": ("x.pdf", b"%PDF", "application/pdf")})
+    assert broken.status_code == 422 and "couldn't read that PDF" in broken.json()["detail"]
     assert c.post("/api/statements/parse",
                   files={"file": ("x.csv", b"a,b\n1,2\n", "text/csv")}).status_code == 422
     bad = {"message": "hi", "statements": [{"name": "x.csv", "text": "a,b\n1,2\n"}]}

@@ -65,7 +65,7 @@ export function Composer({ value, onChange, onSubmit, busy, disabled, onFiles, u
           <div className="composer-row">
             {onFiles && (
               <label className={`btn btn-secondary attach${uploading ? " busy" : ""}`} aria-busy={uploading}>
-                <input ref={fileRef} type="file" accept=".csv,text/csv" multiple className="sr-only"
+                <input ref={fileRef} type="file" accept=".csv,.xlsx,.pdf,text/csv,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" multiple className="sr-only"
                        disabled={uploading} aria-label={t.composer.attachLabel}
                        onChange={(e) => { onFiles(e.target.files); if (fileRef.current) fileRef.current.value = ""; }} />
                 <Paperclip aria-hidden="true" />

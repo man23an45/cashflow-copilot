@@ -26,14 +26,14 @@ COLUMN_SYNONYMS: dict[str, list[str]] = {
                "credit amount", "credit", "cr amount", "cr"],
     "amount": ["transaction amount", "amount"],
     "drcr": ["dr/cr", "cr/dr", "dr / cr", "debit/credit", "type"],
-    "balance": ["closing balance", "balance", "closing bal", "available balance"],
-    "reference": ["chq./ref.no", "chq/ref no", "ref no./cheque no", "cheque number",
+    "balance": ["closing balance", "balance", "closing bal", "available balance", "bal", "running balance"],
+    "reference": ["chq./ref.no", "chq/ref no", "chq / ref no", "ref no./cheque no", "upi ref no", "utr no", "chqno", "cheque number",
                   "cheque no", "ref no", "reference", "utr"],
 }
 
 DATE_FORMATS = ["%d/%m/%y", "%d/%m/%Y", "%d-%m-%Y", "%d-%m-%y", "%d.%m.%Y",
                 "%d-%b-%Y", "%d-%b-%y", "%d %b %Y", "%d %b %y", "%Y-%m-%d",
-                "%d %B %Y", "%d-%B-%Y"]
+                "%d %B %Y", "%d-%B-%Y", "%b %d, %Y", "%d %b, %Y"]
 
 
 def _norm(header: str) -> str:

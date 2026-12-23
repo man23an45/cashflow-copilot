@@ -1,0 +1,24 @@
+{
+  "bank": {
+    "rows": 518,
+    "money_in": "513400.00",
+    "money_out": "321313.10",
+    "opening": "48250.75",
+    "closing": "240337.65",
+    "first": "2026-10-01",
+    "last": "2026-12-31"
+  },
+  "upi": {
+    "rows": 487,
+    "money_in": "266400.00",
+    "money_out": "44470.00"
+  },
+  "khata": {
+    "people": 13,
+    "owed_to_you": "81400.00",
+    "you_owe": "66100.00",
+    "items": 7,
+    "customers_with_dues": 7,
+    "people_rows": 13
+  }
+}

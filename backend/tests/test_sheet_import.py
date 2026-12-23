@@ -48,7 +48,8 @@ def test_excel_file_reads_the_same():
 
 
 @pytest.mark.parametrize("name, data, msg", [
-    ("x.pdf", b"a", "csv or .xlsx"),
+    ("x.docx", b"a", "csv, .xlsx or .pdf"),
+    ("x.pdf", b"a", "couldn.t read that PDF"),
     ("x.csv", b"Item,Unit\n", "at least one row"),
     ("x.csv", b"Foo,Bar\n1,2\n", "couldn't tell what this file holds"),
     ("x.csv", b"Item,Unit\n" + b"a,bags\n" * 501, "at most 500"),
@@ -94,8 +95,8 @@ def test_api_preview_guest_then_confirm():
     assert j["counts"]["new"] == 2 and j["pending"]["action"] == "import_rows" and "Nothing is saved" in j["reply"]
     saved = c.post("/api/ledger/confirm", json={"book": book, "pending": j["pending"]}).json()
     assert len(saved["book"]["items"]) == len(book["items"]) + 2
-    bad = c.post("/api/import/preview", json={"filename": "x.pdf", "content_b64": "YQ==", "book": book})
-    assert bad.status_code == 400 and "csv or .xlsx" in bad.json()["detail"]
+    bad = c.post("/api/import/preview", json={"filename": "x.docx", "content_b64": "YQ==", "book": book})
+    assert bad.status_code == 400 and "csv, .xlsx or .pdf" in bad.json()["detail"]
     assert c.post("/api/import/preview", json={"filename": "x.csv", "content_b64": "%%%", "book": book}).status_code == 400
 
 

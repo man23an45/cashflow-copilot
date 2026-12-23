@@ -51,7 +51,7 @@ export function ImportSheet({ kind }: { kind: "items" | "parties" }) {
         <a href={kind === "items" ? "/templates/items-template.csv" : "/templates/people-template.csv"} download>{s.template}</a>
       </p>
       <label className={`btn btn-secondary btn-sm${busy ? " busy" : ""}`} aria-busy={busy}>
-        <input ref={input} type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        <input ref={input} type="file" accept=".csv,.xlsx,.pdf,text/csv,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                className="sr-only" disabled={busy} onChange={(e) => void pick(e.target.files)} />
         {busy ? s.checking : s.choose}
       </label>

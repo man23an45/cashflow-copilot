@@ -152,7 +152,7 @@ function Cash({ r }: { r: Records }) {
         <p className="meta" style={{ margin: "0 0 var(--space-2)" }}>{t.records.statementsHelp}</p>
         <div className="field-row">
           <label className="upload" aria-busy={w.uploading}>
-            <input type="file" accept=".csv,text/csv" multiple className="sr-only" disabled={w.uploading}
+            <input type="file" accept=".csv,.xlsx,.pdf,text/csv,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" multiple className="sr-only" disabled={w.uploading}
                    onChange={(e) => { void w.onFiles(e.target.files); e.target.value = ""; }} />
             {w.uploading ? t.composer.importing : t.records.upload}
           </label>

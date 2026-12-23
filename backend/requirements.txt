@@ -11,6 +11,10 @@ anthropic==2.17.0
 # signed-in mode (Supabase Postgres + session tokens)
 psycopg[binary]==3.3.10
 pyjwt[crypto]==2.10.1
-# tests
-pytest>=8
+# Excel and PDF statements and reports
 openpyxl==3.1.5
+pdfplumber==0.11.10
+pypdf==6.17.0
+# tests (reportlab also regenerates the synthetic samples)
+pytest>=8
+reportlab==5.0.1

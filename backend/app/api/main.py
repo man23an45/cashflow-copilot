@@ -112,6 +112,12 @@ def _decode(raw: bytes) -> str:
     return raw.decode("latin-1")
 
 
+def _looks_like_upi_app(text: str) -> bool:
+    lines = [ln for ln in text.splitlines()[1:] if ln.strip()]
+    hits = sum(1 for ln in lines if re.search(r"(?i)\b(paid to|received from)\b", ln))
+    return bool(lines) and hits / len(lines) > 0.6
+
+
 def _parse_text(name: str, text: str) -> dict[str, Any]:
     try:
         result = TransactionStore().add_csv_text(text, source=name)
@@ -441,12 +447,24 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
 
     @api.post("/statements/parse")
     async def parse(file: UploadFile = File(...)) -> dict[str, Any]:
+        from app.importers.statement_files import MAX_BYTES, StatementFileError, to_statement_csv
         raw = await file.read()
-        if len(raw) > MAX_STATEMENT_BYTES:
-            raise HTTPException(413, "File too large (2 MB max).")
-        if not (file.filename or "").lower().endswith(".csv"):
-            raise HTTPException(415, "Only CSV statements are supported so far.")
-        return _parse_text(file.filename or "statement.csv", _decode(raw))
+        name = file.filename or "statement.csv"
+        if len(raw) > MAX_BYTES:
+            raise HTTPException(413, "That file is bigger than 5 MB. Download a shorter period and try again.")
+        if not name.lower().endswith((".csv", ".txt", ".xlsx", ".xlsm", ".xls", ".pdf")):
+            raise HTTPException(415, "Please upload a statement as CSV, Excel (.xlsx) or PDF.")
+        try:
+            text, notes = to_statement_csv(name, raw)
+        except StatementFileError as exc:
+            raise HTTPException(422, str(exc)) from exc
+        out = _parse_text(name, text)
+        out["warnings"] = [*notes, *out["warnings"]]
+        if _looks_like_upi_app(text):
+            out["warnings"].insert(0, "This looks like a UPI app statement. The same payments also appear in your bank "
+                                      "statement, so add only one of the two for the same period, or money will be "
+                                      "counted twice.")
+        return out
 
     @api.post("/chat", response_model=ChatOut)
     def chat(body: ChatIn, request: Request) -> ChatOut:

@@ -19,15 +19,20 @@ MAX_BYTES = 2_000_000
 ITEM_HEADERS = {
     "name": ("item", "item name", "name", "product", "product name", "particulars", "description", "saman"),
     "unit": ("unit", "units", "uom", "unit of measure", "pack"),
-    "stock": ("stock", "qty", "quantity", "opening stock", "stock in hand", "in stock", "closing stock", "balance qty"),
-    "reorder": ("reorder", "reorder level", "reorder at", "min", "minimum", "min stock", "reorder point"),
+    "stock": ("stock", "qty", "quantity", "opening stock", "stock in hand", "in stock", "closing stock", "balance qty",
+              "stock qty", "stock quantity", "current stock", "closing qty", "available qty"),
+    "reorder": ("reorder", "reorder level", "reorder at", "min", "minimum", "min stock", "reorder point",
+                "min stock qty", "minimum stock qty", "low stock level"),
     "note": ("note", "size", "unit note", "pack size", "weight"),
 }
 PARTY_HEADERS = {
     "name": ("name", "party", "party name", "customer", "customer name", "supplier", "supplier name", "ledger"),
     "kind": ("type", "kind", "customer/supplier", "party type", "category"),
-    "phone": ("phone", "mobile", "mobile no", "phone no", "contact", "contact no", "whatsapp", "number"),
+    "phone": ("phone", "mobile", "mobile no", "phone no", "phone number", "contact", "contact no", "whatsapp", "number"),
     "dues": ("dues", "old dues", "balance", "opening balance", "amount due", "outstanding", "due", "baki", "udhaar"),
+    # khata-app exports keep two columns: what customers owe you, and what you owe suppliers
+    "get": ("you ll get", "you will get", "receivable balance", "receivable", "to receive", "to collect", "lena"),
+    "give": ("you ll give", "you will give", "payable balance", "payable", "to pay", "dena"),
 }
 
 
@@ -54,9 +59,27 @@ def read_table(filename: str, content: bytes) -> list[list[str]]:
     elif name.endswith((".csv", ".txt")):
         text = content.decode("utf-8-sig", errors="replace")
         rows = [[c.strip() for c in r] for r in csv.reader(io.StringIO(text))]
+    elif name.endswith(".pdf"):
+        from app.importers.statement_files import StatementFileError, _open_pdf
+        try:
+            with _open_pdf(content) as pdf:
+                rows = [[re.sub(r"\s+", " ", str(c or "")).strip() for c in r]
+                        for page in pdf.pages for t in page.extract_tables() for r in t]
+        except StatementFileError as exc:
+            raise SheetError(str(exc)) from exc
+        if not rows:
+            raise SheetError("I couldn't find a table in that PDF. Use the app's Excel export if it has one.")
     else:
-        raise SheetError("Please use a .csv or .xlsx file.")
+        raise SheetError("Please use a .csv, .xlsx or .pdf file.")
     rows = [r for r in rows if any(c for c in r)]
+    # exports often start with a title or notes: start at the first row that looks like a header
+    for i, r in enumerate(rows[:15]):
+        try:
+            detect(r)
+        except SheetError:
+            continue
+        rows = rows[i:]
+        break
     if len(rows) < 2:
         raise SheetError("The file needs a header row and at least one row of data.")
     if len(rows) - 1 > MAX_ROWS:
@@ -78,10 +101,11 @@ def _map(header: list[str], wanted: dict[str, tuple[str, ...]]) -> dict[str, int
 def detect(header: list[str]) -> tuple[str, dict[str, int]]:
     items, parties = _map(header, ITEM_HEADERS), _map(header, PARTY_HEADERS)
     item_score = len(items) + (2 if "unit" in items else 0) + (1 if "stock" in items else 0)
-    party_score = len(parties) + (2 if "kind" in parties or "phone" in parties else 0) + (1 if "dues" in parties else 0)
-    if item_score >= party_score and "name" in items and ("unit" in items or "stock" in items):
+    party_score = len(parties) + (2 if "kind" in parties or "phone" in parties else 0) + \
+        (1 if any(k in parties for k in ("dues", "get", "give")) else 0)
+    if item_score > party_score and "name" in items and ("unit" in items or "stock" in items):
         return "items", items
-    if "name" in parties and ("kind" in parties or "phone" in parties or "dues" in parties):
+    if "name" in parties and any(k in parties for k in ("kind", "phone", "dues", "get", "give")):
         return "parties", parties
     raise SheetError("I couldn't tell what this file holds. Use the template: for items the columns are "
                      "Item, Unit, Stock, Reorder level; for people they are Name, Type, Phone, Old dues.")
@@ -116,6 +140,10 @@ def check_rows(book, filename: str, content: bytes) -> dict:
         try:
             if not name:
                 raise SheetError("no name")
+            if re.fullmatch(r"(grand )?totals?|sub ?total", name.strip().lower()):
+                res.update(status="skip", reason="total row")
+                results.append(res)
+                continue
             nm = L._clean_name(name)
             res["name"] = nm
             if nm.lower() in have:
@@ -123,13 +151,16 @@ def check_rows(book, filename: str, content: bytes) -> dict:
             elif nm.lower() in seen:
                 res.update(status="skip", reason="repeated in this file")
             elif kind == "items":
-                if not get(r, "unit"):
+                if "unit" not in cols:
+                    unit, note = "units", " (no unit column in the file, so counted in units)"
+                elif not get(r, "unit"):
                     raise SheetError("unit is missing (bags, cartons, kg…)")
-                unit = L._unit(get(r, "unit"))
+                else:
+                    unit, note = L._unit(get(r, "unit")), ""
                 stock, reorder = _dec(get(r, "stock"), "Stock"), _dec(get(r, "reorder"), "Reorder level")
                 new.append({"name": nm, "unit": unit, "qty": str(stock), "reorder": str(reorder),
                             "unit_note": get(r, "note")[:40]})
-                res["detail"] = f"{L._num(stock)} {unit}" + (f", reorder at {L._num(reorder)}" if reorder else "")
+                res["detail"] = f"{L._num(stock)} {unit}" + (f", reorder at {L._num(reorder)}" if reorder else "") + note
             else:
                 raw = get(r, "kind").lower()
                 k = ("supplier" if re.search(r"supp|vendor|seller|creditor", raw) else
@@ -138,9 +169,18 @@ def check_rows(book, filename: str, content: bytes) -> dict:
                     raise SheetError(f"type “{get(r, 'kind')}” should be customer or supplier")
                 phone = L._phone(get(r, "phone"))
                 dues = _dec(get(r, "dues"), "Old dues")
+                gets, gives = _dec(get(r, "get"), "Amount to get"), _dec(get(r, "give"), "Amount to give")
+                if gets and gives:
+                    raise SheetError("has amounts in both get and give columns")
+                if gets:
+                    k, dues = "customer", gets
+                elif gives:
+                    k, dues = "supplier", gives
+                elif ("get" in cols or "give" in cols) and "kind" not in cols:
+                    res["note"] = " (no balance and no type in the file, so added as a customer)"
                 new.append({"name": nm, "kind": k, "phone": phone, "dues": str(dues)})
                 res["detail"] = k + (f", owes you {L.inr(dues)}" if dues and k == "customer" else
-                                     f", you owe {L.inr(dues)}" if dues else "")
+                                     f", you owe {L.inr(dues)}" if dues else "") + res.pop("note", "")
             seen.add(nm.lower())
         except (SheetError, L.LedgerError) as exc:
             res.update(status="error", reason=str(exc).rstrip("."))
