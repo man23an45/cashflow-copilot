@@ -25,7 +25,7 @@ from app.chat.rules import RulesProvider
 from app.chat.tools import ToolRunner
 from app.ledger import book as ledger
 from app.ledger.sample import SAMPLE_BOOK
-from app.overview import build_overview, build_records
+from app.overview import build_insights, build_overview, build_records
 from app.store import TransactionStore
 
 MAX_STATEMENT_BYTES = 2 * 1024 * 1024        # per file
@@ -264,6 +264,12 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
         """Today screen: needs attention, recent entries, cash position. Read only."""
         book, store = _read_inputs(body, request)
         return build_overview(book, store.transactions, body.as_of, body.min_balance)
+
+    @api.post("/insights")
+    def insights_route(body: OverviewIn, request: Request) -> dict[str, Any]:
+        """Insights screen: trends and patterns from the owner's records. Read only."""
+        book, store = _read_inputs(body, request)
+        return build_insights(book, store.transactions, body.as_of, body.min_balance)
 
     @api.post("/records")
     def records_route(body: OverviewIn, request: Request) -> dict[str, Any]:

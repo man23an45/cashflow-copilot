@@ -149,3 +149,71 @@ def build_records(book: ledger.Book | None, store, as_of: date | None = None,
             "largest_in": run.get_largest_transactions("inflow", n=5),
         }
     return out
+
+
+# ---- Insights: patterns in the owner's own records (Notion #45) ------------------------
+# Every number here comes from the same tested ledger functions; nothing is estimated by
+# AI. Where there isn't enough history to say something, the section says so instead.
+def build_insights(book: ledger.Book | None, txs: list[Transaction], as_of: date | None = None,
+                   min_balance: Decimal | None = None) -> dict[str, Any]:
+    from datetime import timedelta
+    as_of = as_of or date.today()
+    out: dict[str, Any] = {"as_of": as_of.isoformat(), "has_book": book is not None, "week": None,
+                           "days": [], "top_items": [], "runs_out_soon": [], "slow_payers": [],
+                           "expenses_month": [], "cash": _cash(txs, min_balance)}
+    if book is None:
+        return out
+    book = ledger.effective(book)
+
+    def period(s: date, e: date) -> dict:
+        return ledger.sales_and_expenses(book, start=s, end=e, today=as_of)
+
+    # last 7 days, day by day, and this week vs the 7 days before
+    for i in range(6, -1, -1):
+        d = as_of - timedelta(days=i)
+        p = period(d, d)
+        out["days"].append({"date": d.isoformat(), "sales": p["sales_total"], "expenses": p["expenses_total"]})
+    this, prev = period(as_of - timedelta(days=6), as_of), period(as_of - timedelta(days=13), as_of - timedelta(days=7))
+    t1, t0 = Decimal(this["sales_total"]["value"]), Decimal(prev["sales_total"]["value"])
+    out["week"] = {"sales": this["sales_total"], "expenses": this["expenses_total"],
+                   "previous_sales": prev["sales_total"],
+                   "change_pct": (str(((t1 - t0) / t0 * 100).quantize(Decimal("1"))) if t0 > 0 else None),
+                   "paid_now": this["sales_paid_now"], "on_credit": this["sales_on_credit"]}
+
+    # what sells: quantity sold in the last 30 days, with days of stock left at that pace
+    since = as_of - timedelta(days=29)
+    sold: dict[str, Decimal] = {}
+    for m in book.movements:
+        if m.type == "sold" and since <= m.date <= as_of:
+            sold[m.sku] = sold.get(m.sku, Decimal("0")) + m.qty
+    for sku, qty in sorted(sold.items(), key=lambda kv: -kv[1]):
+        it = next((i for i in book.items if i.sku == sku), None)
+        if it is None:
+            continue
+        left = ledger.stock_of(book, sku)
+        per_day = qty / Decimal(30)
+        cover = int(left / per_day) if per_day > 0 else None
+        row = {"item": it.name, "unit": it.unit, "sold_30d": ledger._num(qty), "in_stock": ledger._num(left),
+               "days_left": cover}
+        if len(out["top_items"]) < 5:
+            out["top_items"].append(row)
+        if cover is not None and cover < 7:
+            out["runs_out_soon"].append(row)
+    out["runs_out_soon"].sort(key=lambda r: r["days_left"])
+
+    # who pays late: open customer invoices more than 15 days past due, by customer
+    late: dict[str, dict] = {}
+    for r in ledger.open_invoices(book, "sale", as_of=as_of):
+        if r["days_overdue"] > 15:
+            x = late.setdefault(r["party"], {"party": r["party"], "amount": Decimal("0"), "oldest_days": 0, "invoices": 0})
+            x["amount"] += Decimal(r["outstanding"]["value"])
+            x["oldest_days"] = max(x["oldest_days"], r["days_overdue"])
+            x["invoices"] += 1
+    out["slow_payers"] = [{**x, "amount": ledger._money(x["amount"])}
+                          for x in sorted(late.values(), key=lambda x: -x["amount"])]
+
+    # where the money went this month (recorded expenses)
+    month = period(as_of.replace(day=1), as_of)
+    out["expenses_month"] = month["expenses_by_category"]
+    out["expenses_month_total"] = month["expenses_total"]
+    return out

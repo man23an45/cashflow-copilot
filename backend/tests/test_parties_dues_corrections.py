@@ -179,3 +179,12 @@ def test_ai_tool_paths(book):
     runner = ToolRunner(TransactionStore(book=b))
     runner.prepare_entry("correction")                                              # no number: last entry
     assert runner.pending.data["reverses"] == "E0001"
+
+
+def test_old_dues_are_not_counted_as_sales(book):
+    """Found by the full-journey check: opening balances showed up as today's sales on credit."""
+    b = save(book, L.prepare_opening_due(book, "Ramesh", 8000), 1)
+    b = save(b, L.prepare_cash_sale(b, amount=3500), 2)
+    out = L.sales_and_expenses(b, "today")
+    assert out["sales_on_credit"]["value"] == "0.00" and out["sales_total"]["value"] == "3500.00"
+    assert L.balances_summary(b)["customers_owe_you"]["value"] == "103500.00"     # still owed: 95,500 + 8,000

@@ -3,7 +3,7 @@
 // One shell for every screen: the navigation sidebar on desktop, a top bar with
 // a navigation drawer below 64rem (DESIGN.md §10, phone rules). Asking is one tap
 // away from anywhere; the low-stock count always sits on Records.
-import { BookOpen, House, Menu, MessageSquare, SlidersHorizontal, X } from "lucide-react";
+import { BookOpen, House, Lightbulb, Menu, MessageSquare, SlidersHorizontal, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, type ReactNode } from "react";
@@ -18,6 +18,7 @@ const NAV = [
   { href: "/", label: t.nav.today, Icon: House, match: (p: string) => p === "/" },
   { href: "/chat", label: t.nav.chat, Icon: MessageSquare, match: (p: string) => p.startsWith("/chat") },
   { href: "/records/stock", label: t.nav.records, Icon: BookOpen, match: (p: string) => p.startsWith("/records") },
+  { href: "/insights", label: t.nav.insights, Icon: Lightbulb, match: (p: string) => p.startsWith("/insights") },
   { href: "/settings", label: t.nav.settings, Icon: SlidersHorizontal, match: (p: string) => p.startsWith("/settings") },
 ];
 

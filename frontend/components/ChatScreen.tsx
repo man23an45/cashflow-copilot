@@ -35,6 +35,8 @@ function chartFrom(calls: ToolCall[]) {
 export function ChatScreen() {
   const w = useWorkspace();
   const { messages, busy, ready, book, statements, provider, evidence, setEvidence } = w;
+  // a brand-new shop: suggest setting up, not questions about the sample shop's items
+  const newShop = !!book && (book.items.length === 0 || book.parties.length === 0);
   const endRef = useRef<HTMLDivElement>(null);
   const threadRef = useRef<HTMLDivElement>(null);
   const lastRef = useRef<HTMLLIElement>(null);
@@ -89,7 +91,7 @@ export function ChatScreen() {
                     <h3 id="check-heading">{t.today.check}</h3>
                     <p className="meta">{t.suggestions.checkHelp}</p>
                     <ul className="suggestions" aria-labelledby="check-heading">
-                      {[...t.suggestions.check, ...(statements.length ? t.suggestions.statement : [])].map((q) => (
+                      {(newShop ? t.suggestions.setupCheck : [...t.suggestions.check, ...(statements.length ? t.suggestions.statement : [])]).map((q) => (
                         <li key={q}>
                           <button type="button" className="chip" disabled={!ready || !book || busy} onClick={() => void w.ask(q)}>{q}</button>
                         </li>
@@ -100,7 +102,7 @@ export function ChatScreen() {
                     <h3 id="record-heading">{t.today.record}</h3>
                     <p className="meta">{t.suggestions.recordHelp}</p>
                     <ul className="suggestions" aria-labelledby="record-heading">
-                      {t.suggestions.record.map((q) => (
+                      {(newShop ? t.suggestions.setupRecord : t.suggestions.record).map((q) => (
                         <li key={q}>
                           <button type="button" className="chip" disabled={!ready || !book || busy} onClick={() => void w.ask(q)}>{q}</button>
                         </li>

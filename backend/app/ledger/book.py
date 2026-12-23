@@ -660,7 +660,8 @@ def sales_and_expenses(book: Book, period: str | None = "today", start: date | N
     s, e, label = _period(period, start, end, today)
     inside = lambda d: s <= d <= e  # noqa: E731
     counter = [c for c in book.cash_sales if inside(c.date)]
-    credit = [i for i in book.invoices if i.kind == "sale" and inside(i.date)]
+    # money owed from before (OB… invoices: old dues, imports) is a balance, not a sale
+    credit = [i for i in book.invoices if i.kind == "sale" and inside(i.date) and not i.id.startswith("OB")]
     exps = [x for x in book.expenses if inside(x.date)]
     by_method: dict[str, Decimal] = {}
     for c in counter:

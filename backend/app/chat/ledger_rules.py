@@ -46,7 +46,20 @@ REDIRECT = (
 )
 
 
+SETUP_HELP = (
+    "Let's set up your shop. Tell me what you have, the way you'd say it; each step shows a slip "
+    "and nothing is saved until you press Confirm:\n"
+    "- **Add item Sugar, 50 kg bags, 14 in stock, reorder at 10** (one line per item)\n"
+    "- **Add customer Sharma Stores 98765 43210** or **Add supplier Patel Traders**\n"
+    "- **Sharma Stores owes me ₹12,000 from before** for money owed from before\n"
+    "Have a list already? Use **Records → Import from a spreadsheet**. Then record sales, payments and "
+    "expenses in plain words or Hinglish, like **aaj 8500 ki bikri hui UPI se**."
+)
+
+
 def ledger_help(book) -> str:
+    if not book.items or not book.parties:
+        return SETUP_HELP
     item = book.items[0].name if book.items else "rice"
     cust = next((p.name for p in book.parties if p.kind == "customer"), "a customer")
     sup = next((p.name for p in book.parties if p.kind == "supplier"), "a supplier")

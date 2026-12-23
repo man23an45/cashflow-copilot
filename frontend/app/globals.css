@@ -656,3 +656,12 @@ dialog.evidence-dialog .evidence { width: 100%; height: 100%; box-sizing: border
   .composer .mic.is-listening { animation: mic-pulse 1.4s ease-in-out infinite; }
   @keyframes mic-pulse { 50% { box-shadow: 0 0 0 6px color-mix(in oklab, var(--color-error) 15%, transparent); } }
 }
+.import-table .num { text-align: right; font-variant-numeric: tabular-nums; }
+
+.import-table td:first-child:not(.num) { white-space: nowrap; }
+/* phones: the message box gets the full width; attach, mic and Send sit under it */
+@media (max-width: 30rem) {
+  .composer-row { flex-wrap: wrap; }
+  .composer-row textarea { flex-basis: 100%; order: -1; }
+  .composer-row .send { margin-left: auto; }
+}

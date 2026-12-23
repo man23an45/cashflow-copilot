@@ -203,6 +203,19 @@ export type Records = {
   cash: null | Record<string, Record<string, unknown>>;
 };
 
+type ItemPace = { item: string; unit: string; sold_30d: string; in_stock: string; days_left: number | null };
+export type Insights = {
+  as_of: string; has_book: boolean;
+  week: null | { sales: Money; expenses: Money; previous_sales: Money; change_pct: string | null; paid_now: Money; on_credit: Money };
+  days: { date: string; sales: Money; expenses: Money }[];
+  top_items: ItemPace[]; runs_out_soon: ItemPace[];
+  slow_payers: { party: string; amount: Money; oldest_days: number; invoices: number }[];
+  expenses_month: { category: string; amount: Money }[]; expenses_month_total?: Money;
+};
+export function insights(body: ReadBody): Promise<Insights> {
+  return request("/api/insights", { method: "POST", headers: { "Content-Type": "application/json" }, body: readBody(body) });
+}
+
 export function records(body: ReadBody): Promise<Records> {
   return request("/api/records", { method: "POST", headers: { "Content-Type": "application/json" }, body: readBody(body) });
 }

@@ -207,7 +207,7 @@ function Setup({ counts }: { counts: NonNullable<Overview["counts"]> }) {
         ))}
         <li>
           <span className="setup-label">{t.setup.statement}</span>
-          <Link className="btn btn-secondary btn-sm" href="/records/cash">{t.today.addStatement}</Link>
+          <Link className="btn btn-secondary btn-sm" href="/records/cash" aria-label={t.setup.statementAction}>{t.setup.add}</Link>
         </li>
       </ol>
     </section>
@@ -342,7 +342,7 @@ function TodayContent() {
                         busy={w.busy} rows={2} onFiles={(f) => void w.onFiles(f)} uploading={w.uploading} />
             </div>
             {w.notice && <p className="status-error" role="alert" style={{ margin: 0 }}>{w.notice}</p>}
-            <div className="prompt-groups">
+            {!(o?.counts && (o.counts.items === 0 || o.counts.parties === 0)) && <div className="prompt-groups">
               <div className="prompt-group">
                 <h3 id="t-check">{t.today.check}</h3>
                 <ul className="suggestions" aria-labelledby="t-check">
@@ -359,7 +359,7 @@ function TodayContent() {
                   ))}
                 </ul>
               </div>
-            </div>
+            </div>}
           </section>
 
           {!o && !w.overviewError && <p className="meta" role="status">{t.today.loading}</p>}
