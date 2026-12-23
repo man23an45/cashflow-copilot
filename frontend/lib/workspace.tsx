@@ -38,6 +38,8 @@ export type Account =
 export type Settings = { theme: Theme; minBalance: number | null };
 
 const STORE_KEY = "cashflow-copilot:v1";
+const CARRIED_KEY = "cashflow-copilot:statements-offered";
+const SAMPLE_STATEMENT = /^sample-statement/i;
 const DRAFT_KEY = "cashflow-copilot:draft";
 const BOOK_KEY = "cashflow-copilot:book:v1";
 const SETTINGS_KEY = "cashflow-copilot:settings:v1";
@@ -98,6 +100,9 @@ type Ctx = {
   evidence: number | null;           // index of the answer whose figures are shown
   setEvidence: (i: number | null) => void;
   focusComposer: number;             // bumps when a screen hands the composer focus
+  deviceStatements: Statement[];     // real statements uploaded on this device before signing in
+  keepDeviceStatements: () => Promise<void>;
+  dismissDeviceStatements: () => void;
 };
 
 const WorkspaceContext = createContext<Ctx | null>(null);
@@ -430,6 +435,36 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const closeUndo = useCallback(() => setUndo(null), []);
 
   const canSave = account.status !== "signed" || account.role === "owner" || account.role === "staff";
+  // Bank statements a person uploaded here as a guest are real data; offer to keep
+  // them with their shop once, after signing in. (The guest book itself is the
+  // made-up sample shop, so it is never copied into a real account.)
+  const [offerTick, setOfferTick] = useState(0);
+  const deviceStatements = useMemo<Statement[]>(() => {
+    const shop = account.status === "signed" ? account.shopId : null;
+    if (!shop) return [];
+    if (read<string[]>(CARRIED_KEY, []).includes(shop)) return [];
+    const local = read<{ statements: Statement[] }>(STORE_KEY, { statements: [] }).statements ?? [];
+    return local.filter((st) => !SAMPLE_STATEMENT.test(st.name) && !statements.some((x) => x.name === st.name));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [account, statements, offerTick]);
+  const markOffered = useCallback(() => {
+    const shop = account.status === "signed" ? account.shopId : null;
+    if (!shop) return;
+    write(CARRIED_KEY, [...read<string[]>(CARRIED_KEY, []), shop]);
+    setOfferTick((n) => n + 1);
+  }, [account]);
+  const keepDeviceStatements = useCallback(async () => {
+    const list = deviceStatements;
+    try {
+      for (const st of list) await saveStatement(st.name, st.text);
+      setStatements((l) => [...l, ...list.filter((st) => !l.some((x) => x.name === st.name))]);
+      setAnnounce(t.setup.keptStatements(list.length));
+      markOffered();
+    } catch {
+      setNotice(t.setup.keepFailed);
+    }
+  }, [deviceStatements, markOffered]);
+
   const value = useMemo<Ctx>(() => ({
     account, canSave, signOut, createShop, switchShop,
     ready, book, statements, messages, input, setInput, busy, uploading, notice, provider, hybrid, badge,
@@ -437,7 +472,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     lowCount: overview?.attention?.low_stock_count ?? 0,
     ask, prefill, confirm, cancel, onFiles, useSample, removeStatements, newConversation, resetBook,
     announce, setAnnounce, undo, closeUndo, evidence, setEvidence, focusComposer,
-  }), [ready, book, statements, messages, input, busy, uploading, notice, provider, hybrid, badge, settings,
+    deviceStatements, keepDeviceStatements, dismissDeviceStatements: markOffered,
+  }), [deviceStatements, keepDeviceStatements, markOffered, ready, book, statements, messages, input, busy, uploading, notice, provider, hybrid, badge, settings,
        updateSettings, setBusinessName, overview, overviewError, refreshOverview, ask, prefill, confirm, cancel,
        onFiles, useSample, removeStatements, newConversation, resetBook, announce, undo, closeUndo, evidence,
        focusComposer, account, canSave, signOut, createShop, switchShop]);

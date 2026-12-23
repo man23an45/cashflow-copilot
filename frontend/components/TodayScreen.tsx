@@ -186,6 +186,51 @@ function SoFar({ d }: { d: NonNullable<Overview["today"]> }) {
   );
 }
 
+function Setup({ counts }: { counts: NonNullable<Overview["counts"]> }) {
+  const { prefill } = useWorkspace();
+  const steps = [
+    { key: "items", label: t.setup.items, example: t.setup.itemsExample, done: counts.items, word: t.setup.itemsWord },
+    { key: "parties", label: t.setup.parties, example: t.setup.partiesExample, done: counts.parties, word: t.setup.partiesWord },
+    { key: "dues", label: t.setup.dues, example: t.setup.duesExample, done: 0, word: "" },
+  ];
+  return (
+    <section className="section" aria-labelledby="setup-h">
+      <h2 id="setup-h">{t.setup.title}</h2>
+      <p className="secondary">{t.setup.lede}</p>
+      <ol className="setup-steps">
+        {steps.map((st) => (
+          <li key={st.key} className={st.done ? "is-done" : undefined}>
+            <span className="setup-label">{st.label}{st.done ? <span className="sub">{t.setup.done(st.done, st.word)}</span> : null}</span>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={() => prefill(st.example)}
+                    aria-label={`${t.setup.tryIt}: ${st.example}`}>{t.setup.tryIt}</button>
+          </li>
+        ))}
+        <li>
+          <span className="setup-label">{t.setup.statement}</span>
+          <Link className="btn btn-secondary btn-sm" href="/records/cash">{t.today.addStatement}</Link>
+        </li>
+      </ol>
+    </section>
+  );
+}
+
+function CarryStatements() {
+  const w = useWorkspace();
+  const a = w.account;
+  if (!w.deviceStatements.length || a.status !== "signed") return null;
+  const shop = a.shops.find((s) => s.id === a.shopId)?.name ?? "";
+  return (
+    <section className="section notice-card" aria-labelledby="carry-h">
+      <h2 id="carry-h">{t.setup.carryTitle}</h2>
+      <p>{t.setup.carry(w.deviceStatements.length, shop)}</p>
+      <div style={{ display: "flex", gap: "var(--space-3)", flexWrap: "wrap" }}>
+        <button type="button" className="btn btn-primary btn-sm" onClick={() => void w.keepDeviceStatements()}>{t.setup.keep}</button>
+        <button type="button" className="btn btn-secondary btn-sm" onClick={w.dismissDeviceStatements}>{t.setup.notNow}</button>
+      </div>
+    </section>
+  );
+}
+
 function Recent({ entries }: { entries: Overview["recent_entries"] }) {
   const { prefill } = useWorkspace();
   return (
@@ -323,6 +368,8 @@ function TodayContent() {
               {t.today.error} <button type="button" className="btn btn-secondary btn-sm" onClick={w.refreshOverview}>{t.today.retry}</button>
             </p>
           )}
+          <CarryStatements />
+          {o?.counts && (o.counts.items === 0 || o.counts.parties === 0) && <Setup counts={o.counts} />}
           {o?.attention && <Attention o={o.attention} />}
           {o?.today && <SoFar d={o.today} />}
           {o && <Cash c={o.cash} />}

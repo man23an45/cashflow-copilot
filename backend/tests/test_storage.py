@@ -310,3 +310,23 @@ def test_old_dues_new_party_and_correction_are_stored(client, world, dburl):
     assert "Ramesh" not in r["reply"]                         # cancelled: not counted, but not deleted either
     recs = client.post("/api/records", json={"business_id": shop}, headers=h).json()
     assert {e["id"]: e["reversed_by"] for e in recs["entries"]}[due] is not None
+
+
+def test_new_empty_shop_is_set_up_from_chat(client, world, dburl):
+    h = _h(world["a"])
+    with psycopg.connect(dburl, autocommit=True) as c:
+        shop = c.execute("insert into businesses (owner_id, name) values (%s, 'Anita Stores') returning id",
+                         (world["a"],)).fetchone()[0]
+    shop = str(shop)
+    for msg in ("Add item Jaggery, 30 kg bags, 14 in stock, reorder at 10", "Add customer Sharma Stores 98765 43210",
+                "Sold 4 bags of jaggery to Sharma Stores at ₹1,500 each"):
+        pending = client.post("/api/chat", json={"message": msg, "business_id": shop}, headers=h).json()["pending"]
+        assert pending, msg
+        assert client.post("/api/ledger/confirm", json={"business_id": shop, "pending": pending}, headers=h).status_code == 200
+    o = client.post("/api/overview", json={"business_id": shop}, headers=h).json()
+    assert o["counts"]["items"] == 1 and o["counts"]["parties"] == 1
+    r = client.post("/api/chat", json={"message": "kitna jaggery bacha hai", "business_id": shop}, headers=h).json()
+    assert "10 bags" in r["reply"]                                              # 14 - 4, reloaded from Postgres
+    with psycopg.connect(dburl) as c:
+        assert c.execute("select type, qty::text from movements where business_id = %s order by id",
+                         (shop,)).fetchall() == [("opening", "14.000"), ("sold", "4.000")]

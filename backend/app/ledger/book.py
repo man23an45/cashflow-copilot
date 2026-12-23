@@ -32,6 +32,7 @@ class Item(BaseModel):
     unit_note: str = ""               # e.g. "25 kg each"
     reorder_level: Decimal
     aliases: list[str] = Field(default_factory=list)
+    added_by: str = ""                # entry that added this item from the chat ("" = set up with the book)
 
 
 class Party(BaseModel):
@@ -135,7 +136,7 @@ class Pending(BaseModel):
     """A validated entry waiting for the user's Confirm."""
     id: str
     action: Literal["receive_goods", "sell_goods", "payment_in", "payment_out", "cash_sale", "expense",
-                    "add_party", "opening_due", "correction"]
+                    "add_party", "opening_due", "correction", "add_item"]
     summary: str                      # what the user sees before confirming
     lines: list[str]                  # the summary as bullet lines
     data: dict                        # exactly what will be saved
@@ -701,6 +702,7 @@ def effective(book: Book) -> Book:
     b.cash_sales = [c for c in b.cash_sales if keep(c)]
     b.expenses = [x for x in b.expenses if keep(x)]
     b.parties = [p for p in b.parties if p.added_by not in gone]
+    b.items = [i for i in b.items if i.added_by not in gone]
     return b
 
 
@@ -802,6 +804,8 @@ def prepare_correction(book: Book, entry_id: str, reason: str = "") -> Pending:
     e = _entry(book, entry_id)
     if e.action == "correction":
         raise LedgerError(f"{e.id} is itself a correction. To undo it, record the original entry again.")
+    if e.action == "import_rows":
+        raise LedgerError(f"{e.id} is a spreadsheet import. Use Undo import in Records instead.")
     if (by := reversed_by(book).get(e.id)):
         raise LedgerError(f"{e.id} was already cancelled by {by}.")
     cur = effective(book)
@@ -814,12 +818,18 @@ def prepare_correction(book: Book, entry_id: str, reason: str = "") -> Pending:
             if _owned_by(al.invoice, e.id) and not _owned_by(p.id, e.id):
                 raise LedgerError(f"Payment {p.id} is applied to {al.invoice} from {e.id}. "
                                   f"Cancel that payment first.")
+    item_added = next((i for i in cur.items if i.added_by == e.id), None)
+    if item_added and any(m.sku == item_added.sku and not _owned_by(m.id, e.id) for m in cur.movements):
+        raise LedgerError(f"{item_added.name} already has stock entries, so the entry that added it can't be cancelled.")
     added = next((p for p in cur.parties if p.added_by == e.id), None)
     if added and any(x.party == added.name for x in [*cur.movements, *cur.invoices, *cur.payments]
                      if not _owned_by(x.id, e.id)):
         raise LedgerError(f"{added.name} already has other entries, so the entry that added them can't be cancelled.")
     lines = [f"Cancels: {e.id} ({e.summary.split(';')[0]})"]
     for it in cur.items:
+        if it is item_added:
+            lines.append(f"Removes {it.name} from your items")
+            continue
         b0, b1 = stock_of(cur, it.sku), stock_of(after, it.sku)
         if b1 < 0:
             raise LedgerError(f"Cancelling {e.id} would leave {it.name} below zero. Record a stock correction instead.")
@@ -844,6 +854,59 @@ def prepare_correction(book: Book, entry_id: str, reason: str = "") -> Pending:
     return _pending("correction", lines, {"reverses": e.id, "reason": reason.strip()[:80],
                                           "date": date.today().isoformat()},
                     headline=f"Cancelled {e.id}")
+
+
+UNIT_PLURALS = {"carton": "cartons", "bag": "bags", "tin": "tins", "pack": "packs", "packet": "packets",
+                "box": "boxes", "case": "cases", "sack": "sacks", "kg": "kg", "kgs": "kg", "kilo": "kg",
+                "kilogram": "kg", "litre": "litres", "liter": "litres", "ltr": "litres", "unit": "units",
+                "piece": "pieces", "pcs": "pieces", "nos": "pieces", "bottle": "bottles", "dozen": "dozen",
+                "jar": "jars", "pouch": "pouches", "bundle": "bundles", "roll": "rolls", "tray": "trays"}
+
+
+def _unit(u: str) -> str:
+    w = (u or "").strip().lower().rstrip(".")
+    if not w:
+        raise LedgerError("What unit do you count it in: bags, cartons, tins, kg, pieces…?")
+    if w in UNIT_PLURALS.values():
+        return w
+    if w in UNIT_PLURALS:
+        return UNIT_PLURALS[w]
+    if w.endswith("s") and w[:-1] in UNIT_PLURALS:
+        return UNIT_PLURALS[w[:-1]]
+    if not re.fullmatch(r"[a-z]{2,20}", w):
+        raise LedgerError("Please give the unit as one word, like bags, cartons or kg.")
+    return w
+
+
+def _sku(book: Book, name: str) -> str:
+    base = re.sub(r"[^A-Z0-9]+", "", name.upper())[:10] or "ITEM"
+    sku, n = base, 2
+    while any(i.sku == sku for i in book.items):
+        sku, n = f"{base[:8]}{n}", n + 1
+    return sku
+
+
+def prepare_add_item(book: Book, name: str, unit: str, qty=0, reorder=0, unit_note: str = "",
+                     on: str | date | None = None) -> Pending:
+    """A new item, with the stock in hand right now (opening stock) and when to reorder."""
+    nm = _clean_name(name)
+    if any(i.name.lower() == nm.lower() or nm.lower() in [a.lower() for a in i.aliases] for i in book.items):
+        raise LedgerError(f"You already have {nm} in your items.")
+    u = _unit(unit)
+    try:
+        q = Decimal(str(qty or 0))
+        r = Decimal(str(reorder or 0))
+    except Exception:  # noqa: BLE001
+        raise LedgerError("Please give the stock and reorder level as numbers.")
+    if q < 0 or r < 0:
+        raise LedgerError("Stock and reorder level can't be negative.")
+    day = _on(on)
+    lines = [f"New item: {nm}", f"Counted in: {u}" + (f" ({unit_note})" if unit_note else ""),
+             f"Stock in hand now: {_num(q)} {u}", f"Reorder when below: {_num(r)} {u}" if r else
+             "Reorder level: not set (you won't get low-stock alerts for it)"]
+    data = {"name": nm, "unit": u, "unit_note": unit_note.strip()[:40], "qty": str(q), "reorder": str(r),
+            "sku": _sku(book, nm), "date": day.isoformat()}
+    return _pending("add_item", lines, data, headline=f"Added item {nm} ({_num(q)} {u})")
 
 
 DUPLICATE_WINDOW = timedelta(minutes=10)
@@ -906,6 +969,15 @@ def commit(book: Book, pending: Pending, now: datetime | None = None) -> tuple[B
         if _known(view, d["name"]):
             raise LedgerError(f"{d['name']} is already in your book.")
         new.parties.append(Party(name=d["name"], kind=d["kind"], phone=d.get("phone", ""), added_by=entry_id))
+    elif pending.action == "add_item":
+        if any(i.name.lower() == d["name"].lower() for i in view.items):
+            raise LedgerError(f"{d['name']} is already in your items.")
+        sku = d["sku"] if not any(i.sku == d["sku"] for i in new.items) else _sku(new, d["name"])
+        new.items.append(Item(sku=sku, name=d["name"], unit=d["unit"], unit_note=d.get("unit_note", ""),
+                              reorder_level=Decimal(d["reorder"]), added_by=entry_id))
+        if Decimal(d["qty"]) > 0:
+            new.movements.append(Movement(id=entry_id, date=day, type="opening", sku=sku, qty=Decimal(d["qty"]),
+                                          note="Stock in hand when added"))
     elif pending.action == "opening_due":
         if d.get("new_party"):
             if _known(view, d["party"]):

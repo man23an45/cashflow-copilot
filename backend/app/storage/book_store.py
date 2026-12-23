@@ -48,7 +48,8 @@ def load_book(cur: psycopg.Cursor, business_id: str) -> ledger.Book:
         raise LookupError("business not found")
     q = lambda sql: (cur.execute(sql, (business_id,)), cur.fetchall())[1]  # noqa: E731
     items = [ledger.Item(sku=r["sku"], name=r["name"], unit=r["unit"], unit_note=r["unit_note"],
-                         reorder_level=_d(r["reorder_level"]), aliases=r["aliases"])
+                         reorder_level=_d(r["reorder_level"]), aliases=r["aliases"],
+                         added_by=r["entry_id"] if r["entry_id"] and r["entry_id"].startswith("E") else "")
              for r in q("select * from public.items where business_id = %s order by created_at, sku")]
     parties = [ledger.Party(name=r["name"], kind=r["kind"], phone=r["phone"],
                             added_by=r["entry_id"] if r["entry_id"] and r["entry_id"].startswith("E") else "")

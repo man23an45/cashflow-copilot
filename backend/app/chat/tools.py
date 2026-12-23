@@ -202,12 +202,13 @@ LEDGER_TOOLS: list[dict[str, Any]] = [
                     "amount and category), add_party (a new customer or supplier: party, kind, phone), "
                     "opening_due (money owed from before they started using the app: party, amount, direction "
                     "owes_you or you_owe; adds the party if new), correction (cancel a saved entry: entry, e.g. "
-                    "E0003; nothing is deleted). Leave item empty if the user didn't name it. Never call it for "
+                    "E0003; nothing is deleted), add_item (a new item: item name, unit, quantity in hand now, "
+                    "reorder level). Leave item empty if the user didn't name it. Never call it for "
                     "questions or plans (\"can I afford\", \"what if\", \"should I\").",
      "input_schema": {"type": "object", "properties": {
          "action": {"type": "string", "enum": ["receive_goods", "sell_goods", "payment_in", "payment_out",
                                                     "cash_sale", "expense", "add_party", "opening_due",
-                                                    "correction"]},
+                                                    "correction", "add_item"]},
          "item": {"type": "string"}, "quantity": {"type": "number"},
          "unit": {"type": "string", "description": "Unit the user said, e.g. cartons, bags, kg."},
          "party": {"type": "string", "description": "Supplier or customer name."},
@@ -221,6 +222,8 @@ LEDGER_TOOLS: list[dict[str, Any]] = [
          "direction": {"type": "string", "enum": ["owes_you", "you_owe"], "description": "For opening_due."},
          "entry": {"type": "string", "description": "Entry number to cancel, for correction (e.g. E0003)."},
          "reason": {"type": "string", "description": "Why it is being cancelled, for correction."},
+         "reorder": {"type": "number", "description": "For add_item: reorder when stock falls below this."},
+         "unit_note": {"type": "string", "description": "For add_item, e.g. '50 kg each'."},
          "rate": {"type": "number", "description": "Price per unit, only if the user gave one."},
          "invoice": {"type": "string"}, "date": {"type": "string", "description": "YYYY-MM-DD; default today."}},
          "required": ["action"]}},
@@ -427,7 +430,8 @@ class ToolRunner:
                       rate: float | None = None, invoice: str | None = None,
                       date: str | None = None, method: str | None = None,
                       category: str = "", kind: str = "", phone: str = "", direction: str = "owes_you",
-                      entry: str = "", reason: str = "") -> dict[str, Any]:
+                      entry: str = "", reason: str = "", reorder: float | None = None,
+                      unit_note: str = "") -> dict[str, Any]:
         from app.ledger import book as L
         b = self._book()
         if action in ("receive_goods", "sell_goods"):
@@ -443,6 +447,8 @@ class ToolRunner:
             p = L.prepare_payment(b, party, amount, "in" if action == "payment_in" else "out", invoice, date)
         elif action == "cash_sale":
             p = L.prepare_cash_sale(b, amount, item or "", quantity, unit, rate, method or "cash", party, date)
+        elif action == "add_item":
+            p = L.prepare_add_item(b, item, unit or "", quantity or 0, reorder or 0, unit_note, date)
         elif action == "add_party":
             p = L.prepare_add_party(b, party, kind, phone)
         elif action == "opening_due":

@@ -169,6 +169,33 @@ def ledger_reply(provider, question: str) -> Reply | None:
         return _slip({"action": "correction", "entry": ent.group(1).upper() if ent else "",
                       "reason": ""})
 
+    # ---- a new item with its stock in hand: "Add item Sugar, 50 kg bags, 14 in stock, reorder at 10" ----
+    newi = re.search(r"\badd\s+(.+?)\s+as\s+(?:a\s+)?new\s+item\b(.*)$", question, re.IGNORECASE) or \
+        re.search(r"\b(?:add|new|naya|nayi|nya)\b.{0,10}?\bitem\b[\s:,-]*(.*)$", question, re.IGNORECASE)
+    if newi and not asking and money is None:
+        rest = " ".join(g for g in newi.groups() if g)
+        units = UNITS + r"|bottles?|dozens?|jars?|pouch(?:es)?|bundles?|rolls?|trays?"
+        note_m = re.search(r"(\d+(?:\.\d+)?\s*(?:kg|kgs|g|gm|gms|grams?|l|litres?|liters?|ml))\s*(?:each\s+)?"
+                           rf"(?=({units})\b)", rest, re.IGNORECASE)
+        unit_note = f"{note_m.group(1).replace('kgs', 'kg')} each" if note_m else ""
+        scan = rest[:note_m.start()] + " " * (note_m.end() - note_m.start()) + rest[note_m.end():] if note_m else rest
+        name = re.split(rf"[,:;(]|\s+-\s+|\s\d|\s(?:{units})\b|\s(?:hai|hain)\b", " " + scan.strip(), maxsplit=1,
+                        flags=re.IGNORECASE)[0].strip()
+        reorder_m = re.search(r"reorder\s*(?:at|level|when below|below|point)?\s*(?:is|of|:)?\s*(\d+(?:\.\d+)?)", scan, re.IGNORECASE)
+        scan2 = scan[:reorder_m.start()] + scan[reorder_m.end():] if reorder_m else scan
+        unit_m = re.search(rf"\b({units})\b", scan2, re.IGNORECASE)
+        qty_m2 = re.search(rf"(\d+(?:\.\d+)?)\s*(?:{units})?\s*(?:in stock|stock|hai|hain|have|left|in hand|opening)?",
+                           scan2[len(name):] if scan2.strip().startswith(name) else scan2, re.IGNORECASE)
+        if not name:
+            return Reply("What's the item called? For example **Add item Sugar, 50 kg bags, 14 in stock, reorder at 10**.",
+                         calls, confident=False)
+        if not unit_m:
+            return Reply(f"What do you count {name} in: bags, cartons, tins, kg, pieces? For example **Add item {name}, "
+                         f"cartons, 20 in stock, reorder at 5**.", calls, confident=False)
+        return _slip({"action": "add_item", "item": name, "unit": unit_m.group(1),
+                      "quantity": float(qty_m2.group(1)) if qty_m2 else 0,
+                      "reorder": float(reorder_m.group(1)) if reorder_m else 0, "unit_note": unit_note})
+
     # ---- a new customer or supplier: "Add customer Ramesh Kumar 98765 43210" ----------------------
     newp = re.search(r"\b(add|new|naya|nayi|nya)\b.{0,12}?\b(customer|supplier|grahak|vendor|party)\b"
                      r"(?:\s+(?:called|named|hai|is))?[\s:,-]*(.*)$", question, re.IGNORECASE)
