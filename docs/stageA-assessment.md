@@ -155,3 +155,18 @@ This changes one earlier decision: Hindi is no longer "kept ready, not built". H
 **Phase 5 (pilot):** owner switches on accounts (Supabase, Vercel settings, website project, email sender), picks a paid AI tier, reviews the privacy notice and recruits 5–10 shops. Build before the pilot: cash sales and expenses, Hinglish understanding, new parties and old dues from chat, WhatsApp reminder share, shop setup and guest-record import.
 
 **Phase 6 (v1, ordered by the pilot review):** voice input, UPI/PDF statements and Khatabook/Vyapar exports, spreadsheet import, staff invites and phone sign-in, Insights and the full-journey check (Stages F–G). The Notion board (tasks #32–#47) tracks each item.
+
+## 12. Development phase complete (2026-12-23)
+
+Built, tested and pushed (CI green): cash sales and expenses (#36), Hinglish with 65 tested phrasings and
+Hindi voice (#37, #41), new parties, old dues and corrections (#38), WhatsApp reminder share (#39), shop
+setup (#40), spreadsheet import with preview and undo (#43), Insights (#45), staff and accountant invites
+(#47). Migrations 0003–0005 added. A full journey on a fresh Postgres passed 43/43 checks and found one bug
+(old dues counted as sales), now fixed with a test.
+
+Decision recorded: guest records are not copied into real accounts, because guest mode runs on the made-up
+sample shop; real bank statements uploaded as a guest are offered to the shop instead.
+
+Waiting on the owner: Supabase project with migrations 0001–0005 (#32), website Vercel project (#33), paid AI
+tier (#26), masked statements and exports (#13), SMS provider for phone sign-in, privacy review (#35),
+pilot shops (#34). Then live sign-up testing and the pilot.
