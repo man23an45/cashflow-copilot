@@ -119,6 +119,24 @@ export function confirmEntry(book: Book, pending: Pending): Promise<{ book: Book
   });
 }
 
+export type ImportPreview = {
+  kind: "items" | "parties";
+  rows: { row: number; name: string; status: "new" | "skip" | "error"; reason: string; detail?: string }[];
+  counts: { new: number; skip: number; error: number };
+  pending: Pending | null;
+  reply: string;
+};
+
+/** Check a spreadsheet against the book. Saves nothing; returns per-row status and one slip. */
+export function importPreview(book: Book | null, filename: string, contentB64: string): Promise<ImportPreview> {
+  return request("/api/import/preview", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(signed ? { filename, content_b64: contentB64, business_id: signed.businessId }
+                                : { filename, content_b64: contentB64, book }),
+  });
+}
+
 // ---- Today and Records (read only; every figure computed by the backend) -----------
 
 export type Overview = {

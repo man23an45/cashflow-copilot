@@ -66,6 +66,13 @@ class ConfirmIn(BaseModel):
     business_id: str | None = None
 
 
+class ImportIn(BaseModel):
+    filename: str = Field(max_length=200)
+    content_b64: str = Field(max_length=3_000_000)          # ~2 MB file, base64
+    book: dict | None = None                                 # guest: the browser's book
+    business_id: str | None = None                           # signed in: the shop to import into
+
+
 class StatementSaveIn(BaseModel):
     business_id: str
     name: str = Field(min_length=1, max_length=200)
@@ -251,6 +258,42 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
         """Records screens: stock, parties and dues, entries log, statements and cash. Read only."""
         book, store = _read_inputs(body, request)
         return build_records(book, store, body.as_of, body.min_balance)
+
+    @api.post("/import/preview")
+    def import_preview(body: ImportIn, request: Request) -> dict[str, Any]:
+        """Check a spreadsheet of items or customers/suppliers against the book. Saves nothing:
+        returns every row's status and, if there are new rows, one import slip for Confirm."""
+        import base64
+        import binascii
+
+        from app.importers.sheet import SheetError, check_rows
+        user = _signed_user(request)
+        if user is not None:
+            from app.storage import book_store, db
+            with db.as_user(user.id, user.email) as cur:
+                _member(cur, body.business_id, write=True)
+                book = book_store.load_book(cur, body.business_id)
+        elif body.book is not None:
+            book = ledger.Book.model_validate(body.book)
+        else:
+            raise HTTPException(400, "No book to import into.")
+        try:
+            content = base64.b64decode(body.content_b64, validate=True)
+        except (binascii.Error, ValueError) as exc:
+            raise HTTPException(400, "The file didn't arrive correctly. Please try again.") from exc
+        try:
+            result = check_rows(ledger.effective(book), body.filename, content)
+        except SheetError as exc:
+            raise HTTPException(400, str(exc)) from exc
+        c = result["counts"]
+        what = "items" if result["kind"] == "items" else "customers and suppliers"
+        pending = ledger.prepare_import(ledger.effective(book), result["kind"], result["new"], body.filename) \
+            if result["new"] else None
+        reply = (f"I checked **{body.filename}**: {c['new']} new {what} to add, {c['skip']} skipped "
+                 f"(already in your book or repeated), {c['error']} with a problem."
+                 + (" Please check the slip. **Nothing is saved until you press Confirm.**" if pending else
+                    " There's nothing new to add."))
+        return {**result, "pending": pending, "reply": reply}
 
     # ---- signed-in only ----------------------------------------------------------
     def _need_user(request: Request):

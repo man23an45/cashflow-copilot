@@ -16,7 +16,7 @@ import type { SlipState } from "@/components/EntrySlip";
 import type { Undo } from "@/components/UndoToast";
 import {
   ApiError, chatHistory, clearChat, confirmEntry, health, me as fetchMe, overview as fetchOverview, parseStatement,
-  removeShopStatements, sampleBook, sampleStatement, saveStatement, sendMessage, setSigned, shopBook,
+  removeShopStatements, sampleBook, sampleStatement, saveStatement, type ImportPreview, sendMessage, setSigned, shopBook,
   type Book, type Overview, type Pending, type Shop, type Statement, type ToolCall, type Turn,
 } from "@/lib/api";
 import { accountsEnabled, getSupabase } from "@/lib/supabase";
@@ -100,6 +100,7 @@ type Ctx = {
   evidence: number | null;           // index of the answer whose figures are shown
   setEvidence: (i: number | null) => void;
   focusComposer: number;             // bumps when a screen hands the composer focus
+  stageImport: (preview: ImportPreview) => void;   // hands the import slip to Chat for Confirm
   deviceStatements: Statement[];     // real statements uploaded on this device before signing in
   keepDeviceStatements: () => Promise<void>;
   dismissDeviceStatements: () => void;
@@ -465,6 +466,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     }
   }, [deviceStatements, markOffered]);
 
+  // Spreadsheet import: the slip is shown in Chat, the one place entries are confirmed.
+  const stageImport = useCallback((p: ImportPreview) => {
+    if (!p.pending) return;
+    setMessages((m) => [...m, { role: "assistant", text: p.reply, toolCalls: [], mode: "free", pending: p.pending,
+                                pendingState: "open" } as Message]);
+    router.push("/chat");
+  }, [router]);
+
   const value = useMemo<Ctx>(() => ({
     account, canSave, signOut, createShop, switchShop,
     ready, book, statements, messages, input, setInput, busy, uploading, notice, provider, hybrid, badge,
@@ -472,8 +481,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     lowCount: overview?.attention?.low_stock_count ?? 0,
     ask, prefill, confirm, cancel, onFiles, useSample, removeStatements, newConversation, resetBook,
     announce, setAnnounce, undo, closeUndo, evidence, setEvidence, focusComposer,
-    deviceStatements, keepDeviceStatements, dismissDeviceStatements: markOffered,
-  }), [deviceStatements, keepDeviceStatements, markOffered, ready, book, statements, messages, input, busy, uploading, notice, provider, hybrid, badge, settings,
+    deviceStatements, keepDeviceStatements, dismissDeviceStatements: markOffered, stageImport,
+  }), [stageImport, deviceStatements, keepDeviceStatements, markOffered, ready, book, statements, messages, input, busy, uploading, notice, provider, hybrid, badge, settings,
        updateSettings, setBusinessName, overview, overviewError, refreshOverview, ask, prefill, confirm, cancel,
        onFiles, useSample, removeStatements, newConversation, resetBook, announce, undo, closeUndo, evidence,
        focusComposer, account, canSave, signOut, createShop, switchShop]);

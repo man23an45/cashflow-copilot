@@ -71,7 +71,7 @@ def test_empty_shop_set_up_end_to_end():
 def test_cancel_add_item_only_while_unused():
     b = save(L.Book(), L.prepare_add_item(L.Book(), "Jaggery", "bags", 14, 10), 1)
     p = L.prepare_correction(b, "E0001")
-    assert "Removes Jaggery from your items" in p.lines
+    assert "Removes from your items: Jaggery" in p.lines
     b2 = save(b, L.prepare_cash_sale(b, item="jaggery", qty=2, rate=1500), 2)
     with pytest.raises(L.LedgerError, match="already has stock entries"):
         L.prepare_correction(b2, "E0001")

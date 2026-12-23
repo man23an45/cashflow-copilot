@@ -330,3 +330,22 @@ def test_new_empty_shop_is_set_up_from_chat(client, world, dburl):
     with psycopg.connect(dburl) as c:
         assert c.execute("select type, qty::text from movements where business_id = %s order by id",
                          (shop,)).fetchall() == [("opening", "14.000"), ("sold", "4.000")]
+
+
+def test_spreadsheet_import_signed_in(client, world, dburl):
+    import base64
+    h, shop = _h(world["a"]), world["shop_a"]
+    data = base64.b64encode(b"Name,Type,Phone,Old dues\nRamesh Kumar,customer,9876543210,8000\n").decode()
+    j = client.post("/api/import/preview", json={"filename": "people.csv", "content_b64": data, "business_id": shop},
+                    headers=h).json()
+    assert j["counts"]["new"] == 1
+    assert client.post("/api/ledger/confirm", json={"business_id": shop, "pending": j["pending"]}, headers=h).status_code == 200
+    with psycopg.connect(dburl) as c:
+        assert c.execute("select amount::text from invoices where business_id = %s and id like 'OB1-%%'", (shop,)).fetchone() \
+            == ("8000.00",)
+    again = client.post("/api/import/preview", json={"filename": "people.csv", "content_b64": data, "business_id": shop},
+                        headers=h).json()
+    assert again["counts"] == {"new": 0, "skip": 1, "error": 0} and again["pending"] is None
+    acc = client.post("/api/import/preview", json={"filename": "people.csv", "content_b64": data, "business_id": shop},
+                      headers=_h(world["c"]))
+    assert acc.status_code == 403

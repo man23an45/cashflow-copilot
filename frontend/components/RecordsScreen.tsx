@@ -10,6 +10,7 @@ import { useEffect, useRef, useState } from "react";
 import { ForecastChart } from "@/components/ForecastChart";
 import { records as fetchRecords, type Money, type Records } from "@/lib/api";
 import { t } from "@/lib/strings/en";
+import { ImportSheet } from "@/components/ImportSheet";
 import { useWorkspace } from "@/lib/workspace";
 
 import { SECTIONS, type Section } from "@/lib/sections";
@@ -248,8 +249,8 @@ export function RecordsScreen({ section }: { section: Section }) {
             <h2 id="sec-h" className="sr-only">{LABEL[section]}</h2>
             {!data && !error && <p className="meta" role="status">{t.records.loading}</p>}
             {error && <p className="status-error" role="alert">{t.records.error}</p>}
-            {data && section === "stock" && <Stock r={data} />}
-            {data && section === "parties" && <Parties r={data} />}
+            {data && section === "stock" && <><Stock r={data} /><ImportSheet kind="items" /></>}
+            {data && section === "parties" && <><Parties r={data} /><ImportSheet kind="parties" /></>}
             {data && section === "entries" && <Entries r={data} />}
             {data && section === "cash" && <Cash r={data} />}
           </section>

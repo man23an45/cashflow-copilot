@@ -636,3 +636,13 @@ dialog.evidence-dialog .evidence { width: 100%; height: 100%; box-sizing: border
 .setup-steps li.is-done::before { content: "✓"; background: var(--color-accent); border-color: var(--color-accent); color: #fff; }
 .setup-label { flex: 1; display: flex; flex-direction: column; }
 .notice-card { border: 1px solid var(--color-border); border-radius: var(--radius-lg, 16px); padding: var(--space-4); background: var(--color-surface, #fdfbfa); }
+
+/* spreadsheet import: every row's fate before anything is saved */
+.import-sheet { margin-top: var(--space-6); padding-top: var(--space-5); border-top: 1px solid var(--color-border); display: flex; flex-direction: column; gap: var(--space-3); align-items: flex-start; }
+.import-preview { width: 100%; display: flex; flex-direction: column; gap: var(--space-3); align-items: flex-start; }
+.table-wrap { width: 100%; max-height: 22rem; overflow: auto; border: 1px solid var(--color-border); border-radius: var(--radius-md, 12px); }
+.import-table { width: 100%; border-collapse: collapse; font-size: 0.9375rem; }
+.import-table th, .import-table td { text-align: left; padding: var(--space-2) var(--space-3); border-bottom: 1px solid var(--color-border); vertical-align: top; }
+.import-table th { position: sticky; top: 0; background: var(--color-surface); font-weight: 500; }
+.import-table td:first-child { font-variant-numeric: tabular-nums; color: var(--color-text-secondary); width: 3.5rem; }
+.import-table tr.is-error td:last-child strong { color: var(--color-error); }

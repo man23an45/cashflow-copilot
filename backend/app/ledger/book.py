@@ -136,7 +136,7 @@ class Pending(BaseModel):
     """A validated entry waiting for the user's Confirm."""
     id: str
     action: Literal["receive_goods", "sell_goods", "payment_in", "payment_out", "cash_sale", "expense",
-                    "add_party", "opening_due", "correction", "add_item"]
+                    "add_party", "opening_due", "correction", "add_item", "import_rows"]
     summary: str                      # what the user sees before confirming
     lines: list[str]                  # the summary as bullet lines
     data: dict                        # exactly what will be saved
@@ -804,8 +804,6 @@ def prepare_correction(book: Book, entry_id: str, reason: str = "") -> Pending:
     e = _entry(book, entry_id)
     if e.action == "correction":
         raise LedgerError(f"{e.id} is itself a correction. To undo it, record the original entry again.")
-    if e.action == "import_rows":
-        raise LedgerError(f"{e.id} is a spreadsheet import. Use Undo import in Records instead.")
     if (by := reversed_by(book).get(e.id)):
         raise LedgerError(f"{e.id} was already cancelled by {by}.")
     cur = effective(book)
@@ -818,17 +816,20 @@ def prepare_correction(book: Book, entry_id: str, reason: str = "") -> Pending:
             if _owned_by(al.invoice, e.id) and not _owned_by(p.id, e.id):
                 raise LedgerError(f"Payment {p.id} is applied to {al.invoice} from {e.id}. "
                                   f"Cancel that payment first.")
-    item_added = next((i for i in cur.items if i.added_by == e.id), None)
-    if item_added and any(m.sku == item_added.sku and not _owned_by(m.id, e.id) for m in cur.movements):
-        raise LedgerError(f"{item_added.name} already has stock entries, so the entry that added it can't be cancelled.")
-    added = next((p for p in cur.parties if p.added_by == e.id), None)
-    if added and any(x.party == added.name for x in [*cur.movements, *cur.invoices, *cur.payments]
-                     if not _owned_by(x.id, e.id)):
-        raise LedgerError(f"{added.name} already has other entries, so the entry that added them can't be cancelled.")
+    items_added = [i for i in cur.items if i.added_by == e.id]
+    for it in items_added:
+        if any(m.sku == it.sku and not _owned_by(m.id, e.id) for m in cur.movements):
+            raise LedgerError(f"{it.name} already has stock entries, so the entry that added it can't be cancelled.")
+    parties_added = [p for p in cur.parties if p.added_by == e.id]
+    for pa in parties_added:
+        if any(x.party == pa.name for x in [*cur.movements, *cur.invoices, *cur.payments] if not _owned_by(x.id, e.id)):
+            raise LedgerError(f"{pa.name} already has other entries, so the entry that added them can't be cancelled.")
     lines = [f"Cancels: {e.id} ({e.summary.split(';')[0]})"]
+    if items_added:
+        names = ", ".join(i.name for i in items_added[:6]) + (f" and {len(items_added) - 6} more" if len(items_added) > 6 else "")
+        lines.append(f"Removes from your items: {names}")
     for it in cur.items:
-        if it is item_added:
-            lines.append(f"Removes {it.name} from your items")
+        if it in items_added:
             continue
         b0, b1 = stock_of(cur, it.sku), stock_of(after, it.sku)
         if b1 < 0:
@@ -836,12 +837,15 @@ def prepare_correction(book: Book, entry_id: str, reason: str = "") -> Pending:
         if b0 != b1:
             lines.append(f"{it.name} stock after saving: {_num(b0)} → {_num(b1)} {it.unit}")
     for p in cur.parties:
+        if p in parties_added:
+            continue
         b0, b1 = _owed(cur, p), _owed(after, p)
         if b0 != b1:
             word = "They owe you" if p.kind == "customer" else "You owe them"
             lines.append(f"{word} ({p.name}) after saving: {inr(b0)} → {inr(b1)}")
-    if added:
-        lines.append(f"Removes {added.name} from your {added.kind}s")
+    if parties_added:
+        names = ", ".join(p.name for p in parties_added[:6]) + (f" and {len(parties_added) - 6} more" if len(parties_added) > 6 else "")
+        lines.append(f"Removes from your customers and suppliers: {names}")
     t0 = sales_and_expenses(cur, start=date.min, end=date.max)
     t1 = sales_and_expenses(after, start=date.min, end=date.max)
     if t0["sales_paid_now"] != t1["sales_paid_now"]:
@@ -907,6 +911,38 @@ def prepare_add_item(book: Book, name: str, unit: str, qty=0, reorder=0, unit_no
     data = {"name": nm, "unit": u, "unit_note": unit_note.strip()[:40], "qty": str(q), "reorder": str(r),
             "sku": _sku(book, nm), "date": day.isoformat()}
     return _pending("add_item", lines, data, headline=f"Added item {nm} ({_num(q)} {u})")
+
+
+def prepare_import(book: Book, kind: str, rows: list[dict], filename: str = "") -> Pending:
+    """One slip for all the new rows from a checked spreadsheet (app/importers/sheet.py)."""
+    if kind not in ("items", "parties"):
+        raise LedgerError("Unknown import type.")
+    if not rows:
+        raise LedgerError("There's nothing new to add from that file.")
+    lines = [f"From file: {filename}" if filename else "From a spreadsheet"]
+    if kind == "items":
+        lines.append(f"New items: {len(rows)}")
+        for r in rows[:8]:
+            lines.append(f"{r['name']}: {_num(Decimal(r['qty']))} {r['unit']} in stock"
+                         + (f", reorder at {_num(Decimal(r['reorder']))}" if Decimal(r['reorder']) else ""))
+    else:
+        cust = [r for r in rows if r["kind"] == "customer"]
+        lines.append(f"New customers: {len(cust)}, new suppliers: {len(rows) - len(cust)}")
+        owed_in = sum((Decimal(r["dues"]) for r in cust), Decimal("0"))
+        owed_out = sum((Decimal(r["dues"]) for r in rows if r["kind"] == "supplier"), Decimal("0"))
+        if owed_in:
+            lines.append(f"Old dues customers owe you: {inr(owed_in)}")
+        if owed_out:
+            lines.append(f"Old dues you owe suppliers: {inr(owed_out)}")
+        for r in rows[:8]:
+            lines.append(f"{r['name']}: {r['kind']}" + (f", {inr(Decimal(r['dues']))} from before" if Decimal(r['dues']) else ""))
+    if len(rows) > 8:
+        lines.append(f"…and {len(rows) - 8} more, all shown in the preview.")
+    lines.append("You can undo the whole import later as one correction.")
+    return _pending("import_rows", lines, {"kind": kind, "rows": rows, "file": filename[:80],
+                                          "date": date.today().isoformat()},
+                    headline=f"Imported {len(rows)} {'items' if kind == 'items' else 'customers and suppliers'}"
+                             + (f" from {filename[:40]}" if filename else ""))
 
 
 DUPLICATE_WINDOW = timedelta(minutes=10)
@@ -978,6 +1014,25 @@ def commit(book: Book, pending: Pending, now: datetime | None = None) -> tuple[B
         if Decimal(d["qty"]) > 0:
             new.movements.append(Movement(id=entry_id, date=day, type="opening", sku=sku, qty=Decimal(d["qty"]),
                                           note="Stock in hand when added"))
+    elif pending.action == "import_rows":
+        names = {i.name.lower() for i in view.items} if d["kind"] == "items" else {p.name.lower() for p in view.parties}
+        clash = [r["name"] for r in d["rows"] if r["name"].lower() in names]
+        if clash:
+            raise LedgerError(f"Already in your book now: {', '.join(clash[:5])}. Please import the file again.")
+        for i, r in enumerate(d["rows"], start=1):
+            if d["kind"] == "items":
+                sku = _sku(new, r["name"])
+                new.items.append(Item(sku=sku, name=r["name"], unit=r["unit"], unit_note=r.get("unit_note", ""),
+                                      reorder_level=Decimal(r["reorder"]), added_by=entry_id))
+                if Decimal(r["qty"]) > 0:
+                    new.movements.append(Movement(id=f"OPEN{i}-{entry_id}", date=day, type="opening", sku=sku,
+                                                  qty=Decimal(r["qty"]), note="Stock in hand (spreadsheet import)"))
+            else:
+                new.parties.append(Party(name=r["name"], kind=r["kind"], phone=r.get("phone", ""), added_by=entry_id))
+                if Decimal(r["dues"]) > 0:
+                    new.invoices.append(Invoice(id=f"OB{i}-{entry_id}", kind="sale" if r["kind"] == "customer" else "purchase",
+                                                party=r["name"], date=day, due=day, amount=Decimal(r["dues"]),
+                                                note="Opening balance (spreadsheet import)"))
     elif pending.action == "opening_due":
         if d.get("new_party"):
             if _known(view, d["party"]):
