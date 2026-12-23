@@ -43,7 +43,7 @@ export function JoinPilot({ standalone = false }: { standalone?: boolean }) {
 
   async function verify(e: FormEvent) {
     e.preventDefault();
-    if (!/^\d{6}$/.test(code.trim())) { setError(j.errors.code); return; }
+    if (!/^\d{6,10}$/.test(code.trim())) { setError(j.errors.code); return; }
     setBusy(true); setError("");
     try {
       const { data, error: err } = await getSupabase().auth.verifyOtp({ email: email.trim(), token: code.trim(), type: "email" });
@@ -83,7 +83,7 @@ export function JoinPilot({ standalone = false }: { standalone?: boolean }) {
           ) : step === "code" ? (
             <form onSubmit={verify} noValidate>
               <label htmlFor="join-code" className="field-label">{j.codeLabel(email.trim())}</label>
-              <input id="join-code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code}
+              <input id="join-code" inputMode="numeric" autoComplete="one-time-code" maxLength={10} value={code}
                      onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} aria-describedby="join-code-help join-error"
                      aria-invalid={Boolean(error)} className="code-input" />
               <p id="join-code-help" className="field-help">{j.codeHelp}</p>

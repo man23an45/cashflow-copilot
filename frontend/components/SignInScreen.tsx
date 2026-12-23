@@ -91,7 +91,7 @@ export function SignInScreen() {
 
   async function verify(e: FormEvent) {
     e.preventDefault();
-    if (code.length !== 6) return;
+    if (!/^\d{6,10}$/.test(code)) return;
     setBusy(true); setError("");
     try {
       const { error: err } = await getSupabase().auth.verifyOtp({ email: email.trim(), token: code, type: "email" });
@@ -130,10 +130,10 @@ export function SignInScreen() {
         ) : (
           <form className="field" onSubmit={verify}>
             <label htmlFor="code">{t.auth.code}</label>
-            <input id="code" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={6} value={code}
+            <input id="code" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={10} value={code}
                    aria-describedby="code-help" onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} />
             <span id="code-help" className="meta">{t.auth.codeHelp(email.trim())}</span>
-            <button type="submit" className="btn btn-primary" disabled={busy || code.length !== 6}>
+            <button type="submit" className="btn btn-primary" disabled={busy || !/^\d{6,10}$/.test(code)}>
               {busy ? t.auth.verifying : t.auth.verify}
             </button>
             <div className="field-row">

@@ -164,7 +164,7 @@ export const en = {
       "Works on any phone with a browser",
     ],
     emailLabel: "Your email",
-    emailHelp: "We'll send a 6-digit code. No password to remember.",
+    emailHelp: "We'll send a sign-in code. No password to remember.",
     sendCode: "Send my code",
     sending: "Sending…",
     codeLabel: (email: string) => `Code sent to ${email}`,
@@ -181,7 +181,7 @@ export const en = {
     closedAction: "Open the demo shop",
     errors: {
       email: "Please enter an email address like name@example.com.",
-      code: "Please enter the 6-digit code from the email.",
+      code: "Please enter the code from the email (numbers only).",
       expired: "That code didn't work. It may have expired. Send a new code and try again.",
       rate: "Too many tries. Please wait a minute, then send a new code.",
       offline: "You seem to be offline. Check your connection and try again.",
