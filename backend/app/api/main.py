@@ -215,8 +215,9 @@ def _setup_problem(exc: Exception) -> str:
         if isinstance(exc, pe.InvalidPassword) or "password authentication failed" in msg:
             return "Setup: the database password in SUPABASE_DB_URL is wrong."
         if isinstance(exc, pe.InsufficientPrivilege):
-            return ("Setup: the database refused the API's role (cashflow_api). "
-                    "Check migration 0002 ran without errors.")
+            first = msg.strip().splitlines()[0][:160] if msg.strip() else ""
+            return ("Setup: the database refused the API's role (cashflow_api): " + first +
+                    ". Check migrations 0002 to 0005 ran without errors.")
         if isinstance(exc, psycopg.OperationalError):
             if "tenant" in msg.lower() or "user not found" in msg.lower():
                 return ("Setup: the database user in SUPABASE_DB_URL is wrong. Copy the Transaction "
