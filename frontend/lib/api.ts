@@ -136,7 +136,7 @@ export type Overview = {
   };
   today?: { sales_total: Money; sales_paid_now: Money; sales_on_credit: Money; expenses_total: Money;
            counts: { counter_sales: number; credit_invoices: number; expenses: number } };
-  recent_entries: { id: string; at: string; action: string; summary: string }[];
+  recent_entries: { id: string; at: string; action: string; summary: string; reversed_by?: string | null }[];
   cash: null | {
     balance: Money; balance_on: string; forecast_days: number; end_balance: Money; lowest_balance: Money;
     lowest_on: string; goes_negative: boolean; min_balance_alert: Money | null; first_breach_on: string | null;
@@ -163,7 +163,7 @@ export type Records = {
              open_invoices: { invoice: string; date: string; due: string; amount: Money; paid: Money;
                               outstanding: Money; days_overdue: number }[] }[];
   dues: Overview["attention"] extends infer A ? (A extends { dues: infer D } ? D : never) | null : never;
-  entries: { id: string; at: string; action: string; summary: string }[];
+  entries: { id: string; at: string; action: string; summary: string; reversed_by?: string | null }[];
   cash: null | Record<string, Record<string, unknown>>;
 };
 

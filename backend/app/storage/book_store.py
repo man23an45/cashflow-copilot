@@ -50,7 +50,8 @@ def load_book(cur: psycopg.Cursor, business_id: str) -> ledger.Book:
     items = [ledger.Item(sku=r["sku"], name=r["name"], unit=r["unit"], unit_note=r["unit_note"],
                          reorder_level=_d(r["reorder_level"]), aliases=r["aliases"])
              for r in q("select * from public.items where business_id = %s order by created_at, sku")]
-    parties = [ledger.Party(name=r["name"], kind=r["kind"], phone=r["phone"])
+    parties = [ledger.Party(name=r["name"], kind=r["kind"], phone=r["phone"],
+                            added_by=r["entry_id"] if r["entry_id"] and r["entry_id"].startswith("E") else "")
                for r in q("select * from public.parties where business_id = %s order by created_at, name")]
     movements = [ledger.Movement(id=r["id"], date=r["date"], type=r["type"], sku=r["sku"],
                                  qty=_d(r["qty"]), party=r["party"], note=r["note"])
@@ -71,12 +72,14 @@ def load_book(cur: psycopg.Cursor, business_id: str) -> ledger.Book:
     expenses = [ledger.Expense(id=r["id"], date=r["date"], amount=r["amount"], category=r["category"],
                                paid_from=r["paid_from"], note=r["note"])
                 for r in q("select * from public.expenses where business_id = %s order by date, id")]
+    reversals = [ledger.Reversal(id=r["id"], reverses=r["reverses"], date=r["date"], reason=r["reason"])
+                 for r in q("select * from public.reversals where business_id = %s order by id")]
     log = [ledger.LogEntry(id=r["id"], at=r["created_at"].isoformat(), action=r["action"], summary=r["summary"],
                            fingerprint=r["fingerprint"], pending_id=r["pending_id"])
            for r in q("select * from public.entries where business_id = %s order by seq")]
     return ledger.Book(business=biz["name"], items=items, parties=parties, movements=movements,
                        invoices=invoices, payments=payments, cash_sales=cash_sales, expenses=expenses,
-                       log=log)
+                       reversals=reversals, log=log)
 
 
 def load_statements(cur: psycopg.Cursor, business_id: str) -> list[dict[str, str]]:
@@ -140,6 +143,10 @@ def append_commit(cur: psycopg.Cursor, business_id: str, old: ledger.Book, new: 
             cur.execute("""insert into public.cash_sales (business_id, id, date, amount, method, sku, qty, customer, note, entry_id)
                            values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
                         (business_id, c.id, c.date, c.amount, c.method, c.sku, c.qty, c.customer, c.note, entry.id))
+    for r in new.reversals:
+        if r.id not in have(old.reversals, lambda z: z.id):
+            cur.execute("""insert into public.reversals (business_id, id, reverses, date, reason, entry_id)
+                           values (%s,%s,%s,%s,%s,%s)""", (business_id, r.id, r.reverses, r.date, r.reason, entry.id))
     for x in new.expenses:
         if x.id not in have(old.expenses, lambda r: r.id):
             cur.execute("""insert into public.expenses (business_id, id, date, amount, category, paid_from, note, entry_id)

@@ -73,10 +73,10 @@ def test_unknown_supplier_is_not_replaced_by_lookalike(book):
 
 
 # Test 16: "X owes me N" is a claim to check, not "who owes me?"
-def test_owes_claim_unknown_party(book):
+def test_owes_claim_unknown_party_becomes_old_dues_slip(book):
     r, pending = ask(book, "Ramesh owes me 8,000")
-    assert pending is None
-    assert "Ramesh" in r.text and "isn't one of your customers" in r.text
+    assert pending is not None and pending.action == "opening_due"          # (#38: was 'can't add yet')
+    assert pending.data == {**pending.data, "party": "Ramesh", "amount": "8000.00", "kind": "customer", "new_party": True}
     assert "Reddy Supermart: ₹27,000" not in r.text
 
 
@@ -122,7 +122,7 @@ def test_hinglish_payment_in(book, q):
 
 def test_hinglish_unknown_payer_is_not_guessed(book):
     r, p = ask(book, "Ramesh ne 500 diye")
-    assert p is None and "Ramesh" in r.text
+    assert p is None and "Ramesh" in r.text and "Add customer Ramesh" in r.text
 
 
 @pytest.mark.parametrize("q", ["kitna sugar bacha hai", "sugar kitna bacha hai?", "basmati kitne cartons bache hain"])

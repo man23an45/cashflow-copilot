@@ -145,27 +145,85 @@ def ledger_reply(provider, question: str) -> Reply | None:
         parties = [p for p in parties if p.name.lower() in t]
 
     # ---- "X owes me 8,000": a claim to check, not a question about everyone ----------
+    def _slip(args: dict) -> Reply:
+        out = run("prepare_entry", args)
+        return Reply(_confirm_text(out) if "error" not in out else out["error"], calls)
+
+    def _num_after(pos: int) -> Decimal | None:
+        if money is not None:
+            return money
+        m = PLAIN_NUMBER.search(question[pos:])
+        return Decimal(m.group(1).replace(",", "")) if m else None
+
+    asking = HYPOTHETICAL.search(question) or "?" in question
+
+    # ---- corrections: "cancel E0003", "undo the last entry", "galti ho gayi, last entry hatao" ------
+    ent = re.search(r"\b(e\d{1,5})\b", t)
+    last_word = re.search(r"\b(last|pichli|pichhli|previous|aakhri|akhri) (entry|one|wali)\b|\blast entry\b", t)
+    if re.search(r"\b(cancel|undo|reverse|delete|remove|hatao|hata do|mita do|galat|galti|wrong|mistake)\b", t) \
+            and (ent or last_word):
+        if asking:
+            return Reply("Yes. Say **Cancel E0003** (use the entry number from Records → Entries) or **Undo the "
+                         "last entry**. I'll show what changes before anything is saved, and the old entry stays "
+                         "in your records, marked as cancelled.", calls)
+        return _slip({"action": "correction", "entry": ent.group(1).upper() if ent else "",
+                      "reason": "said in chat"})
+
+    # ---- a new customer or supplier: "Add customer Ramesh Kumar 98765 43210" ----------------------
+    newp = re.search(r"\b(add|new|naya|nayi|nya)\b.{0,12}?\b(customer|supplier|grahak|vendor|party)\b"
+                     r"(?:\s+(?:called|named|hai|is))?[\s:,-]*(.*)$", question, re.IGNORECASE)
+    if newp and not asking and money is None:
+        kind = "supplier" if newp.group(2).lower() in ("supplier", "vendor") else "customer"
+        rest = newp.group(3)
+        ph = re.search(r"(?:\+?91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}", rest)
+        name = re.split(r",|\bphone\b|\bmobile\b|\bno\.?\b|\bnumber\b", rest[:ph.start()] if ph else rest,
+                        flags=re.IGNORECASE)[0].strip(" .:-")
+        if not name:
+            return Reply(f"What's the new {kind}'s name? For example **Add {kind} Ramesh Kumar 98765 43210**.",
+                         calls, confident=False)
+        return _slip({"action": "add_party", "party": name, "kind": kind, "phone": ph.group(0) if ph else ""})
+
+    # ---- money owed from before: "Ramesh owes me 8,000", "I owe Patel Traders 12,000",
+    #      "Add ₹8,000 old dues for Ramesh", "Patel ka 12000 dena hai", "Ramesh se 8000 lene hain" ----
     claim = OWES_CLAIM.match(question)
-    if claim and "?" not in question and not re.match(r"\s*(who|how|what|which|does|do)\b", t):
-        name = claim.group(1).strip()
-        num = money if money is not None else (
-            Decimal(PLAIN_NUMBER.search(question[claim.end():]).group(1).replace(",", ""))
-            if PLAIN_NUMBER.search(question[claim.end():]) else None)
-        said = f" {inr(num)}" if num is not None else ""
-        known = [p for p in parties if p.kind == "customer"]
-        if not known:
-            names = ", ".join(p.name for p in book.parties if p.kind == "customer")
-            return Reply(f"**{name}** isn't one of your customers yet, so I haven't recorded anything. "
-                         f"I can't add money someone already owed you before you started (an opening "
-                         f"balance) from the chat yet. Your customers are: {names}.", calls)
-        out = run("get_balances", {"party": known[0].name})
-        owed = Decimal(out["owes_you"]["value"])
-        head = f"Your book shows **{known[0].name}** owes you **{out['owes_you']['display']}**"
-        if num is None or num == owed:
-            return Reply(head + (", which matches what you said." if num is not None else "."), calls)
-        return Reply(head + f", not{said}. I haven't changed anything. If a sale or payment is "
-                     f"missing, tell me what happened (for example **Received ₹5,000 from "
-                     f"{known[0].name}**) and I'll prepare the entry for you to confirm.", calls)
+    i_owe = re.match(r"^\s*(?:i|we)\s+owe\s+(.+?)\s+(?:₹|rs\.?\s*)?\d", question, re.IGNORECASE)
+    hi_due = re.search(r"^\s*(.+?)\s+(ka|ke|ki|se)\s+(?:₹|rs\.?\s*)?(\d[\d,]*)\s*(?:rupaye|rs)?\s*"
+                       r"(dena|dene|lena|lene)\s*(hai|hain|baki|baaki)?\b", question, re.IGNORECASE)
+    old_word = re.search(r"\b(old dues|old balance|opening balance|from before|purana|purane|pichla|pichhla|"
+                         r"baki|baaki|udhaar|udhar)\b", t)
+    if not asking and (claim or i_owe or hi_due or (old_word and (money is not None or PLAIN_NUMBER.search(question)))):
+        if claim or i_owe:
+            m = claim or i_owe
+            name, direction = m.group(1).strip(), "owes_you" if claim else "you_owe"
+            num = _num_after(m.end(1))
+        elif hi_due:
+            name = hi_due.group(1).strip()
+            direction = "you_owe" if hi_due.group(4).lower().startswith("de") else "owes_you"
+            num = Decimal(hi_due.group(3).replace(",", ""))
+        else:
+            direction = "you_owe" if re.search(r"\b(i owe|we owe|to pay|dena|supplier)\b", t) else "owes_you"
+            fm = re.search(r"\b(?:for|from|of|to|with)\s+([A-Za-z][\w&.'-]*(?:\s+(?!old\b|dues\b|balance\b)"
+                           r"[A-Za-z][\w&.'-]*){0,3})", question)
+            name = fm.group(1).strip() if fm else (parties[0].name if parties else "")
+            num = _num_after(0)
+        if num is None:
+            return Reply(f"How much {'does ' + name + ' owe you' if direction == 'owes_you' else 'do you owe ' + name}?",
+                         calls, confident=False)
+        if not name:
+            return Reply("Who owes the money? For example **Ramesh owes me ₹8,000 from before**.", calls, confident=False)
+        known = next((p for p in parties if p.kind == ("customer" if direction == "owes_you" else "supplier")), None)
+        if known and claim and not old_word:
+            # a known customer: check the book first instead of adding to what they owe
+            out = run("get_balances", {"party": known.name})
+            owed = Decimal(out["owes_you"]["value"])
+            head = f"Your book shows **{known.name}** owes you **{out['owes_you']['display']}**"
+            if num == owed:
+                return Reply(head + ", which matches what you said.", calls)
+            return Reply(head + f", not {inr(num)}. I haven't changed anything. If a sale or payment is missing, "
+                         f"tell me what happened (for example **Received ₹5,000 from {known.name}**). If it's money "
+                         f"from before you started, say **Add {inr(num)} old dues for {known.name}**.", calls)
+        return _slip({"action": "opening_due", "party": known.name if known else name, "amount": float(num),
+                      "direction": direction, "date": when})
 
     # ---- Hinglish, first slice (#37): "Sharma ne 5000 diye", "kitna sugar bacha hai" ----------
     hi_paid = re.search(r"^\s*(.+?)\s+ne\s+(?:₹|rs\.?\s*)?(\d[\d,]*(?:\.\d+)?)\s*(?:rupaye|rupees|rs)?\s*"

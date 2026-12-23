@@ -199,11 +199,15 @@ LEDGER_TOOLS: list[dict[str, Any]] = [
                     "payment_in (money from a customer), payment_out (money to a supplier), cash_sale (a sale "
                     "paid on the spot by cash/UPI/card, with or without an item; give amount or rate), "
                     "expense (shop running costs such as rent, electricity, wages, transport, tea; give "
-                    "amount and category). Leave item empty if the user didn't name it. Never call it for "
+                    "amount and category), add_party (a new customer or supplier: party, kind, phone), "
+                    "opening_due (money owed from before they started using the app: party, amount, direction "
+                    "owes_you or you_owe; adds the party if new), correction (cancel a saved entry: entry, e.g. "
+                    "E0003; nothing is deleted). Leave item empty if the user didn't name it. Never call it for "
                     "questions or plans (\"can I afford\", \"what if\", \"should I\").",
      "input_schema": {"type": "object", "properties": {
          "action": {"type": "string", "enum": ["receive_goods", "sell_goods", "payment_in", "payment_out",
-                                                    "cash_sale", "expense"]},
+                                                    "cash_sale", "expense", "add_party", "opening_due",
+                                                    "correction"]},
          "item": {"type": "string"}, "quantity": {"type": "number"},
          "unit": {"type": "string", "description": "Unit the user said, e.g. cartons, bags, kg."},
          "party": {"type": "string", "description": "Supplier or customer name."},
@@ -212,6 +216,11 @@ LEDGER_TOOLS: list[dict[str, Any]] = [
                     "description": "How a cash sale was paid or an expense was paid from; default cash."},
          "category": {"type": "string", "description": "Expense category in the user's words, e.g. "
                                                        "electricity, rent, staff salary, transport, tea."},
+         "kind": {"type": "string", "enum": ["customer", "supplier"], "description": "For add_party."},
+         "phone": {"type": "string", "description": "10-digit mobile number, for add_party / opening_due."},
+         "direction": {"type": "string", "enum": ["owes_you", "you_owe"], "description": "For opening_due."},
+         "entry": {"type": "string", "description": "Entry number to cancel, for correction (e.g. E0003)."},
+         "reason": {"type": "string", "description": "Why it is being cancelled, for correction."},
          "rate": {"type": "number", "description": "Price per unit, only if the user gave one."},
          "invoice": {"type": "string"}, "date": {"type": "string", "description": "YYYY-MM-DD; default today."}},
          "required": ["action"]}},
@@ -359,7 +368,8 @@ class ToolRunner:
     def _book(self):
         if self.store.book is None:
             raise ValueError("No business records are loaded.")
-        return self.store.book
+        from app.ledger import book as L
+        return L.effective(self.store.book)          # figures always reflect corrections
 
     def get_stock(self, item: str = "") -> dict[str, Any]:
         from app.ledger import book as L
@@ -416,7 +426,8 @@ class ToolRunner:
                       unit: str | None = None, party: str = "", amount: float | None = None,
                       rate: float | None = None, invoice: str | None = None,
                       date: str | None = None, method: str | None = None,
-                      category: str = "") -> dict[str, Any]:
+                      category: str = "", kind: str = "", phone: str = "", direction: str = "owes_you",
+                      entry: str = "", reason: str = "") -> dict[str, Any]:
         from app.ledger import book as L
         b = self._book()
         if action in ("receive_goods", "sell_goods"):
@@ -432,6 +443,19 @@ class ToolRunner:
             p = L.prepare_payment(b, party, amount, "in" if action == "payment_in" else "out", invoice, date)
         elif action == "cash_sale":
             p = L.prepare_cash_sale(b, amount, item or "", quantity, unit, rate, method or "cash", party, date)
+        elif action == "add_party":
+            p = L.prepare_add_party(b, party, kind, phone)
+        elif action == "opening_due":
+            if amount is None:
+                raise ValueError("How much do they owe? Please give the amount in rupees.")
+            p = L.prepare_opening_due(b, party, amount, direction, phone, date)
+        elif action == "correction":
+            if not entry:
+                last = L.last_correctable(self.store.book)
+                if last is None:
+                    raise ValueError("There's no entry to cancel yet.")
+                entry = last.id
+            p = L.prepare_correction(self.store.book, entry, reason)
         elif action == "expense":
             if amount is None:
                 raise ValueError("How much was the expense? Please give the amount in rupees.")

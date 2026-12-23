@@ -1,7 +1,7 @@
 """Non-functional targets from the pitch document.
 
 Accuracy: balances match a hand-checked spreadsheet on every test query (20 from the pitch
-document, plus 6 for counter sales and expenses added with Notion #36).
+document, plus 6 for counter sales and expenses (Notion #36) and 6 for old dues and corrections (#38)).
 Safety:   0 entries saved without confirmation.
 Speed:    free-mode replies well under 5 seconds.
 """
@@ -27,6 +27,12 @@ def apply(b, step, n):
     words = step.split()
     if step.startswith("cash_sale_amount"):
         p = L.prepare_cash_sale(b, amount=words[1], method=words[2])
+    elif step.startswith("opening_due_owe"):
+        p = L.prepare_opening_due(b, " ".join(words[2:]), words[1], "you_owe")
+    elif step.startswith("opening_due"):
+        p = L.prepare_opening_due(b, " ".join(words[2:]), words[1], "owes_you")
+    elif step.startswith("correction"):
+        p = L.prepare_correction(b, words[1])
     elif step.startswith("cash_sale"):
         p = L.prepare_cash_sale(b, item=words[2], qty=words[1], rate=words[3])
     elif step.startswith("expense"):
@@ -43,6 +49,7 @@ def apply(b, step, n):
 
 
 def measure(b, check):
+    b = L.effective(b)                                    # figures always reflect corrections
     if check.startswith("stock "):
         return L.stock_of(b, L.find_item(b, check[6:]).sku)
     if check.startswith("owes "):
@@ -68,7 +75,7 @@ def measure(b, check):
 
 
 def test_accuracy_all_hand_checked_rows():
-    assert len(ROWS) == 26
+    assert len(ROWS) == 32
     b = sample_book()
     results = []
     for i, row in enumerate(ROWS):

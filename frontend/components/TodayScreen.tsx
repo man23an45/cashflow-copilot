@@ -203,7 +203,7 @@ function Recent({ entries }: { entries: Overview["recent_entries"] }) {
             {entries.map((e) => (
               <li key={e.id}>
                 <Link className="ledger-row" href={`/records/entries?entry=${e.id}`}>
-                  <span>{e.summary.split(";")[0]}<span className="sub">{when(e.at)}</span></span>
+                  <span><span className={e.reversed_by ? "is-cancelled" : undefined}>{e.summary.split(";")[0]}</span><span className="sub">{e.reversed_by ? `${t.common.cancelledBy(e.reversed_by)} · ` : ""}{when(e.at)}</span></span>
                   <span className="fig">{e.id}</span>
                 </Link>
               </li>

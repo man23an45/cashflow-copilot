@@ -27,3 +27,9 @@ no,step,check,expected,working
 24,expense 2000 electricity,expenses today,2000,one electricity bill
 25,expense 450 tea,expenses today,2450,2000 + 450
 26,,sales today total,7700,7700 paid on the spot + 0 on credit (rows 15-25 raise no invoice)
+27,opening_due 8000 Ramesh,owes Ramesh,8000,new customer; 8000 owed from before
+28,,total customers owe,88500,80500 (row 17) + 8000 Ramesh; rows 18-26 raise no invoice
+29,correction E0005,stock Sugar,9,7 (row 21) + 2 back: the row-21 counter sale (E0005) is cancelled
+30,,cash sales today,3500,7700 (row 23) - 4200 from the cancelled counter sale
+31,opening_due_owe 5000 Mehta Agro,we owe Mehta Agro,5000,0 (row 12) + 5000 owed from before
+32,correction E0009,total customers owe,80500,88500 - 8000: Ramesh's old dues (E0009) cancelled

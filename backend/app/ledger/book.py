@@ -38,6 +38,7 @@ class Party(BaseModel):
     name: str
     kind: Literal["customer", "supplier"]
     phone: str = ""
+    added_by: str = ""                # entry that added this party from the chat ("" = set up with the book)
 
 
 class Movement(BaseModel):
@@ -99,6 +100,15 @@ class Expense(BaseModel):
     note: str = ""
 
 
+class Reversal(BaseModel):
+    """A correction: entry `id` cancels entry `reverses`. Nothing is edited or deleted;
+    every figure is worked out without the cancelled entry (see effective())."""
+    id: str
+    reverses: str
+    date: date
+    reason: str = ""
+
+
 class LogEntry(BaseModel):
     id: str
     at: str                           # ISO timestamp (UTC)
@@ -117,13 +127,15 @@ class Book(BaseModel):
     payments: list[Payment] = Field(default_factory=list)
     cash_sales: list[CashSale] = Field(default_factory=list)
     expenses: list[Expense] = Field(default_factory=list)
+    reversals: list[Reversal] = Field(default_factory=list)
     log: list[LogEntry] = Field(default_factory=list)
 
 
 class Pending(BaseModel):
     """A validated entry waiting for the user's Confirm."""
     id: str
-    action: Literal["receive_goods", "sell_goods", "payment_in", "payment_out", "cash_sale", "expense"]
+    action: Literal["receive_goods", "sell_goods", "payment_in", "payment_out", "cash_sale", "expense",
+                    "add_party", "opening_due", "correction"]
     summary: str                      # what the user sees before confirming
     lines: list[str]                  # the summary as bullet lines
     data: dict                        # exactly what will be saved
@@ -194,7 +206,8 @@ def find_party(book: Book, text: str, kind: str | None = None) -> Party:
     if other:
         raise LedgerError(f"{other[0].name} is a {other[0].kind}, not a {who}.")
     names = ", ".join(p.name for p in pool)
-    raise LedgerError(f"I couldn't find a {who} called “{text}”. I know: {names}.")
+    hint = f" If {text.strip()} is new, say “Add {kind or 'customer'} {text.strip()}” first." if text.strip() else ""
+    raise LedgerError(f"I couldn't find a {who} called “{text}”. I know: {names}.{hint}")
 
 
 def parties_in_text(book: Book, text: str) -> list[Party]:
@@ -670,6 +683,169 @@ def sales_and_expenses(book: Book, period: str | None = "today", start: date | N
     }
 
 
+# ---------------------------------------------------- new parties, old dues, corrections --
+def _owned_by(obj_id: str, entry: str) -> bool:
+    return obj_id == entry or obj_id.endswith(f"-{entry}")
+
+
+def effective(book: Book) -> Book:
+    """The book as it stands after corrections: objects of cancelled entries left out."""
+    gone = {r.reverses for r in book.reversals}
+    if not gone:
+        return book
+    b = book.model_copy(deep=True)
+    keep = lambda x: not any(_owned_by(x.id, e) for e in gone)  # noqa: E731
+    b.movements = [m for m in b.movements if keep(m)]
+    b.invoices = [i for i in b.invoices if keep(i)]
+    b.payments = [p for p in b.payments if keep(p)]
+    b.cash_sales = [c for c in b.cash_sales if keep(c)]
+    b.expenses = [x for x in b.expenses if keep(x)]
+    b.parties = [p for p in b.parties if p.added_by not in gone]
+    return b
+
+
+def reversed_by(book: Book) -> dict[str, str]:
+    return {r.reverses: r.id for r in book.reversals}
+
+
+def _clean_name(name: str) -> str:
+    n = re.sub(r"\s+", " ", (name or "").strip(" .,'\"")).strip()
+    if not n:
+        raise LedgerError("What's their name?")
+    if len(n) > 60:
+        raise LedgerError("That name is too long. Please use a shorter name.")
+    return n if any(ch.isupper() for ch in n) else n.title()
+
+
+def _phone(phone: str | None) -> str:
+    digits = re.sub(r"\D", "", phone or "")
+    if not digits:
+        return ""
+    if len(digits) == 12 and digits.startswith("91"):
+        digits = digits[2:]
+    if len(digits) != 10 or digits[0] not in "6789":
+        raise LedgerError("That phone number doesn't look right. Please give a 10-digit mobile number.")
+    return digits
+
+
+def _owed(book: Book, p: Party) -> Decimal:
+    kind = "sale" if p.kind == "customer" else "purchase"
+    return sum((outstanding(book, i) for i in book.invoices if i.kind == kind and i.party == p.name), Decimal("0"))
+
+
+def _known(book: Book, name: str) -> Party | None:
+    n = name.strip().lower()
+    return next((p for p in book.parties if p.name.lower() == n), None)
+
+
+def prepare_add_party(book: Book, name: str, kind: str, phone: str | None = "") -> Pending:
+    if kind not in ("customer", "supplier"):
+        raise LedgerError("Is this a customer or a supplier?")
+    nm = _clean_name(name)
+    if (have := _known(book, nm)):
+        raise LedgerError(f"You already have {have.name} as a {have.kind}.")
+    ph = _phone(phone)
+    lines = [f"New {kind}: {nm}", f"Phone: {ph}" if ph else "Phone: not given (add it later for WhatsApp reminders)"]
+    return _pending("add_party", lines, {"name": nm, "kind": kind, "phone": ph, "date": date.today().isoformat()},
+                    headline=f"Added {kind} {nm}")
+
+
+def prepare_opening_due(book: Book, party: str, amount, direction: str = "owes_you",
+                        phone: str | None = "", on: str | date | None = None) -> Pending:
+    """Money owed from before the shop started using the book (an opening balance)."""
+    if direction not in ("owes_you", "you_owe"):
+        raise LedgerError("Do they owe you, or do you owe them?")
+    kind = "customer" if direction == "owes_you" else "supplier"
+    a = _amount(amount)
+    day = _on(on)
+    p = _known(book, party) if party.strip() else None
+    if p is None and party.strip():
+        try:
+            p = find_party(book, party, kind)
+        except LedgerError:
+            p = None
+    new_party = None
+    if p is None:
+        new_party = _clean_name(party)
+        if _known(book, new_party):
+            raise LedgerError(f"{new_party} is already in your book as a "
+                              f"{_known(book, new_party).kind}.")
+    elif p.kind != kind:
+        raise LedgerError(f"{p.name} is a {p.kind} in your book, so they can't "
+                          f"{'owe you' if kind == 'customer' else 'be owed'} an opening balance this way.")
+    name = p.name if p else new_party
+    before = _owed(book, p) if p else Decimal("0")
+    lines = [f"{kind.title()}: {name}" + (" (new)" if new_party else ""),
+             f"{'Owes you' if kind == 'customer' else 'You owe'} from before: {inr(a)}",
+             f"{'They owe you' if kind == 'customer' else 'You owe them'} after saving: {inr(before)} → {inr(before + a)}",
+             f"Date: {day:%d %b %Y}",
+             "Stock and cash don't change; this only records money owed from before."]
+    data = {"party": name, "kind": kind, "amount": str(a), "date": day.isoformat(),
+            "new_party": bool(new_party), "phone": _phone(phone) if new_party else ""}
+    return _pending("opening_due", lines, data,
+                    headline=f"Old dues {inr(a)} {'from' if kind == 'customer' else 'to'} {name}")
+
+
+def _entry(book: Book, entry_id: str) -> LogEntry:
+    e = next((x for x in book.log if x.id.upper() == entry_id.strip().upper()), None)
+    if e is None:
+        raise LedgerError(f"I can't find entry {entry_id.strip().upper()}. Check the number in Records → Entries.")
+    return e
+
+
+def last_correctable(book: Book) -> LogEntry | None:
+    gone = reversed_by(book)
+    return next((e for e in reversed(book.log) if e.action != "correction" and e.id not in gone), None)
+
+
+def prepare_correction(book: Book, entry_id: str, reason: str = "") -> Pending:
+    e = _entry(book, entry_id)
+    if e.action == "correction":
+        raise LedgerError(f"{e.id} is itself a correction. To undo it, record the original entry again.")
+    if (by := reversed_by(book).get(e.id)):
+        raise LedgerError(f"{e.id} was already cancelled by {by}.")
+    cur = effective(book)
+    after = book.model_copy(deep=True)
+    after.reversals.append(Reversal(id="E9999", reverses=e.id, date=date.today()))
+    after = effective(after)
+    # nothing may depend on what is being cancelled
+    for p in cur.payments:
+        for al in p.allocations:
+            if _owned_by(al.invoice, e.id) and not _owned_by(p.id, e.id):
+                raise LedgerError(f"Payment {p.id} is applied to {al.invoice} from {e.id}. "
+                                  f"Cancel that payment first.")
+    added = next((p for p in cur.parties if p.added_by == e.id), None)
+    if added and any(x.party == added.name for x in [*cur.movements, *cur.invoices, *cur.payments]
+                     if not _owned_by(x.id, e.id)):
+        raise LedgerError(f"{added.name} already has other entries, so the entry that added them can't be cancelled.")
+    lines = [f"Cancels: {e.id} ({e.summary.split(';')[0]})"]
+    for it in cur.items:
+        b0, b1 = stock_of(cur, it.sku), stock_of(after, it.sku)
+        if b1 < 0:
+            raise LedgerError(f"Cancelling {e.id} would leave {it.name} below zero. Record a stock correction instead.")
+        if b0 != b1:
+            lines.append(f"{it.name} stock after saving: {_num(b0)} → {_num(b1)} {it.unit}")
+    for p in cur.parties:
+        b0, b1 = _owed(cur, p), _owed(after, p)
+        if b0 != b1:
+            word = "They owe you" if p.kind == "customer" else "You owe them"
+            lines.append(f"{word} ({p.name}) after saving: {inr(b0)} → {inr(b1)}")
+    if added:
+        lines.append(f"Removes {added.name} from your {added.kind}s")
+    t0 = sales_and_expenses(cur, start=date.min, end=date.max)
+    t1 = sales_and_expenses(after, start=date.min, end=date.max)
+    if t0["sales_paid_now"] != t1["sales_paid_now"]:
+        lines.append(f"Sales paid now (all time): {t0['sales_paid_now']['display']} → {t1['sales_paid_now']['display']}")
+    if t0["expenses_total"] != t1["expenses_total"]:
+        lines.append(f"Expenses (all time): {t0['expenses_total']['display']} → {t1['expenses_total']['display']}")
+    if reason.strip():
+        lines.append(f"Reason: {reason.strip()[:80]}")
+    lines.append(f"{e.id} stays in your records, marked as cancelled. Nothing is deleted.")
+    return _pending("correction", lines, {"reverses": e.id, "reason": reason.strip()[:80],
+                                          "date": date.today().isoformat()},
+                    headline=f"Cancelled {e.id}")
+
+
 DUPLICATE_WINDOW = timedelta(minutes=10)
 
 
@@ -690,6 +866,7 @@ def commit(book: Book, pending: Pending, now: datetime | None = None) -> tuple[B
                               f"“{e.summary.split(';')[0]}”. Not saved.")
     d = pending.data
     new = book.model_copy(deep=True)
+    view = effective(new)                      # checks see the book as corrected
     n = len(new.log) + 1
     entry_id = f"E{n:04d}"
     day = date.fromisoformat(d["date"])
@@ -705,7 +882,7 @@ def commit(book: Book, pending: Pending, now: datetime | None = None) -> tuple[B
                                         date=day, due=day + timedelta(days=15),
                                         amount=_q(Decimal(d["qty"]) * Decimal(d["rate"]))))
     elif pending.action == "sell_goods":
-        if Decimal(d["qty"]) > stock_of(new, d["sku"]):
+        if Decimal(d["qty"]) > stock_of(view, d["sku"]):
             raise LedgerError("Not enough stock any more. Please check and try again.")
         new.movements.append(Movement(id=entry_id, date=day, type="sold", sku=d["sku"],
                                       qty=Decimal(d["qty"]), party=d["party"]))
@@ -715,7 +892,7 @@ def commit(book: Book, pending: Pending, now: datetime | None = None) -> tuple[B
                                         amount=_q(Decimal(d["qty"]) * Decimal(d["rate"]))))
     elif pending.action == "cash_sale":
         if d.get("sku"):
-            if Decimal(d["qty"]) > stock_of(new, d["sku"]):
+            if Decimal(d["qty"]) > stock_of(view, d["sku"]):
                 raise LedgerError("Not enough stock any more. Please check and try again.")
             new.movements.append(Movement(id=entry_id, date=day, type="sold", sku=d["sku"],
                                           qty=Decimal(d["qty"]), party=d.get("customer", "")))
@@ -725,10 +902,30 @@ def commit(book: Book, pending: Pending, now: datetime | None = None) -> tuple[B
     elif pending.action == "expense":
         new.expenses.append(Expense(id=entry_id, date=day, amount=Decimal(d["amount"]), category=d["category"],
                                     paid_from=d["paid_from"], note=d.get("note", "")))
+    elif pending.action == "add_party":
+        if _known(view, d["name"]):
+            raise LedgerError(f"{d['name']} is already in your book.")
+        new.parties.append(Party(name=d["name"], kind=d["kind"], phone=d.get("phone", ""), added_by=entry_id))
+    elif pending.action == "opening_due":
+        if d.get("new_party"):
+            if _known(view, d["party"]):
+                raise LedgerError(f"{d['party']} was added meanwhile. Please ask again.")
+            new.parties.append(Party(name=d["party"], kind=d["kind"], phone=d.get("phone", ""), added_by=entry_id))
+        elif not _known(view, d["party"]):
+            raise LedgerError(f"{d['party']} is no longer in your book.")
+        new.invoices.append(Invoice(id=f"OB-{entry_id}", kind="sale" if d["kind"] == "customer" else "purchase",
+                                    party=d["party"], date=day, due=day, amount=Decimal(d["amount"]),
+                                    note="Opening balance (owed from before)"))
+    elif pending.action == "correction":
+        target = d["reverses"]
+        if target in reversed_by(new):
+            raise LedgerError(f"{target} was already cancelled.")
+        prepare_correction(book, target)          # re-run every check against the current book
+        new.reversals.append(Reversal(id=entry_id, reverses=target, date=day, reason=d.get("reason", "")))
     else:
         for a in d["allocations"]:
-            inv = next((i for i in new.invoices if i.id == a["invoice"]), None)
-            if inv is None or outstanding(new, inv) < Decimal(a["amount"]):
+            inv = next((i for i in view.invoices if i.id == a["invoice"]), None)
+            if inv is None or outstanding(view, inv) < Decimal(a["amount"]):
                 raise LedgerError("The balance changed since this was checked. Please ask again.")
         new.payments.append(Payment(id=entry_id, date=day, party=d["party"],
                                     direction="in" if pending.action == "payment_in" else "out",

@@ -230,7 +230,7 @@ export const en = {
     undo: "Undo",
   },
   slip: {
-    titles: { receive_goods: "Goods received", sell_goods: "Goods sold", payment_in: "Payment received", payment_out: "Payment made", cash_sale: "Sale paid now", expense: "Expense" } as Record<string, string>,
+    titles: { receive_goods: "Goods received", sell_goods: "Goods sold", payment_in: "Payment received", payment_out: "Payment made", cash_sale: "Sale paid now", expense: "Expense", add_party: "New customer or supplier", opening_due: "Money owed from before", correction: "Correction" } as Record<string, string>,
     fallbackTitle: "Entry to save",
     status: { open: "Not saved yet", saving: "Saving…", saved: "Saved", cancelled: "Cancelled", failed: "Not saved" },
     check: "Check it. Nothing goes in your book until you press Confirm.",
@@ -244,6 +244,7 @@ export const en = {
     warning: "Warning: ",
   },
   common: {
+    cancelledBy: (id: string) => `Cancelled by ${id}`,
     copy: "Copy",
     copied: "Copied",
     copyFailed: "Couldn't copy",

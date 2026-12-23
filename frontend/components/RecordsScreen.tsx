@@ -120,7 +120,7 @@ function Entries({ r }: { r: Records }) {
         return (
           <li key={e.id} ref={hit ? ref : undefined}>
             <div className={`ledger-row${hit ? " highlight" : ""}`}>
-              <span>{e.summary.split(";")[0]}<span className="sub">{e.summary.split(";").slice(1).join(" ·")}</span>
+              <span><span className={e.reversed_by ? "is-cancelled" : undefined}>{e.summary.split(";")[0]}</span><span className="sub">{e.reversed_by ? `${t.common.cancelledBy(e.reversed_by)} · ` : ""}{e.summary.split(";").slice(1).join(" ·")}</span>
                 <span className="sub">{when(e.at)}</span></span>
               <span className="fig">{e.id}</span>
             </div>

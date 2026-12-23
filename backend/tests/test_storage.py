@@ -288,3 +288,25 @@ def test_cash_sales_and_expenses_are_stored_and_reloaded(client, world, dburl):
     with _as(dburl, world["a"], "cashflow_api") as conn:      # and the API can't edit or delete
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             conn.execute("delete from cash_sales where business_id = %s", (shop,))
+
+
+def test_old_dues_new_party_and_correction_are_stored(client, world, dburl):
+    h, shop = _h(world["a"]), world["shop_a"]
+    def say(msg):
+        pending = client.post("/api/chat", json={"message": msg, "business_id": shop}, headers=h).json()["pending"]
+        assert pending, msg
+        r = client.post("/api/ledger/confirm", json={"business_id": shop, "pending": pending}, headers=h)
+        assert r.status_code == 200, r.text
+        return r.json()["entry"]["id"]
+    due = say("Ramesh owes me 8,000")
+    say(f"cancel {due}")
+    with psycopg.connect(dburl) as c:
+        assert c.execute("select kind, entry_id from parties where business_id = %s and name = 'Ramesh'",
+                         (shop,)).fetchone() == ("customer", due)
+        assert c.execute("select amount::text from invoices where business_id = %s and id = %s",
+                         (shop, f"OB-{due}")).fetchone() == ("8000.00",)
+        assert c.execute("select reverses from reversals where business_id = %s", (shop,)).fetchone() == (due,)
+    r = client.post("/api/chat", json={"message": "Who owes me money?", "business_id": shop}, headers=h).json()
+    assert "Ramesh" not in r["reply"]                         # cancelled: not counted, but not deleted either
+    recs = client.post("/api/records", json={"business_id": shop}, headers=h).json()
+    assert {e["id"]: e["reversed_by"] for e in recs["entries"]}[due] is not None

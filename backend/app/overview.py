@@ -81,9 +81,17 @@ def _cash(txs: list[Transaction], min_balance: Decimal | None) -> dict[str, Any]
     }
 
 
+def _entries(book: ledger.Book) -> list[dict[str, Any]]:
+    """Newest first; a cancelled entry says which correction cancelled it."""
+    marks = ledger.reversed_by(book)
+    return [{**e.model_dump(mode="json", exclude={"fingerprint", "pending_id"}), "reversed_by": marks.get(e.id)}
+            for e in reversed(book.log)]
+
+
 def build_overview(book: ledger.Book | None, txs: list[Transaction], as_of: date | None = None,
                    min_balance: Decimal | None = None) -> dict[str, Any]:
     as_of = as_of or date.today()
+    book = ledger.effective(book) if book is not None else None     # corrections applied
     out: dict[str, Any] = {"as_of": as_of.isoformat(), "business": None, "attention": None,
                            "recent_entries": [], "cash": _cash(txs, min_balance),
                            "has_book": book is not None, "has_statements": bool(txs)}
@@ -101,8 +109,7 @@ def build_overview(book: ledger.Book | None, txs: list[Transaction], as_of: date
     out["today"] = {"sales_total": day["sales_total"], "sales_paid_now": day["sales_paid_now"],
                     "sales_on_credit": day["sales_on_credit"], "expenses_total": day["expenses_total"],
                     "counts": day["counts"]}
-    out["recent_entries"] = [e.model_dump(mode="json", exclude={"fingerprint", "pending_id"})
-                             for e in reversed(book.log[-RECENT_ENTRIES:])]
+    out["recent_entries"] = _entries(book)[:RECENT_ENTRIES]
     out["counts"] = {"items": len(book.items), "parties": len(book.parties),
                      "invoices": len(book.invoices), "entries": len(book.log)}
     return out
@@ -116,6 +123,7 @@ def build_records(book: ledger.Book | None, store, as_of: date | None = None,
     from app.chat.tools import ToolRunner  # local import: tools imports the store
 
     as_of = as_of or date.today()
+    book = ledger.effective(book) if book is not None else None     # corrections applied
     out: dict[str, Any] = {"as_of": as_of.isoformat(), "stock": [], "parties": [], "entries": [],
                            "dues": None, "cash": None}
     if book is not None:
@@ -129,7 +137,7 @@ def build_records(book: ledger.Book | None, store, as_of: date | None = None,
                             "days_overdue": max((r["days_overdue"] for r in bal["open_invoices"]), default=0)})
         out["parties"] = sorted(parties, key=lambda r: (r["kind"], -Decimal(r["balance"]["value"]), r["party"]))
         out["dues"] = _dues(book, as_of)
-        out["entries"] = [e.model_dump(mode="json", exclude={"fingerprint", "pending_id"}) for e in reversed(book.log)]
+        out["entries"] = _entries(book)
     if store.transactions:
         run = ToolRunner(store)
         out["cash"] = {
