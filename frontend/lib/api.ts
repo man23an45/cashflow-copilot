@@ -119,6 +119,24 @@ export function confirmEntry(book: Book, pending: Pending): Promise<{ book: Book
   });
 }
 
+// ---- people in a shop (signed in) ---------------------------------------------------
+export type People = {
+  members: { user_id: string; email: string; role: "owner" | "staff" | "accountant"; you: boolean }[];
+  invites: { id: string; email: string; role: "staff" | "accountant"; created_at: string }[];
+  your_role: string;
+};
+export function people(): Promise<People> {
+  return request(`/api/people?business_id=${encodeURIComponent(signed?.businessId ?? "")}`);
+}
+function postPeople<T>(path: string, body: Record<string, unknown>): Promise<T> {
+  return request(path, { method: "POST", headers: { "Content-Type": "application/json" },
+                         body: JSON.stringify({ business_id: signed?.businessId, ...body }) });
+}
+export const invitePerson = (email: string, role: "staff" | "accountant") =>
+  postPeople<{ invite: { id: string; email: string; role: string } }>("/api/people/invite", { email, role });
+export const revokeInvite = (id: string) => postPeople<{ ok: boolean }>("/api/people/revoke", { id });
+export const removePerson = (id: string) => postPeople<{ ok: boolean }>("/api/people/remove", { id });
+
 export type ImportPreview = {
   kind: "items" | "parties";
   rows: { row: number; name: string; status: "new" | "skip" | "error"; reason: string; detail?: string }[];

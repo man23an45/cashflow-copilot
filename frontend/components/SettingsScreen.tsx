@@ -10,6 +10,7 @@ import { accountsEnabled } from "@/lib/supabase";
 
 import { t } from "@/lib/strings/en";
 import { useWorkspace, type Theme } from "@/lib/workspace";
+import { PeopleSettings } from "@/components/PeopleSettings";
 
 export function SettingsScreen() {
   const w = useWorkspace();
@@ -67,6 +68,8 @@ export function SettingsScreen() {
               )}
             </section>
           )}
+
+          <PeopleSettings />
 
           {(w.account.status === "guest" || (w.account.status === "signed" && w.account.role === "owner")) && (
           <form className="field" onSubmit={(e) => { e.preventDefault(); w.setBusinessName(name); setSavedName(true); }}>

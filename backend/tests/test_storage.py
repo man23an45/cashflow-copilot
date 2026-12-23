@@ -349,3 +349,62 @@ def test_spreadsheet_import_signed_in(client, world, dburl):
     acc = client.post("/api/import/preview", json={"filename": "people.csv", "content_b64": data, "business_id": shop},
                       headers=_h(world["c"]))
     assert acc.status_code == 403
+
+
+def test_invites_staff_and_accountant_end_to_end(client, world, dburl):
+    """#47: owner invites by email; the person joins on sign-in with that email; roles apply; revoke/remove work."""
+    a, shop = world["a"], world["shop_a"]
+    ha = _h(a, "a@example.test")
+    staff = _user(dburl, "ravi@example.test")
+    hs = _h(staff, "Ravi@Example.test")                              # email case doesn't matter
+    # before the invite: not a member
+    assert client.get("/api/me", headers=hs).json()["businesses"] == []
+    r = client.post("/api/people/invite", json={"business_id": shop, "email": "RAVI@example.test", "role": "staff"}, headers=ha)
+    assert r.status_code == 200 and r.json()["invite"]["email"] == "ravi@example.test"
+    dup = client.post("/api/people/invite", json={"business_id": shop, "email": "ravi@example.test", "role": "accountant"}, headers=ha)
+    assert dup.status_code == 409
+    # only the owner can invite
+    assert client.post("/api/people/invite", json={"business_id": shop, "email": "x@example.test", "role": "staff"},
+                       headers=_h(world["c"], "c@example.test")).status_code == 403
+    # signing in accepts it
+    me = client.get("/api/me", headers=hs).json()
+    assert me["joined"] == 1 and [(b["id"], b["role"]) for b in me["businesses"]] == [(shop, "staff")]
+    # staff can record
+    pending = client.post("/api/chat", json={"message": "Paid ₹450 tea for staff", "business_id": shop}, headers=hs).json()["pending"]
+    assert client.post("/api/ledger/confirm", json={"business_id": shop, "pending": pending}, headers=hs).status_code == 200
+    # the owner sees people; open invite gone
+    p = client.get(f"/api/people?business_id={shop}", headers=ha).json()
+    assert {m["email"]: m["role"] for m in p["members"]}["ravi@example.test"] == "staff" and p["invites"] == []
+    assert [m for m in p["members"] if m["you"]][0]["role"] == "owner"
+    # staff can see who's in the shop but not invites, and can't manage people
+    ps = client.get(f"/api/people?business_id={shop}", headers=hs).json()
+    assert ps["your_role"] == "staff" and ps["invites"] == []
+    assert client.post("/api/people/remove", json={"business_id": shop, "id": a}, headers=hs).status_code == 403
+    # owner can't remove themselves or another owner; can remove staff
+    assert client.post("/api/people/remove", json={"business_id": shop, "id": a}, headers=ha).status_code == 400
+    assert client.post("/api/people/remove", json={"business_id": shop, "id": staff}, headers=ha).status_code == 200
+    assert client.get(f"/api/book?business_id={shop}", headers=hs).status_code == 404
+    # revoke: an invite that was revoked is not accepted on sign-in
+    acct = _user(dburl, "meena@example.test")
+    inv = client.post("/api/people/invite", json={"business_id": shop, "email": "meena@example.test", "role": "accountant"},
+                      headers=ha).json()["invite"]
+    assert client.post("/api/people/revoke", json={"business_id": shop, "id": inv["id"]}, headers=ha).status_code == 200
+    assert client.get("/api/me", headers=_h(acct, "meena@example.test")).json()["businesses"] == []
+    # invites can't be read or written from the browser directly
+    with _as(dburl, a) as conn:
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            conn.execute("select * from invites").fetchall()
+    # another owner can't invite into this shop
+    assert client.post("/api/people/invite", json={"business_id": shop, "email": "z@example.test", "role": "staff"},
+                       headers=_h(world["b"], "b@example.test")).status_code == 404
+
+
+def test_accountant_invite_is_read_only(client, world, dburl):
+    shop, ha = world["shop_a"], _h(world["a"], "a@example.test")
+    acct = _user(dburl, "ca@example.test")
+    client.post("/api/people/invite", json={"business_id": shop, "email": "ca@example.test", "role": "accountant"}, headers=ha)
+    h = _h(acct, "ca@example.test")
+    assert client.get("/api/me", headers=h).json()["businesses"][0]["role"] == "accountant"
+    pending = client.post("/api/chat", json={"message": "Paid ₹450 tea for staff", "business_id": shop}, headers=h).json()["pending"]
+    r = client.post("/api/ledger/confirm", json={"business_id": shop, "pending": pending}, headers=h)
+    assert r.status_code == 403

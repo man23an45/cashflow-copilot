@@ -171,3 +171,42 @@ def add_chat(cur: psycopg.Cursor, business_id: str, messages: list[dict[str, Any
 def clear_chat(cur: psycopg.Cursor, business_id: str) -> int:
     cur.execute("delete from public.chat_messages where business_id = %s and user_id = auth.uid()", (business_id,))
     return cur.rowcount
+
+
+# ---- people: members and invites (Notion #47) --------------------------------------
+def sync_membership(cur) -> int:
+    cur.execute("select public.sync_membership() as n")
+    return cur.fetchone()["n"]
+
+
+def people(cur, business_id: str, is_owner: bool) -> dict:
+    cur.execute("""select user_id::text, email, role, created_at from public.business_members
+                   where business_id = %s order by (role = 'owner') desc, created_at""", (business_id,))
+    members = [{"user_id": r["user_id"], "email": r["email"], "role": r["role"]} for r in cur.fetchall()]
+    invites = []
+    if is_owner:
+        cur.execute("""select id::text, email, role, created_at from public.invites
+                       where business_id = %s and accepted_at is null and revoked_at is null
+                       order by created_at""", (business_id,))
+        invites = [{"id": r["id"], "email": r["email"], "role": r["role"], "created_at": r["created_at"].isoformat()}
+                   for r in cur.fetchall()]
+    return {"members": members, "invites": invites}
+
+
+def invite(cur, business_id: str, email: str, role: str) -> dict:
+    cur.execute("""insert into public.invites (business_id, email, role, invited_by)
+                   values (%s, %s, %s, auth.uid()) returning id::text, email, role""", (business_id, email, role))
+    return dict(cur.fetchone())
+
+
+def revoke_invite(cur, business_id: str, invite_id: str) -> int:
+    cur.execute("""update public.invites set revoked_at = now()
+                   where id = %s and business_id = %s and accepted_at is null and revoked_at is null""",
+                (invite_id, business_id))
+    return cur.rowcount
+
+
+def remove_member(cur, business_id: str, user_id: str) -> int:
+    cur.execute("delete from public.business_members where business_id = %s and user_id = %s and role <> 'owner'",
+                (business_id, user_id))
+    return cur.rowcount

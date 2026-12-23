@@ -9,10 +9,11 @@ the server. Phase 4 adds login and a database.
 from __future__ import annotations
 
 import os
+import re
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Literal
 
 from fastapi import APIRouter, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -64,6 +65,17 @@ class ConfirmIn(BaseModel):
     book: ledger.Book | None = None          # guest mode only; signed in, the server's book is used
     pending: ledger.Pending
     business_id: str | None = None
+
+
+class InviteIn(BaseModel):
+    business_id: str
+    email: str = Field(max_length=200)
+    role: Literal["staff", "accountant"]
+
+
+class PeopleIdIn(BaseModel):
+    business_id: str
+    id: str = Field(max_length=64)
 
 
 class ImportIn(BaseModel):
@@ -308,6 +320,7 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
         from app.storage import book_store, db
         user = _need_user(request)
         with db.as_user(user.id, user.email) as cur:
+            joined = book_store.sync_membership(cur)        # accepts open invites for this email
             shops = book_store.businesses(cur)
             cur.execute("select full_name from public.owners where id = auth.uid()")
             row = cur.fetchone()
@@ -315,7 +328,65 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
             step = cur.fetchone()
         return {"user": {"id": user.id, "email": user.email, "name": row["full_name"] if row else None},
                 "businesses": [{**b, "created_at": b["created_at"].isoformat()} for b in shops],
-                "onboarding_step": step["step"] if step else None}
+                "onboarding_step": step["step"] if step else None, "joined": joined}
+
+    @api.get("/people")
+    def people_route(business_id: str, request: Request) -> dict[str, Any]:
+        """Who is in this shop (all members see this); the owner also sees open invites."""
+        from app.storage import book_store, db
+        user = _need_user(request)
+        with db.as_user(user.id, user.email) as cur:
+            role = _member(cur, business_id)
+            out = book_store.people(cur, business_id, role == "owner")
+        for m in out["members"]:
+            m["you"] = m["user_id"] == user.id
+        return {**out, "your_role": role}
+
+    def _owner(cur, business_id: str) -> None:
+        if _member(cur, business_id) != "owner":
+            raise HTTPException(403, "Only the shop's owner can change who has access.")
+
+    @api.post("/people/invite")
+    def invite_route(body: InviteIn, request: Request) -> dict[str, Any]:
+        from app.storage import book_store, db
+        user = _need_user(request)
+        email = body.email.strip().lower()
+        if not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+            raise HTTPException(400, "Please enter an email address like name@example.com.")
+        if email == (user.email or "").lower():
+            raise HTTPException(400, "That's your own email. You're already the owner.")
+        import psycopg
+        with db.as_user(user.id, user.email) as cur:
+            _owner(cur, body.business_id)
+            if any(m["email"] == email for m in book_store.people(cur, body.business_id, True)["members"]):
+                raise HTTPException(409, f"{email} is already in this shop.")
+            try:
+                inv = book_store.invite(cur, body.business_id, email, body.role)
+            except psycopg.errors.UniqueViolation as exc:
+                raise HTTPException(409, f"{email} already has an open invite. Revoke it to change the role.") from exc
+        return {"invite": inv}
+
+    @api.post("/people/revoke")
+    def revoke_route(body: PeopleIdIn, request: Request) -> dict[str, Any]:
+        from app.storage import book_store, db
+        user = _need_user(request)
+        with db.as_user(user.id, user.email) as cur:
+            _owner(cur, body.business_id)
+            if not book_store.revoke_invite(cur, body.business_id, body.id):
+                raise HTTPException(404, "That invite isn't open any more.")
+        return {"ok": True}
+
+    @api.post("/people/remove")
+    def remove_route(body: PeopleIdIn, request: Request) -> dict[str, Any]:
+        from app.storage import book_store, db
+        user = _need_user(request)
+        if body.id == user.id:
+            raise HTTPException(400, "You can't remove yourself as the owner.")
+        with db.as_user(user.id, user.email) as cur:
+            _owner(cur, body.business_id)
+            if not book_store.remove_member(cur, body.business_id, body.id):
+                raise HTTPException(404, "That person isn't a staff member or accountant of this shop.")
+        return {"ok": True}
 
     @api.get("/book")
     def get_book(business_id: str, request: Request) -> dict[str, Any]:
