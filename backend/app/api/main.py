@@ -202,6 +202,12 @@ def _setup_problem(exc: Exception) -> str:
         return "Setup: SUPABASE_DB_URL is not set in Vercel."
     if isinstance(exc, RuntimeError) and "LEDGER_SECRET" in msg:
         return "Setup: LEDGER_SECRET is missing or too short in Vercel."
+    low = msg.lower()
+    if "percent-encoded" in low or "invalid dsn" in low or "conninfo" in low or "invalid connection option" in low \
+            or "invalid uri" in low or "missing \"=\"" in low:
+        # parse errors quote part of the connection string: never echo them
+        return ("Setup: SUPABASE_DB_URL can't be read. The password probably contains a special character "
+                "(% @ # / ? :). Reset the database password to letters and numbers only and update the setting.")
     if pe is not None:
         if isinstance(exc, (pe.UndefinedTable, pe.UndefinedFunction, pe.UndefinedColumn)):
             return ("Setup: the database is missing part of its tables or functions. "
@@ -218,8 +224,8 @@ def _setup_problem(exc: Exception) -> str:
             return ("Setup: the server couldn't connect to the database. Check SUPABASE_DB_URL: "
                     "Transaction pooler string, port 6543, your password in place of [YOUR-PASSWORD].")
     if psycopg is not None and isinstance(exc, psycopg.Error) and not isinstance(exc, psycopg.OperationalError):
-        # the database's own words (a table, function or rule name; never a password or URL)
-        first = msg.strip().splitlines()[0][:200] if msg.strip() else ""
+        # the database's own words (a table, function or rule name), with anything quoted removed
+        first = re.sub(r'"[^"]*"', '"…"', msg.strip().splitlines()[0][:200]) if msg.strip() else ""
         return f"Server error ({type(exc).__name__}): {first}"
     return f"Server error ({type(exc).__name__})."
 

@@ -84,3 +84,12 @@ def test_setup_problems_are_named_without_secrets():
     assert "couldn't connect" in _setup_problem(OperationalError("connection refused"))
     assert "migrations" in _setup_problem(pe.UndefinedFunction("function sync_membership() does not exist"))
     assert _setup_problem(ValueError("secret-ish detail")) == "Server error (ValueError)."
+
+
+def test_connection_string_errors_never_echo_the_password():
+    import psycopg
+    from app.api.main import _setup_problem
+    out = _setup_problem(psycopg.ProgrammingError('invalid percent-encoded token: "R%5"'))
+    assert "R%5" not in out and "special character" in out
+    out = _setup_problem(psycopg.ProgrammingError('relation "secret_thing" does not exist'))
+    assert "secret_thing" not in out
