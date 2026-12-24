@@ -78,8 +78,11 @@ def load_book(cur: psycopg.Cursor, business_id: str) -> ledger.Book:
     log = [ledger.LogEntry(id=r["id"], at=r["created_at"].isoformat(), action=r["action"], summary=r["summary"],
                            fingerprint=r["fingerprint"], pending_id=r["pending_id"])
            for r in q("select * from public.entries where business_id = %s order by seq")]
-    cur.execute("select software, mode from public.book_settings where business_id = %s", (business_id,))
-    st = cur.fetchone()
+    cur.execute("select to_regclass('public.book_settings') is not null as ok")
+    st = None
+    if cur.fetchone()["ok"]:              # until migration 0010 is run, every shop keeps its book here
+        cur.execute("select software, mode from public.book_settings where business_id = %s", (business_id,))
+        st = cur.fetchone()
     setup = ledger.BookSetup(software=st["software"], mode=st["mode"]) if st else ledger.BookSetup()
     return ledger.Book(business=biz["name"], setup=setup, items=items, parties=parties, movements=movements,
                        invoices=invoices, payments=payments, cash_sales=cash_sales, expenses=expenses,
