@@ -123,6 +123,7 @@ export function SignInScreen() {
             <input id="email" type="email" inputMode="email" autoComplete="email" value={email}
                    aria-describedby="email-help" onChange={(e) => setEmail(e.target.value)} />
             <span id="email-help" className="meta">{t.auth.emailHelp}</span>
+            <span className="meta agree">{t.auth.agreeA}<Link href="/terms">{t.auth.terms}</Link>{t.auth.agreeB}<Link href="/privacy">{t.auth.privacy}</Link>.</span>
             <button type="submit" className="btn btn-primary" disabled={busy || !email.trim()}>
               {busy ? t.auth.sending : t.auth.sendCode}
             </button>

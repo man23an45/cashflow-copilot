@@ -154,6 +154,7 @@ export function SettingsScreen() {
           <div className="field">
             <span style={{ fontWeight: "var(--weight-strong)" }}>{t.settings.help}</span>
             <span className="meta">{t.settings.helpText} <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a></span>
+            <span className="meta"><Link href="/privacy">{t.settings.privacy}</Link> · <Link href="/terms">{t.settings.terms}</Link></span>
           </div>
         </div>
       </main>

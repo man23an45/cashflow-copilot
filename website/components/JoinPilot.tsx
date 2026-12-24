@@ -78,6 +78,9 @@ export function JoinPilot({ standalone = false }: { standalone?: boolean }) {
                      onChange={(e) => setEmail(e.target.value)} aria-describedby="join-email-help join-error"
                      aria-invalid={Boolean(error)} />
               <p id="join-email-help" className="field-help">{j.emailHelp}</p>
+              {APP_URL ? (
+                <p className="field-help">{j.agreeA}<a href={`${APP_URL}/terms`}>{j.terms}</a>{j.agreeB}<a href={`${APP_URL}/privacy`}>{j.privacy}</a>.</p>
+              ) : null}
               <button type="submit" className="btn btn-ink btn-lg btn-block" disabled={busy}>{busy ? j.sending : j.sendCode}</button>
             </form>
           ) : step === "code" ? (

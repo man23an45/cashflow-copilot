@@ -165,6 +165,10 @@ export const en = {
     ],
     emailLabel: "Your email",
     emailHelp: "We'll send a sign-in code. No password to remember.",
+    agreeA: "By continuing you agree to the ",
+    terms: "pilot terms",
+    agreeB: " and the ",
+    privacy: "privacy notice",
     sendCode: "Send my code",
     sending: "Sending…",
     codeLabel: (email: string) => `Code sent to ${email}`,
@@ -191,5 +195,7 @@ export const en = {
   footer: {
     line: "Cashflow Copilot helps small Indian shops keep stock, dues and daily sales, and answers questions from their own records.",
     contact: (email: string) => `Questions: ${email}`,
+    privacy: "Privacy notice",
+    terms: "Pilot terms",
   },
 };
