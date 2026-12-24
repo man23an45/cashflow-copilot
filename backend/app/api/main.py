@@ -257,7 +257,8 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
 
     @api.get("/health")
     def health() -> dict[str, Any]:
-        return {"status": "ok", "provider": config.provider_settings()["label"], "hybrid": use_hybrid()}
+        return {"status": "ok", "provider": config.provider_settings()["label"], "hybrid": use_hybrid(),
+                "ai_for_accounts": config.ai_for_accounts()}
 
     @api.get("/ai-check")
     def ai_check(model: str = "", models: bool = False, thinking: bool = True,
@@ -545,6 +546,8 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
             return _answer(body, _store_from(body.statements, body.book))
         # signed in: the shop's own book and statements; then keep both turns for the user's other devices
         book, statements, _ = _load(user, body.business_id)
+        if not config.ai_for_accounts():          # real shop data: no AI until a paid, no-training plan
+            body = body.model_copy(update={"free_only": True})
         out = _answer(body, _store_from(statements, book))
         from app.storage import book_store, db
         try:

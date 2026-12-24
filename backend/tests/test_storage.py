@@ -478,3 +478,32 @@ def test_delete_function_cannot_be_called_from_the_browser(world, dburl):
     with _as(dburl, world["a"]) as conn:
         with pytest.raises(psycopg.errors.InsufficientPrivilege):
             conn.execute("select public.delete_my_account()")
+
+
+def test_accounts_answer_in_free_mode_until_ai_is_switched_on(dburl, world, monkeypatch):
+    """Real shop data never reaches the AI provider unless AI_FOR_ACCOUNTS is on (#26)."""
+    from fastapi.testclient import TestClient
+    from app.api.main import create_app
+    from app.chat.rules import RulesProvider
+    from app.chat.tools import ToolRunner
+    monkeypatch.setenv("SUPABASE_DB_URL", dburl)
+    monkeypatch.setenv("SUPABASE_JWT_SECRET", JWT_SECRET)
+    monkeypatch.setenv("LEDGER_SECRET", LEDGER_SECRET)
+    calls = []
+
+    class Spy(RulesProvider):
+        name = "spy-ai"
+        def respond(self, history):
+            calls.append(history[-1]["content"])
+            return super().respond(history)
+
+    c = TestClient(create_app(provider_factory=lambda store: Spy(ToolRunner(store)), hybrid=False))
+    h = _h(world["a"], "a@example.test")
+    q = {"message": "can you write me a poem about rice", "business_id": world["shop_a"]}
+    monkeypatch.delenv("AI_FOR_ACCOUNTS", raising=False)
+    assert c.post("/api/chat", json=q, headers=h).json()["mode"] == "free" and calls == []
+    assert c.post("/api/chat", json={"message": "write me a poem"}).status_code == 200 and calls   # guest: as before
+    calls.clear()
+    monkeypatch.setenv("AI_FOR_ACCOUNTS", "on")
+    c.post("/api/chat", json=q, headers=h)
+    assert calls and calls[0] == "can you write me a poem about rice"

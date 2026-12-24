@@ -80,6 +80,13 @@ def provider_settings() -> dict[str, str]:
     return {"provider": "rules", "label": "rules"}
 
 
+def ai_for_accounts() -> bool:
+    """Signed-in shops hold real customer data, so their chat uses the AI provider only when
+    the owner has set AI_FOR_ACCOUNTS=on after moving to a paid plan that doesn't train on
+    data (Notion #26). Until then accounts answer in free mode."""
+    return os.environ.get("AI_FOR_ACCOUNTS", "").strip().lower() in ("1", "on", "true", "yes")
+
+
 def hybrid_enabled() -> bool:
     return (os.environ.get("LLM_HYBRID", "true").strip().lower() not in ("0", "false", "no", "off")
             and provider_settings()["provider"] != "rules")
