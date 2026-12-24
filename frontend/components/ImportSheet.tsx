@@ -20,7 +20,8 @@ function toBase64(file: File): Promise<string> {
   });
 }
 
-export function ImportSheet({ kind }: { kind: "items" | "parties" }) {
+export function ImportSheet({ kind, move = false, title, help }:
+    { kind: "items" | "parties"; move?: boolean; title?: string; help?: string }) {
   const w = useWorkspace();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -34,7 +35,7 @@ export function ImportSheet({ kind }: { kind: "items" | "parties" }) {
     if (!f) return;
     setBusy(true); setError(""); setPreview(null); setFile(f.name);
     try {
-      setPreview(await importPreview(w.book, f.name, await toBase64(f)));
+      setPreview(await importPreview(w.book, f.name, await toBase64(f), move));
     } catch (e) {
       setError(e instanceof ApiError ? e.message : s.failed);
     } finally {
@@ -44,11 +45,12 @@ export function ImportSheet({ kind }: { kind: "items" | "parties" }) {
   }
 
   if (!w.canSave) return null;
-  const word = (st: string) => (st === "new" ? s.statusNew : st === "skip" ? s.statusSkip : s.statusError);
+  const word = (st: string) => (st === "new" ? s.statusNew : st === "update" ? s.statusUpdate : st === "skip" ? s.statusSkip : s.statusError);
+  const toSave = preview ? preview.counts.new + (preview.counts.update ?? 0) : 0;
   return (
     <div className="import-sheet">
-      <h3 id={`imp-${kind}`}>{kind === "items" ? s.titleItems : s.titleParties}</h3>
-      <p className="secondary">{kind === "items" ? s.helpItems : s.helpParties}{" "}
+      <h3 id={`imp-${kind}${move ? "-move" : ""}`}>{title ?? (kind === "items" ? s.titleItems : s.titleParties)}</h3>
+      <p className="secondary">{help ?? (kind === "items" ? s.helpItems : s.helpParties)}{" "}
         <a href={kind === "items" ? "/templates/items-template.csv" : "/templates/people-template.csv"} download>{s.template}</a>
       </p>
       <label className={`btn btn-secondary btn-sm${busy ? " busy" : ""}`} aria-busy={busy}>
@@ -60,7 +62,7 @@ export function ImportSheet({ kind }: { kind: "items" | "parties" }) {
       {error && <p className="status-error" role="alert">{error}</p>}
       {preview && (
         <div className="import-preview" role="region" aria-label={s.previewLabel(file)}>
-          <p role="status">{s.summary(preview.counts.new, preview.counts.skip, preview.counts.error)}</p>
+          <p role="status">{s.summary(preview.counts.new, preview.counts.skip, preview.counts.error, preview.counts.update)}</p>
           {preview.kind !== kind && <p className="secondary">{s.otherKind(preview.kind === "items")}</p>}
           <div className="table-wrap" tabIndex={0} role="group" aria-label={s.rowsLabel}>
             <table className="import-table">
@@ -77,7 +79,7 @@ export function ImportSheet({ kind }: { kind: "items" | "parties" }) {
             </table>
           </div>
           {preview.pending ? (
-            <button type="button" className="btn btn-primary" onClick={() => w.stageImport(preview)}>{s.review(preview.counts.new)}</button>
+            <button type="button" className="btn btn-primary" onClick={() => w.stageImport(preview)}>{s.review(toSave)}</button>
           ) : (
             <p className="secondary">{s.nothingNew}</p>
           )}

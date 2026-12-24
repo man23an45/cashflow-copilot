@@ -12,6 +12,7 @@ import { records as fetchRecords, type Money, type Records } from "@/lib/api";
 import { t } from "@/lib/strings/en";
 import { ImportSheet } from "@/components/ImportSheet";
 import { ExportGuides } from "@/components/ExportGuides";
+import { ExportForCA, PartiesImport } from "@/components/BooksTools";
 import { useWorkspace } from "@/lib/workspace";
 
 import { SECTIONS, type Section } from "@/lib/sections";
@@ -252,8 +253,8 @@ export function RecordsScreen({ section }: { section: Section }) {
             {!data && !error && <p className="meta" role="status">{t.records.loading}</p>}
             {error && <p className="status-error" role="alert">{t.records.error}</p>}
             {data && section === "stock" && <><Stock r={data} /><ImportSheet kind="items" /></>}
-            {data && section === "parties" && <><Parties r={data} /><ImportSheet kind="parties" /></>}
-            {data && section === "entries" && <Entries r={data} />}
+            {data && section === "parties" && <><Parties r={data} /><PartiesImport /></>}
+            {data && section === "entries" && <><Entries r={data} />{w.canSave && <ExportForCA />}</>}
             {data && section === "cash" && <Cash r={data} />}
           </section>
         </div>

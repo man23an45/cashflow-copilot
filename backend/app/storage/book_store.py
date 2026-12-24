@@ -78,9 +78,19 @@ def load_book(cur: psycopg.Cursor, business_id: str) -> ledger.Book:
     log = [ledger.LogEntry(id=r["id"], at=r["created_at"].isoformat(), action=r["action"], summary=r["summary"],
                            fingerprint=r["fingerprint"], pending_id=r["pending_id"])
            for r in q("select * from public.entries where business_id = %s order by seq")]
-    return ledger.Book(business=biz["name"], items=items, parties=parties, movements=movements,
+    cur.execute("select software, mode from public.book_settings where business_id = %s", (business_id,))
+    st = cur.fetchone()
+    setup = ledger.BookSetup(software=st["software"], mode=st["mode"]) if st else ledger.BookSetup()
+    return ledger.Book(business=biz["name"], setup=setup, items=items, parties=parties, movements=movements,
                        invoices=invoices, payments=payments, cash_sales=cash_sales, expenses=expenses,
                        reversals=reversals, log=log)
+
+
+def save_setup(cur: psycopg.Cursor, business_id: str, setup: ledger.BookSetup) -> None:
+    """Owner only (RLS). Not a book entry: it changes what the app offers, not any figure."""
+    cur.execute("""insert into public.book_settings (business_id, software, mode) values (%s, %s, %s)
+                   on conflict (business_id) do update set software = excluded.software, mode = excluded.mode""",
+                (business_id, setup.software, setup.mode))
 
 
 def load_statements(cur: psycopg.Cursor, business_id: str) -> list[dict[str, str]]:

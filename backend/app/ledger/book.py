@@ -119,8 +119,43 @@ class LogEntry(BaseModel):
     pending_id: str
 
 
+SOFTWARE = {"none": "no other app", "khatabook": "Khatabook", "vyapar": "Vyapar", "mybillbook": "myBillBook",
+            "tally": "TallyPrime", "zoho": "Zoho Books", "other": "another app"}
+
+
+class BookSetup(BaseModel):
+    """Where the shop keeps its books, chosen at setup (owner can change it in Settings).
+    mode "copilot": this book is the shop's main book; exports go to Tally/Zoho for the CA.
+    mode "mirror": the other app stays the main book; this one only reads its exports, so it never
+    records sales, udhaar or payments of its own (that would be a second book that drifts)."""
+    software: Literal["none", "khatabook", "vyapar", "mybillbook", "tally", "zoho", "other"] = "none"
+    mode: Literal["copilot", "mirror"] = "copilot"
+
+
+MIRROR_ALLOWED = {"import_rows", "correction"}
+MOVE_HEADLINE = "Moved balances from"
+
+
+def mirror_refusal(book: "Book", action: str) -> str | None:
+    """Why this entry can't be saved here, if the shop's other app is its main book."""
+    if book.setup.mode != "mirror" or action in MIRROR_ALLOWED:
+        return None
+    app = SOFTWARE[book.setup.software] if book.setup.software not in ("none", "other") else "your other app"
+    return (f"Your main book is in {app}, so I don't save entries here; that would make a second book that "
+            f"can drift. Please record it in {app}, then share a fresh report here (Records → Parties → "
+            f"Update balances from {app}). To keep your book here instead, change it in Settings → Where you keep your books.")
+
+
+def balances_moved(book: "Book") -> LogEntry | None:
+    """The one-time move of old balances, if it was done and not undone."""
+    gone = {r.reverses for r in book.reversals}
+    return next((e for e in book.log if e.action == "import_rows" and e.summary.startswith(MOVE_HEADLINE)
+                 and e.id not in gone), None)
+
+
 class Book(BaseModel):
     business: str = "My business"
+    setup: BookSetup = Field(default_factory=BookSetup)
     items: list[Item] = Field(default_factory=list)
     parties: list[Party] = Field(default_factory=list)
     movements: list[Movement] = Field(default_factory=list)
@@ -914,13 +949,23 @@ def prepare_add_item(book: Book, name: str, unit: str, qty=0, reorder=0, unit_no
     return _pending("add_item", lines, data, headline=f"Added item {nm} ({_num(q)} {u})")
 
 
-def prepare_import(book: Book, kind: str, rows: list[dict], filename: str = "") -> Pending:
-    """One slip for all the new rows from a checked spreadsheet (app/importers/sheet.py)."""
+def prepare_import(book: Book, kind: str, rows: list[dict], filename: str = "",
+                   updates: list[dict] | None = None, move: bool = False) -> Pending:
+    """One slip for all the new rows from a checked spreadsheet (app/importers/sheet.py).
+    `updates`: balance changes for parties already in the book (only when the other app is the book).
+    `move`: the one-time move of old balances from the shop's other app."""
+    updates = updates or []
     if kind not in ("items", "parties"):
         raise LedgerError("Unknown import type.")
-    if not rows:
+    if not rows and not updates:
         raise LedgerError("There's nothing new to add from that file.")
+    if move and (done := balances_moved(book)):
+        raise LedgerError(f"Your old balances were already moved here (entry {done.id}). Undo that entry first "
+                          "if you want to move them again, so nothing is counted twice.")
     lines = [f"From file: {filename}" if filename else "From a spreadsheet"]
+    if move:
+        src = SOFTWARE.get(book.setup.software) if book.setup.software not in ("none", "other") else "your other app"
+        lines.insert(0, f"One-time move of your old balances from {src}. After this, keep your book here.")
     if kind == "items":
         lines.append(f"New items: {len(rows)}")
         for r in rows[:8]:
@@ -939,11 +984,21 @@ def prepare_import(book: Book, kind: str, rows: list[dict], filename: str = "") 
             lines.append(f"{r['name']}: {r['kind']}" + (f", {inr(Decimal(r['dues']))} from before" if Decimal(r['dues']) else ""))
     if len(rows) > 8:
         lines.append(f"…and {len(rows) - 8} more, all shown in the preview.")
+    if updates:
+        lines.append(f"Balances updated: {len(updates)}")
+        for u in updates[:8]:
+            lines.append(f"{u['name']}: {'owes you' if u['kind'] == 'customer' else 'you owe'} "
+                         f"{inr(Decimal(u['before']))} → {inr(Decimal(u['after']))}")
+        if len(updates) > 8:
+            lines.append(f"…and {len(updates) - 8} more, all shown in the preview.")
     lines.append("You can undo the whole import later as one correction.")
-    return _pending("import_rows", lines, {"kind": kind, "rows": rows, "file": filename[:80],
-                                          "date": date.today().isoformat()},
-                    headline=f"Imported {len(rows)} {'items' if kind == 'items' else 'customers and suppliers'}"
-                             + (f" from {filename[:40]}" if filename else ""))
+    what = "items" if kind == "items" else "customers and suppliers"
+    src = SOFTWARE.get(book.setup.software, "") if book.setup.software not in ("none", "other") else ""
+    headline = (f"{MOVE_HEADLINE} {src or (filename[:40] or 'a file')}: {len(rows)} {what}" if move else
+                f"Updated balances from {filename[:40] or 'a file'}: {len(updates)} changed, {len(rows)} new" if updates
+                else f"Imported {len(rows)} {what}" + (f" from {filename[:40]}" if filename else ""))
+    return _pending("import_rows", lines, {"kind": kind, "rows": rows, "updates": updates, "file": filename[:80],
+                                          "date": date.today().isoformat()}, headline=headline)
 
 
 DUPLICATE_WINDOW = timedelta(minutes=10)
@@ -954,6 +1009,8 @@ def commit(book: Book, pending: Pending, now: datetime | None = None) -> tuple[B
     now = now or datetime.now(timezone.utc)
     if not hmac.compare_digest(pending.signature, _sign(pending)):
         raise LedgerError("This entry was changed after it was checked. Please ask again.")
+    if (why := mirror_refusal(book, pending.action)):
+        raise LedgerError(why)
     if any(e.pending_id == pending.id for e in book.log):
         raise LedgerError("Already saved: this entry was confirmed once. Not saved again.")
     for e in reversed(book.log):
@@ -1034,6 +1091,23 @@ def commit(book: Book, pending: Pending, now: datetime | None = None) -> tuple[B
                     new.invoices.append(Invoice(id=f"OB{i}-{entry_id}", kind="sale" if r["kind"] == "customer" else "purchase",
                                                 party=r["name"], date=day, due=day, amount=Decimal(r["dues"]),
                                                 note="Opening balance (spreadsheet import)"))
+        for i, u in enumerate(d.get("updates", []), start=1):     # balance refresh (other app is the book)
+            p = _known(view, u["name"])
+            if p is None or p.kind != u["kind"]:
+                raise LedgerError(f"{u['name']} changed in your book meanwhile. Please check the file again.")
+            if _owed(view, p) != Decimal(u["before"]):
+                raise LedgerError(f"{p.name}'s balance changed since the file was checked. Please check it again.")
+            delta = Decimal(u["after"]) - Decimal(u["before"])
+            if delta > 0:
+                new.invoices.append(Invoice(id=f"BAL{i}-{entry_id}", kind="sale" if p.kind == "customer" else "purchase",
+                                            party=p.name, date=day, due=day, amount=delta,
+                                            note=f"Balance update from {d.get('file') or 'file'}"))
+            elif delta < 0:
+                allocs = _allocate(view, p, -delta, None)
+                new.payments.append(Payment(id=f"BAL{i}-{entry_id}", date=day, party=p.name,
+                                            direction="in" if p.kind == "customer" else "out", amount=-delta,
+                                            note=f"Balance update from {d.get('file') or 'file'}",
+                                            allocations=[Allocation(**a) for a in allocs]))
     elif pending.action == "opening_due":
         if d.get("new_party"):
             if _known(view, d["party"]):

@@ -165,16 +165,44 @@ def _dec(v: str, what: str) -> Decimal:
     return d
 
 
-def check_rows(book, filename: str, content: bytes) -> dict:
-    """Read and check a file against the book. Returns kind, per-row results, and the new rows."""
+def check_rows(book, filename: str, content: bytes, refresh: bool = False) -> dict:
+    """Read and check a file against the book. Returns kind, per-row results, and the new rows.
+    refresh=True (the shop's other app is its main book): a customer or supplier already in the book
+    whose balance in the file differs is returned in `updates` (status "update") instead of skipped."""
     from app.ledger import book as L
     rows = read_table(filename, content)
     kind, cols = detect(rows[0])
     get = lambda r, k: (r[cols[k]] if k in cols and cols[k] < len(r) else "").strip()  # noqa: E731
     have = {i.name.lower() for i in book.items} | {a.lower() for i in book.items for a in i.aliases} \
         if kind == "items" else {p.name.lower() for p in book.parties}
+    def party(r):
+        note = ""
+        raw = get(r, "kind").lower()
+        k = ("supplier" if re.search(r"supp|vendor|seller|creditor", raw) else
+             "customer" if (not raw or re.search(r"cust|buyer|client|debtor|grahak", raw)) else None)
+        if k is None:
+            raise SheetError(f"type “{get(r, 'kind')}” should be customer or supplier")
+        phone = L._phone(get(r, "phone"))
+        dues_cell = get(r, "dues")
+        side = re.search(r"\b(dr|cr)\.?$", dues_cell, re.IGNORECASE)
+        if side:                                   # Tally: "18,200.00 Dr" = they owe you
+            dues_cell = dues_cell[:side.start()]
+            if "kind" not in cols:
+                k = "customer" if side[1].lower() == "dr" else "supplier"
+        dues = _dec(dues_cell, "Old dues")
+        gets, gives = _dec(get(r, "get"), "Amount to get"), _dec(get(r, "give"), "Amount to give")
+        if gets and gives:
+            raise SheetError("has amounts in both get and give columns")
+        if gets:
+            k, dues = "customer", gets
+        elif gives:
+            k, dues = "supplier", gives
+        elif ("get" in cols or "give" in cols) and "kind" not in cols:
+            note = " (no balance and no type in the file, so added as a customer)"
+        return k, phone, dues, note
+
     seen: set[str] = set()
-    results, new = [], []
+    results, new, updates = [], [], []
     for n, r in enumerate(rows[1:], start=2):
         name = get(r, "name")
         res = {"row": n, "name": name, "status": "new", "reason": ""}
@@ -187,7 +215,19 @@ def check_rows(book, filename: str, content: bytes) -> dict:
                 continue
             nm = L._clean_name(name)
             res["name"] = nm
-            if nm.lower() in have:
+            if nm.lower() in have and refresh and kind == "parties" and nm.lower() not in seen:
+                k, _phone, dues, _note = party(r)
+                p = L._known(book, nm)
+                if p.kind != k:
+                    raise SheetError(f"is a {p.kind} in your book but a {k} in the file")
+                before = L._owed(book, p)
+                if before == dues:
+                    res.update(status="skip", reason="balance already matches")
+                else:
+                    updates.append({"name": p.name, "kind": p.kind, "before": str(before), "after": str(dues)})
+                    res.update(status="update", detail=f"{'owes you' if k == 'customer' else 'you owe'} "
+                                                       f"{L.inr(before)} → {L.inr(dues)}")
+            elif nm.lower() in have:
                 res.update(status="skip", reason="already in your book")
             elif nm.lower() in seen:
                 res.update(status="skip", reason="repeated in this file")
@@ -209,34 +249,14 @@ def check_rows(book, filename: str, content: bytes) -> dict:
                             "unit_note": get(r, "note")[:40]})
                 res["detail"] = f"{L._num(stock)} {unit}" + (f", reorder at {L._num(reorder)}" if reorder else "") + note
             else:
-                raw = get(r, "kind").lower()
-                k = ("supplier" if re.search(r"supp|vendor|seller|creditor", raw) else
-                     "customer" if (not raw or re.search(r"cust|buyer|client|debtor|grahak", raw)) else None)
-                if k is None:
-                    raise SheetError(f"type “{get(r, 'kind')}” should be customer or supplier")
-                phone = L._phone(get(r, "phone"))
-                dues_cell = get(r, "dues")
-                side = re.search(r"\b(dr|cr)\.?$", dues_cell, re.IGNORECASE)
-                if side:                                   # Tally: "18,200.00 Dr" = they owe you
-                    dues_cell = dues_cell[:side.start()]
-                    if "kind" not in cols:
-                        k = "customer" if side[1].lower() == "dr" else "supplier"
-                dues = _dec(dues_cell, "Old dues")
-                gets, gives = _dec(get(r, "get"), "Amount to get"), _dec(get(r, "give"), "Amount to give")
-                if gets and gives:
-                    raise SheetError("has amounts in both get and give columns")
-                if gets:
-                    k, dues = "customer", gets
-                elif gives:
-                    k, dues = "supplier", gives
-                elif ("get" in cols or "give" in cols) and "kind" not in cols:
-                    res["note"] = " (no balance and no type in the file, so added as a customer)"
+                k, phone, dues, note = party(r)
                 new.append({"name": nm, "kind": k, "phone": phone, "dues": str(dues)})
                 res["detail"] = k + (f", owes you {L.inr(dues)}" if dues and k == "customer" else
-                                     f", you owe {L.inr(dues)}" if dues else "") + res.pop("note", "")
+                                     f", you owe {L.inr(dues)}" if dues else "") + note
             seen.add(nm.lower())
         except (SheetError, L.LedgerError) as exc:
             res.update(status="error", reason=str(exc).rstrip("."))
         results.append(res)
-    return {"kind": kind, "rows": results, "new": new,
-            "counts": {s: sum(1 for x in results if x["status"] == s) for s in ("new", "skip", "error")}}
+    return {"kind": kind, "rows": results, "new": new, "updates": updates,
+            "counts": {s: sum(1 for x in results if x["status"] == s)
+                       for s in (("new", "update", "skip", "error") if refresh else ("new", "skip", "error"))}}

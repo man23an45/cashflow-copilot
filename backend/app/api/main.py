@@ -89,6 +89,22 @@ class ImportIn(BaseModel):
     content_b64: str = Field(max_length=3_000_000)          # ~2 MB file, base64
     book: dict | None = None                                 # guest: the browser's book
     business_id: str | None = None                           # signed in: the shop to import into
+    move: bool = False                                       # the one-time move of old balances
+
+
+class SetupIn(BaseModel):
+    software: Literal["none", "khatabook", "vyapar", "mybillbook", "tally", "zoho", "other"]
+    mode: Literal["copilot", "mirror"]
+    book: ledger.Book | None = None                          # guest: the browser's book
+    business_id: str | None = None
+
+
+class ExportIn(BaseModel):
+    app: Literal["tally", "zoho"]
+    start: date | None = None
+    end: date | None = None
+    book: ledger.Book | None = None
+    business_id: str | None = None
 
 
 class StatementSaveIn(BaseModel):
@@ -389,15 +405,27 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
             content = base64.b64decode(body.content_b64, validate=True)
         except (binascii.Error, ValueError) as exc:
             raise HTTPException(400, "The file didn't arrive correctly. Please try again.") from exc
+        if body.move and (done := ledger.balances_moved(book)):
+            raise HTTPException(409, f"Your old balances were already moved here (entry {done.id}). Undo that entry "
+                                     "first if you want to move them again, so nothing is counted twice.")
+        refresh = book.setup.mode == "mirror"            # the other app is the book: bring balances in line
         try:
-            result = check_rows(ledger.effective(book), body.filename, content)
+            result = check_rows(ledger.effective(book), body.filename, content, refresh=refresh)
         except SheetError as exc:
             raise HTTPException(400, str(exc)) from exc
         c = result["counts"]
         what = "items" if result["kind"] == "items" else "customers and suppliers"
-        pending = ledger.prepare_import(ledger.effective(book), result["kind"], result["new"], body.filename) \
-            if result["new"] else None
-        reply = (f"I checked **{body.filename}**: {c['new']} new {what} to add, {c['skip']} skipped "
+        if body.move and result["kind"] != "parties":
+            raise HTTPException(400, "To move balances, choose a customer or party report (names and what each owes), "
+                                     "not a stock report.")
+        try:
+            pending = ledger.prepare_import(ledger.effective(book), result["kind"], result["new"], body.filename,
+                                            updates=result.get("updates"), move=body.move) \
+                if (result["new"] or result.get("updates")) else None
+        except ledger.LedgerError as exc:
+            raise HTTPException(409, str(exc)) from exc
+        changed = f", {c['update']} balances to update" if refresh else ""
+        reply = (f"I checked **{body.filename}**: {c['new']} new {what} to add{changed}, {c['skip']} skipped "
                  f"(already in your book or repeated), {c['error']} with a problem."
                  + (" Please check the slip. **Nothing is saved until you press Confirm.**" if pending else
                     " There's nothing new to add."))
@@ -499,6 +527,43 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
         return {"ok": True, "shops_deleted": out.get("shops_deleted", 0),
                 "login_removed": bool(out.get("login_removed"))}
 
+    @api.post("/books/setup")
+    def books_setup(body: SetupIn, request: Request) -> dict[str, Any]:
+        """Where the shop keeps its books. A setting, not an entry: no figure changes."""
+        setup = ledger.BookSetup(software=body.software, mode=body.mode)
+        user = _signed_user(request)
+        if user is None:
+            if body.book is None:
+                raise HTTPException(422, "book is required in guest mode.")
+            return {"book": body.book.model_copy(update={"setup": setup}).model_dump(mode="json")}
+        from app.storage import book_store, db
+        with db.as_user(user.id, user.email) as cur:
+            if _member(cur, body.business_id) != "owner":
+                raise HTTPException(403, "Only the shop's owner can change where the shop keeps its books.")
+            book_store.save_setup(cur, body.business_id, setup)
+            book = book_store.load_book(cur, body.business_id)
+        return {"book": book.model_dump(mode="json")}
+
+    @api.post("/export")
+    def export(body: ExportIn, request: Request) -> dict[str, Any]:
+        """A file for TallyPrime or Zoho Books from the confirmed entries. Read only."""
+        import base64
+
+        from app import exporters
+        user = _signed_user(request)
+        if user is None:
+            if body.book is None:
+                raise HTTPException(422, "book is required in guest mode.")
+            book = body.book
+        else:
+            book, _, _ = _load(user, body.business_id)
+        if book.setup.mode == "mirror":
+            raise HTTPException(409, "Your main book is in your other app, so there's nothing here to export to it.")
+        if body.start and body.end and body.start > body.end:
+            raise HTTPException(400, "The start date is after the end date.")
+        name, data = (exporters.tally if body.app == "tally" else exporters.zoho)(book, body.start, body.end)
+        return {"filename": name, "content_b64": base64.b64encode(data).decode()}
+
     @api.get("/book")
     def get_book(business_id: str, request: Request) -> dict[str, Any]:
         """The shop's book and statements for display (signed in). Read only."""
@@ -565,16 +630,23 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
                                       "counted twice.")
         return out
 
+    def _mirror_guard(out: ChatOut, book: ledger.Book | None) -> ChatOut:
+        """The shop's other app is its main book: never offer a slip that would start a second book."""
+        why = ledger.mirror_refusal(book, out.pending.action) if (book is not None and out.pending) else None
+        if not why:
+            return out
+        return out.model_copy(update={"pending": None, "reply": why, "outcome": "answered"})
+
     @api.post("/chat", response_model=ChatOut)
     def chat(body: ChatIn, request: Request) -> ChatOut:
         user = _signed_user(request)
         if user is None:
-            return _answer(body, _store_from(body.statements, body.book))
+            return _mirror_guard(_answer(body, _store_from(body.statements, body.book)), body.book)
         # signed in: the shop's own book and statements; then keep both turns for the user's other devices
         book, statements, _ = _load(user, body.business_id)
         if not config.ai_for_accounts():          # real shop data: no AI until a paid, no-training plan
             body = body.model_copy(update={"free_only": True})
-        out = _answer(body, _store_from(statements, book))
+        out = _mirror_guard(_answer(body, _store_from(statements, book)), book)
         from app.storage import book_store, db
         try:
             with db.as_user(user.id, user.email) as cur:

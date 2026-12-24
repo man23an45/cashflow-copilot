@@ -5,8 +5,9 @@
 // this screen only lays them out. Tapping an item pre-fills Chat; nothing here
 // can save an entry.
 import Link from "next/link";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
+import { BooksSetup } from "@/components/BooksSetup";
 import { Composer } from "@/components/Composer";
 import type { Overview } from "@/lib/api";
 import { t } from "@/lib/strings/en";
@@ -186,8 +187,21 @@ function SoFar({ d }: { d: NonNullable<Overview["today"]> }) {
   );
 }
 
+const BOOKS_ASKED = "cashflow-copilot:books-asked";
+
 function Setup({ counts }: { counts: NonNullable<Overview["counts"]> }) {
-  const { prefill } = useWorkspace();
+  const { prefill, book } = useWorkspace();
+  // asked once: after the owner answers (or the shop already has entries), show the first steps
+  const [booksChosen, setBooksChosen] = useState(true);
+  useEffect(() => {
+    let asked = false;
+    try { asked = localStorage.getItem(BOOKS_ASKED) === "1"; } catch { /* storage unavailable */ }
+    setBooksChosen(asked || counts.entries > 0 || Boolean(book?.setup && book.setup.software !== "none"));
+  }, [book?.setup, counts.entries]);
+  const answered = () => {
+    try { localStorage.setItem(BOOKS_ASKED, "1"); } catch { /* storage unavailable */ }
+    setBooksChosen(true);
+  };
   const steps = [
     { key: "items", label: t.setup.items, example: t.setup.itemsExample, done: counts.items, word: t.setup.itemsWord },
     { key: "parties", label: t.setup.parties, example: t.setup.partiesExample, done: counts.parties, word: t.setup.partiesWord },
@@ -196,7 +210,8 @@ function Setup({ counts }: { counts: NonNullable<Overview["counts"]> }) {
   return (
     <section className="section" aria-labelledby="setup-h">
       <h2 id="setup-h">{t.setup.title}</h2>
-      <p className="secondary">{t.setup.lede}</p>
+      {!booksChosen && <BooksSetup compact onSaved={answered} />}
+      {booksChosen && <p className="secondary">{t.setup.lede}</p>}
       <ol className="setup-steps">
         {steps.map((st) => (
           <li key={st.key} className={st.done ? "is-done" : undefined}>

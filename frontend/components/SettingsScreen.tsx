@@ -5,6 +5,7 @@
 // a setting, not a ledger entry, so it needs no slip.
 import { SUPPORT_EMAIL } from "@/lib/config";
 import { DELETED_KEY, DeleteAccount } from "@/components/DeleteAccount";
+import { BooksSetup } from "@/components/BooksSetup";
 import { FeedbackBox } from "@/components/FeedbackBox";
 import Link from "next/link";
 import { useEffect, useState } from "react";
@@ -82,6 +83,10 @@ export function SettingsScreen() {
           )}
 
           <PeopleSettings />
+
+          {w.account.status !== "loading" && (
+            <section className="field" aria-label="Where you keep your books"><BooksSetup level={2} /></section>
+          )}
 
           {(w.account.status === "guest" || (w.account.status === "signed" && w.account.role === "owner")) && (
           <form className="field" onSubmit={(e) => { e.preventDefault(); w.setBusinessName(name); setSavedName(true); }}>

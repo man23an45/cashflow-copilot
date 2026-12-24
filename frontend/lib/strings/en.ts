@@ -335,10 +335,11 @@ export const en = {
     failed: "Couldn't check that file. Please try again.",
     previewLabel: (f: string) => `What will happen to each row of ${f}`,
     rowsLabel: "Rows in the file",
-    summary: (n: number, s: number, e: number) => `${n} new, ${s} skipped, ${e} with a problem.`,
+    summary: (n: number, s: number, e: number, u?: number) =>
+      `${n} new, ${u !== undefined ? `${u} balances to update, ` : ""}${s} skipped, ${e} with a problem.`,
     otherKind: (items: boolean) => items ? "This file holds items, so it will add items." : "This file holds customers and suppliers, so it will add those.",
     row: "Row", name: "Name", what: "What happens",
-    statusNew: "Will be added", statusSkip: "Skipped", statusError: "Problem",
+    statusNew: "Will be added", statusUpdate: "Balance will change", statusSkip: "Skipped", statusError: "Problem",
     review: (n: number) => `Review and confirm ${n} in Chat`,
     nothingNew: "Nothing new to add from this file.",
   },

@@ -24,8 +24,14 @@ export type Statement = {
 export type Turn = { role: "user" | "assistant"; content: string };
 
 // Business records (stock, customers/suppliers, invoices, payments, log): kept in the browser.
+export type Software = "none" | "khatabook" | "vyapar" | "mybillbook" | "tally" | "zoho" | "other";
+export type BooksMode = "copilot" | "mirror";
+export type BookSetup = { software: Software; mode: BooksMode };
+
 export type Book = {
   business: string;
+  setup?: BookSetup;
+  reversals?: { id: string; reverses: string }[];
   items: { sku: string; name: string; unit: string; unit_note?: string; reorder_level: number | string }[];
   parties: { name: string; kind: "customer" | "supplier"; phone?: string }[];
   movements: { id: string; date: string; type: string; sku: string; qty: number | string; party?: string }[];
@@ -152,19 +158,39 @@ export function deleteAccount(): Promise<{ ok: boolean; shops_deleted: number; l
 
 export type ImportPreview = {
   kind: "items" | "parties";
-  rows: { row: number; name: string; status: "new" | "skip" | "error"; reason: string; detail?: string }[];
-  counts: { new: number; skip: number; error: number };
+  rows: { row: number; name: string; status: "new" | "update" | "skip" | "error"; reason: string; detail?: string }[];
+  counts: { new: number; update?: number; skip: number; error: number };
   pending: Pending | null;
   reply: string;
 };
 
 /** Check a spreadsheet against the book. Saves nothing; returns per-row status and one slip. */
-export function importPreview(book: Book | null, filename: string, contentB64: string): Promise<ImportPreview> {
+export function importPreview(book: Book | null, filename: string, contentB64: string, move = false): Promise<ImportPreview> {
   return request("/api/import/preview", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(signed ? { filename, content_b64: contentB64, business_id: signed.businessId }
-                                : { filename, content_b64: contentB64, book }),
+    body: JSON.stringify(signed ? { filename, content_b64: contentB64, business_id: signed.businessId, move }
+                                : { filename, content_b64: contentB64, book, move }),
+  });
+}
+
+/** Where the shop keeps its books (owner, or guest). A setting: no figure changes. */
+export function booksSetup(book: Book | null, setup: BookSetup): Promise<{ book: Book }> {
+  return request("/api/books/setup", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(signed ? { ...setup, business_id: signed.businessId } : { ...setup, book }),
+  });
+}
+
+/** A zip for TallyPrime or Zoho Books from the confirmed entries. Read only. */
+export function exportBooks(book: Book | null, app: "tally" | "zoho", start: string, end: string):
+    Promise<{ filename: string; content_b64: string }> {
+  const range = { app, start: start || null, end: end || null };
+  return request("/api/export", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(signed ? { ...range, business_id: signed.businessId } : { ...range, book }),
   });
 }
 

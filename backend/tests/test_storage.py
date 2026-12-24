@@ -551,3 +551,32 @@ def test_feedback_is_stored_for_members_only(client, world, dburl):
     # not a member of shop A: refused
     r = client.post("/api/feedback", json={"body": "sneaky", "business_id": world["shop_a"]}, headers=h)
     assert r.status_code == 404 and _count(dburl, "select count(*) from feedback where body = 'sneaky'") == 0
+
+
+# ---- where the shop keeps its books (0010) ------------------------------------------------
+def test_book_setup_owner_only_and_members_see_it(client, world, dburl):
+    body = {"software": "khatabook", "mode": "mirror", "business_id": world["shop_a"]}
+    r = client.post("/api/books/setup", json=body, headers=_h(world["c"]))       # accountant
+    assert r.status_code == 403 and "owner" in r.json()["detail"]
+    r = client.post("/api/books/setup", json=body, headers=_h(world["b"]))       # another shop's owner
+    assert r.status_code == 404
+    r = client.post("/api/books/setup", json=body, headers=_h(world["a"]))
+    assert r.status_code == 200 and r.json()["book"]["setup"] == {"software": "khatabook", "mode": "mirror"}
+    seen = client.get(f"/api/book?business_id={world['shop_a']}", headers=_h(world["c"])).json()
+    assert seen["book"]["setup"]["mode"] == "mirror"
+    # mirror mode: the chat offers no slip, and exports are refused
+    r = client.post("/api/chat", json={"message": "Sold 2 bags of sugar to Sharma Stores on credit at 2100",
+                                       "business_id": world["shop_a"]}, headers=_h(world["a"])).json()
+    assert r["pending"] is None and "Khatabook" in r["reply"]
+    r = client.post("/api/export", json={"app": "tally", "business_id": world["shop_a"]}, headers=_h(world["a"]))
+    assert r.status_code == 409
+    # the API role can't write the table directly for someone else's shop either (RLS)
+    with _as(dburl, world["b"], "cashflow_api") as c:
+        n = c.execute("update public.book_settings set mode = 'copilot' where business_id = %s",
+                      (world["shop_a"],)).rowcount
+        assert n == 0
+    r = client.post("/api/books/setup", json={**body, "mode": "copilot", "software": "tally"}, headers=_h(world["a"]))
+    assert r.json()["book"]["setup"] == {"software": "tally", "mode": "copilot"}
+    r = client.post("/api/export", json={"app": "tally", "business_id": world["shop_a"]}, headers=_h(world["c"]))
+    assert r.status_code == 200 and r.json()["filename"].startswith("tally-export-")
+    client.post("/api/books/setup", json={**body, "mode": "copilot", "software": "none"}, headers=_h(world["a"]))

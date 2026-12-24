@@ -15,9 +15,9 @@ import { plainText } from "@/components/CopyButton";
 import type { SlipState } from "@/components/EntrySlip";
 import type { Undo } from "@/components/UndoToast";
 import {
-  ApiError, chatHistory, clearChat, confirmEntry, health, me as fetchMe, overview as fetchOverview, parseStatement,
+  ApiError, booksSetup, chatHistory, clearChat, confirmEntry, health, me as fetchMe, overview as fetchOverview, parseStatement,
   removeShopStatements, sampleBook, sampleStatement, saveStatement, type ImportPreview, sendMessage, setSigned, shopBook,
-  type Book, type Overview, type Pending, type Shop, type Statement, type ToolCall, type Turn,
+  type Book, type BookSetup, type Overview, type Pending, type Shop, type Statement, type ToolCall, type Turn,
 } from "@/lib/api";
 import { accountsEnabled, getSupabase } from "@/lib/supabase";
 import { t } from "@/lib/strings/en";
@@ -103,6 +103,8 @@ type Ctx = {
   setEvidence: (i: number | null) => void;
   focusComposer: number;             // bumps when a screen hands the composer focus
   stageImport: (preview: ImportPreview) => void;   // hands the import slip to Chat for Confirm
+  canChangeBooks: boolean;           // owner (or guest): may change where the shop keeps its books
+  setBooks: (setup: BookSetup) => Promise<void>;
   deviceStatements: Statement[];     // real statements uploaded on this device before signing in
   keepDeviceStatements: () => Promise<void>;
   dismissDeviceStatements: () => void;
@@ -472,6 +474,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     }
   }, [deviceStatements, markOffered]);
 
+  // Where the shop keeps its books: a setting (owner, or guest), saved on the server for accounts.
+  const canChangeBooks = account.status !== "signed" || account.role === "owner";
+  const setBooks = useCallback(async (setup: BookSetup) => {
+    const res = await booksSetup(book, setup);
+    saveBook(res.book);
+    refreshOverview();
+  }, [book, saveBook, refreshOverview]);
+
   // Spreadsheet import: the slip is shown in Chat, the one place entries are confirmed.
   const stageImport = useCallback((p: ImportPreview) => {
     if (!p.pending) return;
@@ -488,7 +498,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     ask, prefill, confirm, cancel, onFiles, useSample, removeStatements, newConversation, resetBook,
     announce, setAnnounce, undo, closeUndo, evidence, setEvidence, focusComposer,
     deviceStatements, keepDeviceStatements, dismissDeviceStatements: markOffered, stageImport,
-  }), [stageImport, deviceStatements, keepDeviceStatements, markOffered, ready, book, statements, messages, input, busy, uploading, notice, provider, hybrid, badge, settings,
+    canChangeBooks, setBooks,
+  }), [canChangeBooks, setBooks, stageImport, deviceStatements, keepDeviceStatements, markOffered, ready, book, statements, messages, input, busy, uploading, notice, provider, hybrid, badge, settings,
        updateSettings, setBusinessName, overview, overviewError, refreshOverview, ask, prefill, confirm, cancel,
        onFiles, useSample, removeStatements, newConversation, resetBook, announce, undo, closeUndo, evidence,
        focusComposer, account, canSave, signOut, createShop, switchShop, markVoice]);
