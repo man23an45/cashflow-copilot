@@ -137,6 +137,12 @@ export const invitePerson = (email: string, role: "staff" | "accountant") =>
 export const revokeInvite = (id: string) => postPeople<{ ok: boolean }>("/api/people/revoke", { id });
 export const removePerson = (id: string) => postPeople<{ ok: boolean }>("/api/people/remove", { id });
 
+// ---- delete my account (signed in; cannot be undone) -----------------------------------
+export function deleteAccount(): Promise<{ ok: boolean; shops_deleted: number; login_removed: boolean }> {
+  return request("/api/account/delete", { method: "POST", headers: { "Content-Type": "application/json" },
+                                          body: JSON.stringify({ confirm: "DELETE" }) });
+}
+
 export type ImportPreview = {
   kind: "items" | "parties";
   rows: { row: number; name: string; status: "new" | "skip" | "error"; reason: string; detail?: string }[];

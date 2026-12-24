@@ -417,6 +417,19 @@ export const en = {
     retry: "Try again",
     readOnly: "Your role can read this shop's book but can't save entries. Ask the owner or staff to confirm it.",
     expired: "Your session has expired. Please sign in again.",
+    del: {
+      open: "Delete my account",
+      title: "Delete your account",
+      ownerWhat: (shop: string) => `This deletes ${shop} and everything in it: items, customers and suppliers, dues, every entry, statements, chat and staff access. It can't be undone.`,
+      memberWhat: (shop: string) => `This removes you from ${shop} and deletes your chat and profile. The shop's book stays with its owner. It can't be undone.`,
+      exportFirst: "Want a copy first? Use Export below before you delete.",
+      typeLabel: "Type DELETE to confirm",
+      confirm: "Delete my account",
+      deleting: "Deleting…",
+      cancel: "Keep my account",
+      done: "Your account and shop data have been deleted.",
+      doneLoginLeft: "Your shop data has been deleted. Your sign-in email will be removed within 7 days.",
+    },
   },
 };
 

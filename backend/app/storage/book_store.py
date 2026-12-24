@@ -210,3 +210,10 @@ def remove_member(cur, business_id: str, user_id: str) -> int:
     cur.execute("delete from public.business_members where business_id = %s and user_id = %s and role <> 'owner'",
                 (business_id, user_id))
     return cur.rowcount
+
+
+def delete_my_account(cur) -> dict:
+    """Delete the signed-in person's shops, memberships and profile (0008)."""
+    cur.execute("select public.delete_my_account() as result")
+    row = cur.fetchone()
+    return row["result"] if isinstance(row, dict) else row[0]

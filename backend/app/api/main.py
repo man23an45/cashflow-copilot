@@ -74,6 +74,10 @@ class InviteIn(BaseModel):
     role: Literal["staff", "accountant"]
 
 
+class DeleteAccountIn(BaseModel):
+    confirm: str = Field(max_length=20)
+
+
 class PeopleIdIn(BaseModel):
     business_id: str
     id: str = Field(max_length=64)
@@ -452,6 +456,21 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
             if not book_store.remove_member(cur, body.business_id, body.id):
                 raise HTTPException(404, "That person isn't a staff member or accountant of this shop.")
         return {"ok": True}
+
+    @api.post("/account/delete")
+    def delete_account(body: DeleteAccountIn, request: Request) -> dict[str, Any]:
+        """Delete the signed-in person's account: their shops and everything in them, their
+        staff memberships, chat and profile. Cannot be undone, so the client must send
+        confirm='DELETE' after the person typed it."""
+        from app.storage import book_store, db
+        user = _need_user(request)
+        if body.confirm != "DELETE":
+            raise HTTPException(400, "Type DELETE to confirm.")
+        with db.as_user(user.id, user.email) as cur:
+            out = book_store.delete_my_account(cur)
+        log.info("account deleted: shops=%s login_removed=%s", out.get("shops_deleted"), out.get("login_removed"))
+        return {"ok": True, "shops_deleted": out.get("shops_deleted", 0),
+                "login_removed": bool(out.get("login_removed"))}
 
     @api.get("/book")
     def get_book(business_id: str, request: Request) -> dict[str, Any]:

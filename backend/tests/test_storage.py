@@ -408,3 +408,73 @@ def test_accountant_invite_is_read_only(client, world, dburl):
     pending = client.post("/api/chat", json={"message": "Paid ₹450 tea for staff", "business_id": shop}, headers=h).json()["pending"]
     r = client.post("/api/ledger/confirm", json={"business_id": shop, "pending": pending}, headers=h)
     assert r.status_code == 403
+
+
+# ---- delete my account (privacy review, #35) -----------------------------------------
+
+def _count(dburl, sql, *args):
+    with psycopg.connect(dburl, autocommit=True) as c:
+        return c.execute(sql, args).fetchone()[0]
+
+
+def test_delete_account_needs_typed_confirmation(client, world, dburl):
+    r = client.post("/api/account/delete", json={"confirm": "yes"}, headers=_h(world["a"], "a@example.test"))
+    assert r.status_code == 400 and "DELETE" in r.json()["detail"]
+    assert client.post("/api/account/delete", json={"confirm": "DELETE"}).status_code == 401
+    assert _count(dburl, "select count(*) from businesses where id = %s", world["shop_a"]) == 1
+
+
+def test_staff_deleting_their_account_leaves_the_shop_and_its_book(client, world, dburl):
+    a, shop = world["a"], world["shop_a"]
+    staff = _user(dburl, "ravi@example.test")
+    client.post("/api/people/invite", json={"business_id": shop, "email": "ravi@example.test", "role": "staff"},
+                headers=_h(a, "a@example.test"))
+    hs = _h(staff, "ravi@example.test")
+    assert client.get("/api/me", headers=hs).json()["joined"] == 1
+    pending = client.post("/api/chat", json={"message": "Paid ₹380 for packing bags", "business_id": shop}, headers=hs).json()["pending"]
+    assert client.post("/api/ledger/confirm", json={"business_id": shop, "pending": pending}, headers=hs).status_code == 200
+    entries_before = _count(dburl, "select count(*) from expenses where business_id = %s", shop)
+    r = client.post("/api/account/delete", json={"confirm": "DELETE"}, headers=hs).json()
+    assert r == {"ok": True, "shops_deleted": 0, "login_removed": True}
+    assert _count(dburl, "select count(*) from business_members where user_id = %s", staff) == 0
+    assert _count(dburl, "select count(*) from chat_messages where user_id = %s", staff) == 0
+    assert _count(dburl, "select count(*) from auth.users where id = %s", staff) == 0
+    # the shop keeps its book: the entry stays, its author cleared
+    assert _count(dburl, "select count(*) from expenses where business_id = %s", shop) == entries_before
+    assert _count(dburl, "select count(*) from businesses where id = %s", shop) == 1
+
+
+def test_owner_deleting_their_account_removes_their_shop_only(client, world, dburl):
+    # a fresh owner with a full sample shop, so the shared world stays intact
+    a = _user(dburl, "dee@example.test")
+    with _as(dburl, a) as conn:
+        shop = conn.execute("insert into businesses (owner_id, name) values (%s, 'Dee Stores') returning id::text",
+                            (a,)).fetchone()[0]
+        conn.commit()
+    _seed_sample(dburl, shop)
+    other = world["shop_b"]
+    ha = _h(a, "dee@example.test")
+    client.post("/api/chat", json={"message": "How much stock of sugar?", "business_id": shop}, headers=ha)
+    client.post("/api/people/invite", json={"business_id": shop, "email": "new@example.test", "role": "staff"}, headers=ha)
+    other_rows = _count(dburl, "select count(*) from items where business_id = %s", other)
+    tables = [r[0] for r in psycopg.connect(dburl, autocommit=True).execute(
+        "select table_name from information_schema.columns where table_schema = 'public' "
+        "and column_name = 'business_id' group by table_name").fetchall()]
+    assert any(_count(dburl, f"select count(*) from {t} where business_id = %s", shop) for t in tables)
+    r = client.post("/api/account/delete", json={"confirm": "DELETE"}, headers=ha).json()
+    assert r["ok"] and r["shops_deleted"] == 1 and r["login_removed"] is True
+    for t in tables:                                    # every table that holds shop data
+        assert _count(dburl, f"select count(*) from {t} where business_id = %s", shop) == 0, t
+    for sql in ("select count(*) from owners where id = %s", "select count(*) from onboarding_progress where owner_id = %s",
+                "select count(*) from auth.users where id = %s"):
+        assert _count(dburl, sql, a) == 0
+    # the other owner's shop and the accountant's own login are untouched
+    assert _count(dburl, "select count(*) from businesses where id = %s", other) == 1
+    assert _count(dburl, "select count(*) from items where business_id = %s", other) == other_rows
+    assert _count(dburl, "select count(*) from auth.users where id = %s", world["c"]) == 1
+
+
+def test_delete_function_cannot_be_called_from_the_browser(world, dburl):
+    with _as(dburl, world["a"]) as conn:
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            conn.execute("select public.delete_my_account()")

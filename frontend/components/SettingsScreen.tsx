@@ -4,6 +4,7 @@
 // (read only), and the data kept on this device. Changing the business name is
 // a setting, not a ledger entry, so it needs no slip.
 import { SUPPORT_EMAIL } from "@/lib/config";
+import { DELETED_KEY, DeleteAccount } from "@/components/DeleteAccount";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
@@ -15,6 +16,13 @@ import { PeopleSettings } from "@/components/PeopleSettings";
 
 export function SettingsScreen() {
   const w = useWorkspace();
+  const [deletedNote, setDeletedNote] = useState("");
+  useEffect(() => {
+    try {
+      const note = sessionStorage.getItem(DELETED_KEY);
+      if (note) { setDeletedNote(note); sessionStorage.removeItem(DELETED_KEY); }
+    } catch { /* private mode */ }
+  }, [w.account.status]);
   const [name, setName] = useState("");
   const [alert, setAlert] = useState("");
   const [savedName, setSavedName] = useState(false);
@@ -60,9 +68,11 @@ export function SettingsScreen() {
                   <div className="field-row">
                     <button type="button" className="btn btn-secondary" onClick={() => void w.signOut()}>{t.account.signOut}</button>
                   </div>
+                  <DeleteAccount />
                 </>
               ) : (
                 <>
+                  {deletedNote && <p className="notice-card" role="status">{deletedNote}</p>}
                   <span className="meta">{t.account.guestNote}</span>
                   <div className="field-row"><Link className="btn btn-secondary" href="/signin">{t.account.signIn}</Link></div>
                 </>
