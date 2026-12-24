@@ -550,7 +550,7 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
         raw = await file.read()
         name = file.filename or "statement.csv"
         if len(raw) > MAX_BYTES:
-            raise HTTPException(413, "That file is bigger than 5 MB. Download a shorter period and try again.")
+            raise HTTPException(413, "That file is bigger than 5 MB. If it is a scan or a photo of a statement, download the statement from net banking or the bank app instead; otherwise download a shorter period.")
         if not name.lower().endswith((".csv", ".txt", ".xlsx", ".xlsm", ".xls", ".pdf")):
             raise HTTPException(415, "Please upload a statement as CSV, Excel (.xlsx) or PDF.")
         try:

@@ -87,9 +87,22 @@ def _open_pdf(raw: bytes):
         raise StatementFileError("I couldn't read that PDF. Please download it again and try once more.") from exc
 
 
+def _level(obj) -> bool:
+    """Keep everything except rotated text. Diagonal watermarks ("COPY", "SYNTHETIC DATA", bank names)
+    are drawn at an angle; their letters otherwise get mixed into the cells ("T A Rs. 2,177.93")."""
+    if obj.get("object_type") != "char":
+        return True
+    m = obj.get("matrix") or (1, 0, 0, 1)
+    return abs(m[1]) < 0.05 and abs(m[2]) < 0.05
+
+
+def _pages(pdf):
+    return [page.filter(_level) for page in pdf.pages]
+
+
 def _pdf_tables(pdf) -> list[list[str]]:
     rows, header = [], None
-    for page in pdf.pages:
+    for page in _pages(pdf):
         for table in page.extract_tables():
             for r in table:
                 r = [("" if c is None else re.sub(r"\s+", " ", str(c)).strip()) for c in r]
@@ -107,7 +120,7 @@ def _pdf_tables(pdf) -> list[list[str]]:
 
 def _lines(pdf) -> list[str]:
     out = []
-    for page in pdf.pages:
+    for page in _pages(pdf):
         out += [re.sub(r"\s+", " ", ln).strip() for ln in (page.extract_text() or "").splitlines()]
     return [ln for ln in out if ln]
 
@@ -188,7 +201,8 @@ def _text_bank_rows(lines: list[str]) -> tuple[list[list[str]], list[str]]:
 def to_statement_csv(filename: str, raw: bytes) -> tuple[str, list[str]]:
     """Return statement CSV text (and any notes) for a bank or UPI statement file."""
     if len(raw) > MAX_BYTES:
-        raise StatementFileError("That file is bigger than 5 MB. Download a shorter period and try again.")
+        raise StatementFileError("That file is bigger than 5 MB. If it is a scan or a photo of a statement, download the "
+                                 "statement from net banking or the bank app instead; otherwise download a shorter period.")
     name = filename.lower()
     if name.endswith((".csv", ".txt")):
         return _decode(raw), []
