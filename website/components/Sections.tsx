@@ -99,6 +99,18 @@ export function Works() {
             </div>
           ))}
         </div>
+        <div className="guides">
+          <h3 className="guides-title">{w.guidesTitle}</h3>
+          <p className="guides-lede">{w.guidesLede}</p>
+          {w.guides.map((g) => (
+            <details key={g.app} className="guide">
+              <summary>{g.app}</summary>
+              <ol>{g.steps.map((x) => <li key={x}>{x}</li>)}</ol>
+              <p className="guide-file">{g.file}</p>
+            </details>
+          ))}
+          <p className="fine">{w.guidesFallback}</p>
+        </div>
         <p className="works-soon">{w.soon}</p>
         <p className="fine">{w.note}</p>
       </div>

@@ -6,6 +6,7 @@
 // like any other entry, and it can be undone later as one correction.
 import { useRef, useState } from "react";
 
+import { ExportGuides } from "@/components/ExportGuides";
 import { ApiError, importPreview, type ImportPreview } from "@/lib/api";
 import { t } from "@/lib/strings/en";
 import { useWorkspace } from "@/lib/workspace";
@@ -55,6 +56,7 @@ export function ImportSheet({ kind }: { kind: "items" | "parties" }) {
                className="sr-only" disabled={busy} onChange={(e) => void pick(e.target.files)} />
         {busy ? s.checking : s.choose}
       </label>
+      <ExportGuides target={kind === "items" ? "items" : "parties"} />
       {error && <p className="status-error" role="alert">{error}</p>}
       {preview && (
         <div className="import-preview" role="region" aria-label={s.previewLabel(file)}>

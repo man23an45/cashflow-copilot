@@ -11,6 +11,7 @@ import { ForecastChart } from "@/components/ForecastChart";
 import { records as fetchRecords, type Money, type Records } from "@/lib/api";
 import { t } from "@/lib/strings/en";
 import { ImportSheet } from "@/components/ImportSheet";
+import { ExportGuides } from "@/components/ExportGuides";
 import { useWorkspace } from "@/lib/workspace";
 
 import { SECTIONS, type Section } from "@/lib/sections";
@@ -158,6 +159,7 @@ function Cash({ r }: { r: Records }) {
           </label>
           {!w.statements.length && <button type="button" className="btn-link" disabled={w.uploading} onClick={() => void w.useSample()}>{t.records.useSample}</button>}
         </div>
+        <ExportGuides target="statement" />
         {w.notice && <p className="status-error" role="alert">{w.notice}</p>}
         {w.statements.length > 0 && (
           <ul className="ledger" style={{ marginTop: "var(--space-2)" }}>

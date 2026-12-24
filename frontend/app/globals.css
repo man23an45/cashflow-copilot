@@ -683,3 +683,13 @@ dialog.evidence-dialog .evidence { width: 100%; height: 100%; box-sizing: border
 .legal-foot { margin-top: var(--space-8) !important; color: var(--color-text-secondary); }
 .legal-sheet a { color: var(--color-text); }
 .agree { margin: 0; }
+
+/* Export guides: closed by default so the upload area stays short. */
+.export-guides { margin: var(--space-2) 0; }
+.export-guides > summary, .guide > summary { cursor: pointer; min-height: 44px; display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
+.export-guides > summary { color: var(--color-primary); font-weight: 600; }
+.guide-list { list-style: none; margin: 0; padding: 0; }
+.guide-list > li { border-top: 1px solid var(--color-border); }
+.guide ol { margin: 0 0 var(--space-2); padding-left: 1.4em; max-width: 68ch; }
+.guide ol li { margin-bottom: 4px; }
+.guide .sub { color: var(--color-text-secondary); font-weight: 400; }

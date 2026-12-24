@@ -30,7 +30,7 @@ function NavPanel({ onNavigate, className, closeSlot }: { onNavigate?: () => voi
   const path = usePathname();
   const { lowCount, badge, provider, book, account } = useWorkspace();
   return (
-    <div className={`nav-panel ${className ?? ""}`}>
+    <aside className={`nav-panel ${className ?? ""}`} aria-label={t.app.name}>
       {closeSlot}
       <div className="nav-brand">
         <p className="name">{t.app.name}</p>
@@ -59,7 +59,7 @@ function NavPanel({ onNavigate, className, closeSlot }: { onNavigate?: () => voi
         {account.status === "guest" && accountsEnabled && <Link href="/signin" className="btn-link" onClick={onNavigate}>{t.account.signIn}</Link>}
         <p>{t.footer.noAdvice}</p>
       </div>
-    </div>
+    </aside>
   );
 }
 

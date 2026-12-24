@@ -209,6 +209,16 @@ button, input { font: inherit; }
 .tag::after { content: ""; position: absolute; left: 0.95rem; top: calc(-1 * var(--space-4)); width: 1.5px; height: calc(var(--space-4) + 50% - 3px); background: var(--ink-2); }
 .tag-row:nth-child(2) .tag { background: #fff1b8; }
 .tag-row:nth-child(3) .tag { background: #fbe4dc; }
+.guides { margin-top: var(--space-6); max-width: 44rem; }
+.guides-title { font-family: var(--f-sign); font-size: 1.6rem; color: var(--ink); margin: 0 0 var(--space-2); }
+.guides-lede { color: var(--ink-2); margin: 0 0 var(--space-3); }
+.guide { border-top: 1.5px dashed rgb(31 29 25 / 0.35); }
+.guide:last-of-type { border-bottom: 1.5px dashed rgb(31 29 25 / 0.35); }
+.guide > summary { cursor: pointer; min-height: 48px; display: flex; align-items: center; font-weight: 700; color: var(--ink); }
+.guide > summary:focus-visible { outline: 3px solid var(--sign-red); outline-offset: 2px; }
+.guide ol { margin: 0 0 var(--space-2); padding-left: 1.4em; }
+.guide ol li { margin-bottom: 4px; }
+.guide-file { color: var(--ink-2); font-size: 0.95rem; margin: 0 0 var(--space-3); }
 .works-soon { margin-top: var(--space-6); font-family: var(--f-sign); font-size: 1.3rem; color: var(--sign-red); }
 .works-soon + .fine { margin-top: var(--space-2); }
 @media (max-width: 640px) { .tags { background: none; padding-top: 0; } .tag::after { display: none; } }
