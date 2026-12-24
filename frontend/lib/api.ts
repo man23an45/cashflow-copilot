@@ -93,6 +93,7 @@ export function sendMessage(
   statements: Statement[],
   history: Turn[],
   book: Book | null,
+  via: "typed" | "voice" | "suggestion" = "typed",
 ): Promise<{ reply: string; tool_calls: ToolCall[]; provider: string; mode?: "free" | "ai" | "fallback";
              pending?: Pending | null }> {
   return request("/api/chat", {
@@ -103,8 +104,14 @@ export function sendMessage(
       statements: statements.map((s) => ({ name: s.name, text: s.text })),
       history,
       book,
+      via,
     })),
   });
+}
+
+export function sendFeedback(body: string): Promise<{ ok: boolean }> {
+  return request("/api/feedback", { method: "POST", headers: { "Content-Type": "application/json" },
+                                    body: JSON.stringify({ body, business_id: signed?.businessId ?? null }) });
 }
 
 export function sampleBook(): Promise<Book> {

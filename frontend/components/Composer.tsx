@@ -25,7 +25,7 @@ type Props = {
 };
 
 export function Composer({ value, onChange, onSubmit, busy, disabled, onFiles, uploading, focusKey, id = "question", rows = 1 }: Props) {
-  const { settings } = useWorkspace();
+  const { settings, markVoice } = useWorkspace();
   const voiceLang = settings.voiceLang ?? "en-IN";
   const ref = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -86,7 +86,7 @@ export function Composer({ value, onChange, onSubmit, busy, disabled, onFiles, u
               autoCapitalize="sentences"
               disabled={disabled}
             />
-            <VoiceButton lang={voiceLang} base={value} onText={onChange} disabled={disabled || busy} />
+            <VoiceButton lang={voiceLang} base={value} onText={(said) => { markVoice(); onChange(said); }} disabled={disabled || busy} />
             <button type="submit" className="btn btn-primary send" disabled={!canSend}>
               {busy ? t.composer.sending : t.composer.send}
             </button>

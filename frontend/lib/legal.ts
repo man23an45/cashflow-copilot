@@ -20,6 +20,7 @@ export const privacy: LegalDoc = {
       "Your chat with the assistant, so it shows on your other devices.",
       "Basic technical records our hosting and database providers keep to run the service and keep it safe, such as the time of a request and the device's IP address.",
       "During the pilot, counts of how the app is used, such as whether a message was answered or typed or spoken. These counts never include what you wrote.",
+      "Anything you send us through Send feedback in Settings.",
     ] },
     { heading: "If you use the app without signing in", body: [
       "Your records stay on your device. Each message you send is answered by our server and not kept there.",

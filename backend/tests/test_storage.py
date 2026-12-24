@@ -507,3 +507,47 @@ def test_accounts_answer_in_free_mode_until_ai_is_switched_on(dburl, world, monk
     monkeypatch.setenv("AI_FOR_ACCOUNTS", "on")
     c.post("/api/chat", json=q, headers=h)
     assert calls and calls[0] == "can you write me a poem about rice"
+
+
+# ---- pilot measurement (#44) ------------------------------------------------------------
+
+def test_pilot_counts_record_outcomes_never_words(client, world, dburl):
+    shop, h = world["shop_b"], _h(world["b"], "b@example.test")
+    before = _count(dburl, "select count(*) from usage_events where business_id = %s", shop)
+    client.post("/api/chat", json={"message": "Add item Basmati Rice 20 bags", "business_id": shop, "via": "voice"}, headers=h)
+    client.post("/api/chat", json={"message": "kitna stock hai cheeni ka", "business_id": shop}, headers=h)
+    client.post("/api/chat", json={"message": "write me a cricket poem", "business_id": shop}, headers=h)
+    with psycopg.connect(dburl, autocommit=True) as c:
+        rows = c.execute("select kind, outcome, intent, input, language, engine from usage_events "
+                         "where business_id = %s order by id", (shop,)).fetchall()[before:]
+        cols = [r[0] for r in c.execute("select column_name from information_schema.columns "
+                                        "where table_name = 'usage_events'").fetchall()]
+    assert rows[0] == ("message", "entry_prepared", "add_item", "voice", "english", "free")
+    assert rows[1][1] in ("answered", "not_understood") and rows[1][3:5] == ("typed", "hinglish")
+    assert rows[2][1] == "out_of_scope"
+    assert not {"text", "message", "body", "amount"} & set(cols)          # no words, no amounts
+    # a confirmed entry counts as saved
+    pending = client.post("/api/chat", json={"message": "Paid ₹220 for packing bags", "business_id": shop}, headers=h).json()["pending"]
+    client.post("/api/ledger/confirm", json={"business_id": shop, "pending": pending}, headers=h)
+    assert _count(dburl, "select count(*) from usage_events where business_id = %s and kind = 'confirmed' "
+                         "and intent = 'expense'", shop) == 1
+    # the browser can't read or write these, and the summary is for the SQL editor only
+    for sql in ("select * from usage_events", "select * from pilot_summary",
+                "insert into usage_events (business_id, kind) values ('%s', 'message')" % shop):
+        with _as(dburl, world["b"]) as conn:          # a fresh browser-role session each time
+            with pytest.raises(psycopg.errors.InsufficientPrivilege):
+                conn.execute(sql)
+    with psycopg.connect(dburl, autocommit=True) as c:
+        summary = {r[0]: r for r in c.execute("select * from pilot_summary").fetchall()}
+    assert summary["Other Shop"][1] >= 4
+
+
+def test_feedback_is_stored_for_members_only(client, world, dburl):
+    h = _h(world["b"], "b@example.test")
+    assert client.post("/api/feedback", json={"body": "Voice works well, add Marathi", "business_id": world["shop_b"]},
+                       headers=h).status_code == 200
+    assert _count(dburl, "select count(*) from feedback where body = 'Voice works well, add Marathi'") == 1
+    assert client.post("/api/feedback", json={"body": "hi"}).status_code == 401
+    # not a member of shop A: refused
+    r = client.post("/api/feedback", json={"body": "sneaky", "business_id": world["shop_a"]}, headers=h)
+    assert r.status_code == 404 and _count(dburl, "select count(*) from feedback where body = 'sneaky'") == 0

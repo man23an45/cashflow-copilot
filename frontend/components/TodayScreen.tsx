@@ -347,7 +347,7 @@ function TodayContent() {
                 <h3 id="t-check">{t.today.check}</h3>
                 <ul className="suggestions" aria-labelledby="t-check">
                   {t.suggestions.check.slice(0, 2).map((q) => (
-                    <li key={q}><button type="button" className="chip" disabled={!w.ready || w.busy} onClick={() => void w.ask(q)}>{q}</button></li>
+                    <li key={q}><button type="button" className="chip" disabled={!w.ready || w.busy} onClick={() => void w.ask(q, "suggestion")}>{q}</button></li>
                   ))}
                 </ul>
               </div>
@@ -355,7 +355,7 @@ function TodayContent() {
                 <h3 id="t-record">{t.today.record}</h3>
                 <ul className="suggestions" aria-labelledby="t-record">
                   {t.suggestions.record.map((q) => (
-                    <li key={q}><button type="button" className="chip" disabled={!w.ready || w.busy} onClick={() => void w.ask(q)}>{q}</button></li>
+                    <li key={q}><button type="button" className="chip" disabled={!w.ready || w.busy} onClick={() => void w.ask(q, "suggestion")}>{q}</button></li>
                   ))}
                 </ul>
               </div>

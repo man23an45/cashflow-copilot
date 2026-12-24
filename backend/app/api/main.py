@@ -52,6 +52,7 @@ class ChatIn(BaseModel):
     book: ledger.Book | None = None          # stock, invoices, payments, log (kept in the browser)
     business_id: str | None = None           # signed in: the shop to use (its book is loaded on the server)
     free_only: bool = False                  # public website demo: never call the paid AI
+    via: Literal["typed", "voice", "suggestion"] = "typed"   # pilot counts only (#44)
 
 
 class OverviewIn(BaseModel):
@@ -106,6 +107,12 @@ class ChatOut(BaseModel):
     provider: str
     mode: str = "ai"          # "free" (answered by free mode), "ai", or "fallback" (AI failed)
     pending: ledger.Pending | None = None    # an entry waiting for the user's Confirm
+    outcome: str = "answered"  # answered, entry_prepared, not_understood, out_of_scope, chat, ai_failed
+
+
+class FeedbackIn(BaseModel):
+    body: str = Field(min_length=1, max_length=2000)
+    business_id: str | None = None
 
 
 def _decode(raw: bytes) -> str:
@@ -235,6 +242,24 @@ def _setup_problem(exc: Exception) -> str:
     return f"Server error ({type(exc).__name__})."
 
 
+def _outcome(text: str, tool_calls: list, pending, confident: bool) -> str:
+    from app.chat.ledger_rules import REDIRECT
+    if pending is not None:
+        return "entry_prepared"
+    if text.strip() == REDIRECT.strip():
+        return "out_of_scope"
+    if not confident:
+        return "not_understood"
+    return "answered" if tool_calls else "chat"
+
+
+def _language(message: str) -> str:
+    from app.chat.hinglish import HINDI_HINT
+    if re.search(r"[\u0900-\u097F]", message):
+        return "devanagari"
+    return "hinglish" if HINDI_HINT.search(message) else "english"
+
+
 def create_app(provider_factory: Callable[[TransactionStore], Provider] | None = None,
                hybrid: bool | None = None) -> FastAPI:
     app = FastAPI(title="Cashflow Copilot API", version="0.2.0",
@@ -313,6 +338,7 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
             raise HTTPException(409, str(exc)) from exc
         except psycopg.errors.UniqueViolation as exc:     # the same slip confirmed twice at once
             raise HTTPException(409, "Already saved: this entry was confirmed once. Not saved again.") from exc
+        _record(user, body.business_id, kind="confirmed", outcome="saved", intent=body.pending.action)
         return {"book": new_book.model_dump(mode="json"), "entry": entry.model_dump(),
                 "message": f"Saved as entry {entry.id}: {entry.summary.split(';')[0]}."}
 
@@ -560,7 +586,35 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
                 ])
         except Exception as exc:      # syncing the chat must never lose the answer
             print(f"chat sync failed: {exc!r}"[:300])
+        _record(user, body.business_id, kind="message", outcome=out.outcome,
+                intent=(out.pending.action if out.pending else
+                        (out.tool_calls[0].get("name") if out.tool_calls else None)),
+                input=body.via, language=_language(body.message), engine=out.mode)
         return out
+
+    def _record(user, business_id, **event) -> None:
+        """Pilot counts (#44): outcome only, never the message. Must never break a request."""
+        from app.storage import db
+        try:
+            with db.as_user(user.id, user.email) as cur:
+                cur.execute("insert into public.usage_events (business_id, kind, outcome, intent, input, language, engine)"
+                            " values (%s, %s, %s, %s, %s, %s, %s)",
+                            (business_id, event.get("kind"), event.get("outcome"), (event.get("intent") or None),
+                             event.get("input"), event.get("language"), event.get("engine")))
+        except Exception as exc:
+            log.warning("usage event not recorded: %s", type(exc).__name__)
+
+    @api.post("/feedback")
+    def feedback(body: FeedbackIn, request: Request) -> dict[str, Any]:
+        """Settings > Send feedback (signed in). Stored as written, for the pilot review."""
+        from app.storage import db
+        user = _need_user(request)
+        with db.as_user(user.id, user.email) as cur:
+            if body.business_id:
+                _member(cur, body.business_id)
+            cur.execute("insert into public.feedback (business_id, body) values (%s, %s)",
+                        (body.business_id, body.body.strip()))
+        return {"ok": True}
 
     def _answer(body: ChatIn, store: TransactionStore) -> ChatOut:
         history = [t.model_dump() for t in body.history[-MAX_HISTORY:]]
@@ -569,13 +623,15 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
             runner = ToolRunner(store)
             reply = RulesProvider(runner).respond(history)
             return ChatOut(reply=reply.text, tool_calls=reply.tool_calls, provider="rules",
-                           mode="free", pending=runner.pending)
+                           mode="free", pending=runner.pending,
+                           outcome=_outcome(reply.text, reply.tool_calls, runner.pending, reply.confident))
         if use_hybrid():
             quick_runner = ToolRunner(store)
             quick = RulesProvider(quick_runner).respond_if_confident(history)
             if quick is not None:
                 return ChatOut(reply=quick.text, tool_calls=quick.tool_calls, provider="rules",
-                               mode="free", pending=quick_runner.pending)
+                               mode="free", pending=quick_runner.pending,
+                               outcome=_outcome(quick.text, quick.tool_calls, quick_runner.pending, True))
         mode = "ai"
         provider = None
         try:
@@ -594,8 +650,10 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
             name = "rules"
             mode = "fallback"
         pending = getattr(getattr(provider, "tools", None), "pending", None)
+        outcome = "ai_failed" if mode == "fallback" else _outcome(
+            reply.text, reply.tool_calls, pending, getattr(reply, "confident", True))
         return ChatOut(reply=reply.text, tool_calls=reply.tool_calls, provider=name, mode=mode,
-                       pending=pending)
+                       pending=pending, outcome=outcome)
 
     app.include_router(api)
     return app

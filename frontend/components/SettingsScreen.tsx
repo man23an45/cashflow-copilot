@@ -5,6 +5,7 @@
 // a setting, not a ledger entry, so it needs no slip.
 import { SUPPORT_EMAIL } from "@/lib/config";
 import { DELETED_KEY, DeleteAccount } from "@/components/DeleteAccount";
+import { FeedbackBox } from "@/components/FeedbackBox";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
@@ -156,6 +157,8 @@ export function SettingsScreen() {
             <span className="meta">{t.settings.helpText} <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a></span>
             <span className="meta"><Link href="/privacy">{t.settings.privacy}</Link> · <Link href="/terms">{t.settings.terms}</Link></span>
           </div>
+
+          <FeedbackBox />
         </div>
       </main>
     </div>

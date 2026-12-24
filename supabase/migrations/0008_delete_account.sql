@@ -23,6 +23,10 @@ declare
 begin
   if uid is null then raise exception 'not signed in'; end if;
   delete from public.chat_messages where user_id = uid;
+  if to_regclass('public.feedback') is not null then            -- pilot tables (0009)
+    execute 'delete from public.feedback where user_id = $1' using uid;
+    execute 'update public.usage_events set user_id = null where user_id = $1' using uid;
+  end if;
   delete from public.business_members where user_id = uid and role <> 'owner';
   if em <> '' then
     delete from public.invites where email = em and accepted_at is null;

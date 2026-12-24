@@ -93,7 +93,7 @@ export function ChatScreen() {
                     <ul className="suggestions" aria-labelledby="check-heading">
                       {(newShop ? t.suggestions.setupCheck : [...t.suggestions.check, ...(statements.length ? t.suggestions.statement : [])]).map((q) => (
                         <li key={q}>
-                          <button type="button" className="chip" disabled={!ready || !book || busy} onClick={() => void w.ask(q)}>{q}</button>
+                          <button type="button" className="chip" disabled={!ready || !book || busy} onClick={() => void w.ask(q, "suggestion")}>{q}</button>
                         </li>
                       ))}
                     </ul>
@@ -104,7 +104,7 @@ export function ChatScreen() {
                     <ul className="suggestions" aria-labelledby="record-heading">
                       {(newShop ? t.suggestions.setupRecord : t.suggestions.record).map((q) => (
                         <li key={q}>
-                          <button type="button" className="chip" disabled={!ready || !book || busy} onClick={() => void w.ask(q)}>{q}</button>
+                          <button type="button" className="chip" disabled={!ready || !book || busy} onClick={() => void w.ask(q, "suggestion")}>{q}</button>
                         </li>
                       ))}
                     </ul>

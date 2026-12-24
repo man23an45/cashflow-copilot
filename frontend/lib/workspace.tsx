@@ -84,7 +84,9 @@ type Ctx = {
   overviewError: boolean;
   refreshOverview: () => void;
   lowCount: number;
-  ask: (q: string) => Promise<void>;
+  ask: (q: string, via?: "typed" | "voice" | "suggestion") => Promise<void>;
+  /** the composer's text came from the mic: the next ask is counted as spoken (pilot, #44) */
+  markVoice: () => void;
   prefill: (q: string) => void;
   confirm: (index: number, pending: Pending) => Promise<void>;
   cancel: (index: number) => void;
@@ -395,9 +397,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     goToChat();
   }, [goToChat]);
 
-  const ask = useCallback(async (text: string) => {
+  const viaRef = useRef<"typed" | "voice">("typed");
+  const markVoice = useCallback(() => { viaRef.current = "voice"; }, []);
+  const ask = useCallback(async (text: string, via?: "typed" | "voice" | "suggestion") => {
     const q = text.trim();
     if (!q || busy) return;
+    const how = via ?? viaRef.current;
+    viaRef.current = "typed";
     goToChat();
     const history: Turn[] = messages
       .filter((m): m is Exclude<Message, { role: "error" }> => m.role !== "error")
@@ -413,7 +419,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     setBusy(true);
     setAnnounce(t.chat.workingAnnounce);
     try {
-      const res = await sendMessage(q, statements, history, book);
+      const res = await sendMessage(q, statements, history, book, how);
       setMessages((m) => [...m, {
         role: "assistant", text: res.reply, toolCalls: res.tool_calls, mode: res.mode, question: q,
         pending: res.pending ?? null, pendingState: res.pending ? "open" : undefined,
@@ -475,7 +481,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, [router]);
 
   const value = useMemo<Ctx>(() => ({
-    account, canSave, signOut, createShop, switchShop,
+    account, canSave, signOut, createShop, switchShop, markVoice,
     ready, book, statements, messages, input, setInput, busy, uploading, notice, provider, hybrid, badge,
     settings, updateSettings, setBusinessName, overview, overviewError, refreshOverview,
     lowCount: overview?.attention?.low_stock_count ?? 0,
@@ -485,7 +491,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }), [stageImport, deviceStatements, keepDeviceStatements, markOffered, ready, book, statements, messages, input, busy, uploading, notice, provider, hybrid, badge, settings,
        updateSettings, setBusinessName, overview, overviewError, refreshOverview, ask, prefill, confirm, cancel,
        onFiles, useSample, removeStatements, newConversation, resetBook, announce, undo, closeUndo, evidence,
-       focusComposer, account, canSave, signOut, createShop, switchShop]);
+       focusComposer, account, canSave, signOut, createShop, switchShop, markVoice]);
 
   return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>;
 }
