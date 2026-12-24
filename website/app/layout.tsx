@@ -1,7 +1,9 @@
 import type { Metadata, Viewport } from "next";
-// Anek Latin (EK Type, variable width + weight) for display; Mukta (EK Type,
-// the app's own face, Latin + Devanagari) for reading text.
-import "@fontsource-variable/anek-latin/standard.css";
+// Yatra One (painted signboard lettering, Latin + Devanagari) for the signs; Kalam
+// (Indian handwriting, Latin + Devanagari) for chalk; Mukta (the app's own face) for reading.
+import "@fontsource/yatra-one/400.css";
+import "@fontsource/kalam/400.css";
+import "@fontsource/kalam/700.css";
 import "@fontsource/mukta/400.css";
 import "@fontsource/mukta/500.css";
 import "@fontsource/mukta/700.css";
@@ -21,8 +23,8 @@ export const viewport: Viewport = {
   initialScale: 1,
   viewportFit: "cover",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#0f3a3c" },
-    { media: "(prefers-color-scheme: dark)", color: "#0f3a3c" },
+    { media: "(prefers-color-scheme: light)", color: "#1b2621" },
+    { media: "(prefers-color-scheme: dark)", color: "#1b2621" },
   ],
 };
 

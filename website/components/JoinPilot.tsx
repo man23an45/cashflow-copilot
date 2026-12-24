@@ -57,10 +57,10 @@ export function JoinPilot({ standalone = false }: { standalone?: boolean }) {
   }
 
   return (
-    <section id="join" className="band band-marigold" aria-labelledby="join-title">
+    <section id="join" className="band join-band" aria-labelledby="join-title">
       <div className="wrap join-grid">
         <div>
-          <Heading id="join-title" className="section-title">{j.title}</Heading>
+          <Heading id="join-title" className="paint-title">{j.title}</Heading>
           <p className="section-lede">{j.lede}</p>
           <ul className="join-points">{j.points.map((p) => <li key={p}>{p}</li>)}</ul>
         </div>
@@ -69,7 +69,7 @@ export function JoinPilot({ standalone = false }: { standalone?: boolean }) {
             <>
               <h3 className="join-card-title">{j.closedTitle}</h3>
               <p role="status">{j.closed}</p>
-              {APP_URL ? <a href={APP_URL} className="btn btn-ink btn-lg">{j.closedAction}</a> : null}
+              {APP_URL ? <a href={APP_URL} className="btn btn-sign btn-lg">{j.closedAction}</a> : null}
             </>
           ) : step === "email" ? (
             <form onSubmit={sendCode} noValidate>
@@ -79,9 +79,9 @@ export function JoinPilot({ standalone = false }: { standalone?: boolean }) {
                      aria-invalid={Boolean(error)} />
               <p id="join-email-help" className="field-help">{j.emailHelp}</p>
               {APP_URL ? (
-                <p className="field-help">{j.agreeA}<a href={`${APP_URL}/terms`}>{j.terms}</a>{j.agreeB}<a href={`${APP_URL}/privacy`}>{j.privacy}</a>.</p>
+                <p className="field-help">{j.agreeA}<a href={`${APP_URL}/terms`}>{j.terms}</a>{j.agreeB}<a href={`${APP_URL}/privacy`}>{j.privacy}</a>{j.agreeC}.</p>
               ) : null}
-              <button type="submit" className="btn btn-ink btn-lg btn-block" disabled={busy}>{busy ? j.sending : j.sendCode}</button>
+              <button type="submit" className="btn btn-sign btn-lg btn-block" disabled={busy}>{busy ? j.sending : j.sendCode}</button>
             </form>
           ) : step === "code" ? (
             <form onSubmit={verify} noValidate>
@@ -90,7 +90,7 @@ export function JoinPilot({ standalone = false }: { standalone?: boolean }) {
                      onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} aria-describedby="join-code-help join-error"
                      aria-invalid={Boolean(error)} className="code-input" />
               <p id="join-code-help" className="field-help">{j.codeHelp}</p>
-              <button type="submit" className="btn btn-ink btn-lg btn-block" disabled={busy}>{busy ? j.verifying : j.verify}</button>
+              <button type="submit" className="btn btn-sign btn-lg btn-block" disabled={busy}>{busy ? j.verifying : j.verify}</button>
               <div className="join-alt">
                 <button type="button" className="text-link" onClick={() => sendCode()} disabled={busy}>{j.resend}</button>
                 <button type="button" className="text-link" onClick={() => { setStep("email"); setError(""); }}>{j.changeEmail}</button>

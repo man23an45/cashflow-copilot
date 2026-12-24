@@ -5,7 +5,7 @@ export function SiteFooter() {
   return (
     <footer className="site-footer">
       <div className="wrap site-footer-inner">
-        <p className="wordmark"><span className="wordmark-stamp" aria-hidden="true">₹</span><span>{en.brand.name}</span></p>
+        <p className="wordmark"><span className="wordmark-coin" aria-hidden="true">₹</span><span>{en.brand.name}</span></p>
         <p>{en.footer.line}</p>
         {CONTACT_EMAIL ? <p><a href={`mailto:${CONTACT_EMAIL}`}>{en.footer.contact(CONTACT_EMAIL)}</a></p> : null}
         {APP_URL ? (

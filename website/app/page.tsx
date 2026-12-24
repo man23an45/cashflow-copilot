@@ -1,12 +1,12 @@
-import { DayStory } from "@/components/DayStory";
 import { JoinPilot } from "@/components/JoinPilot";
-import { Hero, Trust, Works } from "@/components/Sections";
+import { Motion } from "@/components/Motion";
+import { DayStory, Faq, Hero, Trust, Works } from "@/components/Sections";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
 import { en } from "@/lib/strings/en";
 
-// Landing: live demo first, then a real day at the counter, why it's safe,
-// what it works with, and the pilot sign-up.
+// The advert: signboard + a phone that plays a day and then takes your message, the day
+// on a chalkboard, what it works with as price tags, the shop's rules, questions, joining.
 export default function HomePage() {
   return (
     <>
@@ -15,11 +15,13 @@ export default function HomePage() {
       <main id="main">
         <Hero />
         <DayStory />
-        <Trust />
         <Works />
+        <Trust />
+        <Faq />
         <JoinPilot />
       </main>
       <SiteFooter />
+      <Motion />
     </>
   );
 }
