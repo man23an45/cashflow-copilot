@@ -40,6 +40,9 @@ export function Motion() {
       const { ScrollTrigger } = await import("gsap/ScrollTrigger");
       if (cancelled) return;
       gsap.registerPlugin(ScrollTrigger);
+      // keep to real time: on a slow device GSAP would otherwise stretch animations (it treats a
+      // long frame as 33 ms), and the headline could take a minute to appear. Skip frames instead.
+      gsap.ticker.lagSmoothing(0);
       document.querySelectorAll<HTMLElement>("[data-split]").forEach(splitWords);
 
       const mm = gsap.matchMedia();
@@ -67,6 +70,8 @@ export function Motion() {
           .to(".strike path", { strokeDashoffset: 0, duration: 0.45, ease: "power2.in" }, 3.4)
           .fromTo(".khata-new", { autoAlpha: 1, clipPath: "inset(0 100% 0 0)" },
                   { clipPath: "inset(0 0% 0 0)", duration: 0.7, ease: "power1.inOut" }, 3.85);
+        // failsafe: whatever the device, the board is complete 6 seconds after load
+        gsap.delayedCall(6, () => { if (tl.progress() < 1) tl.progress(1); });
 
         // 2. section labels open their braces; headings rise word by word
         gsap.utils.toArray<HTMLElement>(".band .brace").forEach((el) => {
