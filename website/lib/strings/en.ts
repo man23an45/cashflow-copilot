@@ -19,8 +19,27 @@ export const en = {
     join: "Pilot join karo",
     openApp: "App kholo",
   },
+  // one colour per job, used the same way everywhere (labels, the day, the chalk khata)
+  cats: {
+    stock: "Stock",
+    udhaar: "Udhaar",
+    upi: "UPI aur bank",
+    vasooli: "Vasooli",
+    galla: "Galla",
+  },
+  eyebrows: { day: "Dukaan ka din", works: "Kiske saath", trust: "Bharosa", faq: "Sawaal", join: "Free pilot" },
   hero: {
     strip: "Kirana aur wholesale dukaano ke liye",
+    // the chalk khata on the board: Gupta's line is struck out and rewritten when his UPI comes in
+    khata: {
+      title: "Udhaar khaata",
+      rows: [
+        { name: "Sharma Stores", amount: "36,000" },
+        { name: "Gupta Kirana", amount: "32,500", after: "27,500", why: "UPI aaya" },
+        { name: "Reddy Supermart", amount: "27,000" },
+      ],
+    },
+    arrow: "khud try karo",
     titleA: "Udhaar ka hisaab,",
     titleB: "ab chat mein.",
     lede:
@@ -100,7 +119,7 @@ export const en = {
     reply: "Jawab",
     moments: [
       {
-        time: "9:10", ampm: "subah",
+        time: "9:10", cat: "stock" as const, ampm: "subah",
         when: "Shutter uthne se pehle",
         ask: "kya kya mangwana hai",
         kind: "answer" as const,
@@ -112,7 +131,7 @@ export const en = {
         ],
       },
       {
-        time: "1:30", ampm: "dopahar",
+        time: "1:30", cat: "udhaar" as const, ampm: "dopahar",
         when: "Sharma Stores ka order, udhaar pe",
         ask: "Sharma ko 2 bori cheeni udhaar di 2100 wali",
         kind: "slip" as const,
@@ -122,7 +141,7 @@ export const en = {
         stamp: "E0001",
       },
       {
-        time: "5:45", ampm: "shaam",
+        time: "5:45", cat: "upi" as const, ampm: "shaam",
         when: "Gupta Kirana ne UPI kiya",
         ask: "Gupta ne 5000 diye UPI se",
         kind: "slip" as const,
@@ -132,7 +151,7 @@ export const en = {
         stamp: "E0002",
       },
       {
-        time: "8:30", ampm: "raat",
+        time: "8:30", cat: "vasooli" as const, ampm: "raat",
         when: "Kisse paisa lena hai",
         ask: "kiska kitna baaki hai",
         kind: "answer" as const,
@@ -145,7 +164,7 @@ export const en = {
         ],
       },
       {
-        time: "9:15", ampm: "raat",
+        time: "9:15", cat: "galla" as const, ampm: "raat",
         when: "Galla ginte waqt",
         ask: "aaj galla 8500 ka hua",
         kind: "slip" as const,

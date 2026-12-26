@@ -1,12 +1,9 @@
 import type { Metadata, Viewport } from "next";
-// Yatra One (painted signboard lettering, Latin + Devanagari) for the signs; Kalam
-// (Indian handwriting, Latin + Devanagari) for chalk; Mukta (the app's own face) for reading.
-import "@fontsource/yatra-one/400.css";
+// DM Sans (variable, with optical sizes) for everything you read, from 14px labels to the
+// display headline; Kalam (Indian handwriting) only for chalk on the board.
+import "@fontsource-variable/dm-sans/opsz.css";
 import "@fontsource/kalam/400.css";
 import "@fontsource/kalam/700.css";
-import "@fontsource/mukta/400.css";
-import "@fontsource/mukta/500.css";
-import "@fontsource/mukta/700.css";
 import "./globals.css";
 
 import { en } from "@/lib/strings/en";
@@ -23,8 +20,8 @@ export const viewport: Viewport = {
   initialScale: 1,
   viewportFit: "cover",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#1b2621" },
-    { media: "(prefers-color-scheme: dark)", color: "#1b2621" },
+    { media: "(prefers-color-scheme: light)", color: "#0e100f" },
+    { media: "(prefers-color-scheme: dark)", color: "#0e100f" },
   ],
 };
 

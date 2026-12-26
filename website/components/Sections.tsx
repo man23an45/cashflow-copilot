@@ -1,36 +1,96 @@
 import { APP_URL } from "@/lib/config";
 import { en } from "@/lib/strings/en";
 
+import { Brace } from "./Brace";
 import { PhoneDemo } from "./PhoneDemo";
 import { Rich, slipRows } from "./Rich";
 
-/** Hero: the shop's signboard carries the headline; the phone beside it plays a day, then takes your message. */
+type Cat = keyof typeof en.cats;
+
+export function CatLabel({ cat }: { cat: Cat }) {
+  return <span className={`cat cat-${cat}`}>{en.cats[cat]}</span>;
+}
+
+/** The roughness that makes a stroke read as chalk: torn edges and a grainy fill. Defined once. */
+function ChalkFilter() {
+  return (
+    <svg width="0" height="0" className="sr-only" aria-hidden="true" focusable="false">
+      <filter id="chalk" x="-10%" y="-10%" width="120%" height="120%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.9" numOctaves="2" seed="4" result="grain" />
+        <feDisplacementMap in="SourceGraphic" in2="grain" scale="2.2" xChannelSelector="R" yChannelSelector="G" result="rough" />
+        <feColorMatrix in="grain" type="matrix" values="0 0 0 0 1  0 0 0 0 1  0 0 0 0 1  0 0 0 -1.6 1.25" result="holes" />
+        <feComposite in="rough" in2="holes" operator="in" />
+      </filter>
+    </svg>
+  );
+}
+
+/** Hero: the wall is a chalkboard. Big cream type, chalk marks drawn around it, the shop's udhaar
+ *  khata in chalk (Gupta's line is struck and rewritten when his UPI comes in), and the phone. */
 export function Hero() {
   const h = en.hero;
   return (
-    <section className="hero board" aria-labelledby="hero-title">
+    <section className="hero" aria-labelledby="hero-title">
+      <ChalkFilter />
+      <div className="board-dust" aria-hidden="true" />
       <div className="wrap hero-grid">
         <div className="hero-copy">
-          <div className="signboard">
-            <span className="nail nail-l" aria-hidden="true" />
-            <span className="nail nail-r" aria-hidden="true" />
-            <h1 id="hero-title" className="sign-title">
-              <span className="sign-line">{h.titleA}</span>
-              <span className="sign-line sign-line-red">{h.titleB}</span>
-            </h1>
-            <p className="sign-strip">{h.strip}</p>
+          <Brace>{h.strip}</Brace>
+          <h1 id="hero-title" className="display">
+            <span className="line"><span className="line-in">{h.titleA}</span></span>
+            <span className="line">
+              <span className="line-in">
+                {h.titleB.split(" ")[0]}{" "}
+                <span className="circled">
+                  {h.titleB.split(" ").slice(1).join(" ")}
+                  <svg className="chalk-svg circle-mark" viewBox="0 0 400 140" preserveAspectRatio="none" aria-hidden="true">
+                    <path pathLength={1} d="M30 78 C 22 30, 150 10, 250 16 C 350 22, 392 52, 380 88 C 366 128, 210 136, 120 126 C 52 118, 16 100, 34 64 C 46 40, 110 26, 170 24" />
+                  </svg>
+                </span>
+              </span>
+            </span>
+          </h1>
+          <p className="hero-lede" data-rise>{h.lede}</p>
+          <div className="cta-row" data-rise>
+            <a href="#join" className="btn btn-cta btn-lg">{h.primary}</a>
+            {APP_URL ? <a href={APP_URL} className="btn btn-ghost btn-lg">{h.secondary}</a> : null}
           </div>
-          <div className="hero-after">
-            <p className="hero-lede">{h.lede}</p>
-            <p className="hero-promise"><span className="chalk-tick" aria-hidden="true">✓</span>{h.promise}</p>
-            <div className="cta-row">
-              <a href="#join" className="btn btn-sign btn-lg">{h.primary}</a>
-              {APP_URL ? <a href={APP_URL} className="btn btn-chalk btn-lg">{h.secondary}</a> : null}
-            </div>
-            <p className="hero-note">{h.note}</p>
-          </div>
+          <p className="hero-promise" data-rise>
+            <svg className="chalk-svg tick" viewBox="0 0 40 32" aria-hidden="true"><path pathLength={1} d="M4 18 L15 27 L36 4" /></svg>
+            {h.promise}
+          </p>
+          <p className="hero-note" data-rise>{h.note}</p>
         </div>
-        <div id="demo" className="hero-phone"><PhoneDemo /></div>
+        <div id="demo" className="hero-phone">
+          <div className="blob blob-a" aria-hidden="true" />
+          <div className="blob blob-b" aria-hidden="true" />
+          <p className="phone-arrow chalk-text" aria-hidden="true">
+            {h.arrow}
+            <svg className="chalk-svg arrow" viewBox="0 0 120 70" aria-hidden="true">
+              <path pathLength={1} d="M6 10 C 40 6, 84 18, 104 52" /><path pathLength={1} d="M88 46 L105 56 L110 36" />
+            </svg>
+          </p>
+          <PhoneDemo />
+        </div>
+        <figure className="khata" aria-labelledby="khata-cap">
+          <figcaption id="khata-cap" className="khata-title chalk-text">{h.khata.title}</figcaption>
+          <svg className="chalk-svg khata-rule" viewBox="0 0 300 8" preserveAspectRatio="none" aria-hidden="true"><path pathLength={1} d="M2 5 C 80 2, 200 7, 298 3" /></svg>
+          <ul>
+            {h.khata.rows.map((r) => (
+              <li key={r.name} className="khata-row chalk-text">
+                <span className="khata-name">{r.name}</span>
+                {"after" in r ? (
+                  <span className="khata-amt">
+                    <del className="khata-old">₹{r.amount}
+                      <svg className="chalk-svg strike" viewBox="0 0 100 20" preserveAspectRatio="none" aria-hidden="true"><path pathLength={1} d="M2 14 L98 6" /></svg>
+                    </del>
+                    <ins className="khata-new">₹{r.after}<span className="khata-why"> {r.why}</span></ins>
+                  </span>
+                ) : <span className="khata-amt">₹{r.amount}</span>}
+              </li>
+            ))}
+          </ul>
+        </figure>
       </div>
     </section>
   );
@@ -41,7 +101,7 @@ type Moment = (typeof en.day.moments)[number];
 function Reply({ m }: { m: Moment }) {
   if (m.kind === "slip") {
     return (
-      <div className="slip slip-saved chalk-line">
+      <div className="slip slip-saved">
         <p className="slip-title">{m.title}</p>
         <dl className="slip-rows">
           {slipRows(m.lines).map((r, i) => "label" in r
@@ -52,93 +112,94 @@ function Reply({ m }: { m: Moment }) {
       </div>
     );
   }
-  return <div className="chalk-answer chalk-line"><Rich lines={m.lines} /></div>;
+  return <div className="day-answer"><Rich lines={m.lines} /></div>;
 }
 
-/** "Dukaan ka ek din": the day is a real sequence, so the times are the structure, written on the board. */
+/** "Dukaan ka ek din": a real sequence, so the times are the structure. On wide screens the day
+ *  scrolls sideways while the section is pinned; otherwise it's a plain list. */
 export function DayStory() {
   const d = en.day;
   return (
-    <section id="day" className="band board board-plain" aria-labelledby="day-title">
+    <section id="day" className="band day-sec" aria-labelledby="day-title">
       <div className="wrap">
-        <h2 id="day-title" className="chalk-title">{d.title}</h2>
-        <p className="chalk-lede">{d.lede}</p>
-        <ol className="day">
+        <Brace>{en.eyebrows.day}</Brace>
+        <h2 id="day-title" className="h-lg" data-split>{d.title}</h2>
+        <p className="lede">{d.lede}</p>
+      </div>
+      <div className="day-pin">
+        <ol className="day-track">
           {d.moments.map((m) => (
-            <li key={m.time + m.ampm} className="day-moment" data-chalk>
-              <p className="day-time chalk-line"><time>{m.time}</time> <span>{m.ampm}</span></p>
-              <div className="day-body">
-                <p className="day-when chalk-line">{m.when}</p>
-                <p className="day-ask chalk-line">“{m.ask}”</p>
-                <p className="sr-only">{d.reply}:</p>
-                <Reply m={m} />
+            <li key={m.time + m.ampm} className={`day-card cat-edge-${m.cat}`}>
+              <div className="day-head">
+                <p className="day-time chalk-text"><time>{m.time}</time> <span>{m.ampm}</span></p>
+                <CatLabel cat={m.cat} />
               </div>
+              <p className="day-when">{m.when}</p>
+              <p className="day-ask">“{m.ask}”</p>
+              <p className="sr-only">{d.reply}:</p>
+              <Reply m={m} />
             </li>
           ))}
         </ol>
+        <div className="day-progress" aria-hidden="true"><span /></div>
       </div>
     </section>
   );
 }
 
-/** What it reads: price tags hung on a string, one string per kind of thing. */
 export function Works() {
   const w = en.works;
   return (
-    <section id="works" className="band paper" aria-labelledby="works-title">
+    <section id="works" className="band" aria-labelledby="works-title">
       <div className="wrap">
-        <h2 id="works-title" className="paint-title">{w.title}</h2>
-        <p className="section-lede">{w.lede}</p>
+        <Brace>{en.eyebrows.works}</Brace>
+        <h2 id="works-title" className="h-lg" data-split>{w.title}</h2>
+        <p className="lede">{w.lede}</p>
         <div className="tag-rows">
           {w.groups.map((g) => (
             <div key={g.head} className="tag-row" data-tags>
               <h3 className="tag-head">{g.head}</h3>
-              <ul className="tags">
-                {g.items.map((x) => <li key={x} className="tag">{x}</li>)}
-              </ul>
+              <ul className="tags">{g.items.map((x) => <li key={x} className="tag">{x}</li>)}</ul>
             </div>
           ))}
         </div>
         <div className="guides">
-          <h3 className="guides-title">{w.guidesTitle}</h3>
-          <p className="guides-lede">{w.guidesLede}</p>
-          {w.guides.map((g) => (
-            <details key={g.app} className="guide">
-              <summary>{g.app}</summary>
-              <ol>{g.steps.map((x) => <li key={x}>{x}</li>)}</ol>
-              <p className="guide-file">{g.file}</p>
-            </details>
-          ))}
-          <p className="fine">{w.guidesFallback}</p>
+          <h3 className="h-sm">{w.guidesTitle}</h3>
+          <p className="muted">{w.guidesLede}</p>
+          <div className="guide-list">
+            {w.guides.map((g) => (
+              <details key={g.app} className="guide">
+                <summary><span>{g.app}</span><span className="plus" aria-hidden="true" /></summary>
+                <ol>{g.steps.map((x) => <li key={x}>{x}</li>)}</ol>
+                <p className="muted small">{g.file}</p>
+              </details>
+            ))}
+          </div>
+          <p className="muted small">{w.guidesFallback}</p>
         </div>
-        <p className="works-soon">{w.soon}</p>
-        <p className="fine">{w.note}</p>
+        <p className="muted small">{w.soon} {w.note}</p>
       </div>
     </section>
   );
 }
 
-/** The shop's rules, painted on a board by the counter. */
+/** The shop's rules: four plain statements, lit up as you read down. Not a sequence, so no numbers. */
 export function Trust() {
   const tr = en.trust;
   return (
-    <section id="trust" className="band paper paper-deep" aria-labelledby="trust-title">
-      <div className="wrap trust-grid">
-        <div>
-          <h2 id="trust-title" className="paint-title">{tr.title}</h2>
-          <p className="section-lede">{tr.lede}</p>
-        </div>
-        <ol className="rules">
-          {tr.rows.map((r, i) => (
+    <section id="trust" className="band" aria-labelledby="trust-title">
+      <div className="wrap">
+        <Brace>{en.eyebrows.trust}</Brace>
+        <h2 id="trust-title" className="h-lg" data-split>{tr.title}</h2>
+        <p className="lede">{tr.lede}</p>
+        <ul className="rules">
+          {tr.rows.map((r) => (
             <li key={r.head} className="rule">
-              <span className="rule-n" aria-hidden="true">{i + 1}</span>
-              <div>
-                <h3>{r.head}</h3>
-                <p>{r.body}</p>
-              </div>
+              <h3 className="rule-head" data-light>{r.head}</h3>
+              <p className="rule-body">{r.body}</p>
             </li>
           ))}
-        </ol>
+        </ul>
       </div>
     </section>
   );
@@ -147,13 +208,16 @@ export function Trust() {
 export function Faq() {
   const f = en.faq;
   return (
-    <section id="faq" className="band board board-plain" aria-labelledby="faq-title">
+    <section id="faq" className="band" aria-labelledby="faq-title">
       <div className="wrap faq-wrap">
-        <h2 id="faq-title" className="chalk-title">{f.title}</h2>
+        <div>
+          <Brace>{en.eyebrows.faq}</Brace>
+          <h2 id="faq-title" className="h-lg" data-split>{f.title}</h2>
+        </div>
         <div className="faq">
           {f.items.map((x) => (
             <details key={x.q} className="faq-item">
-              <summary>{x.q}</summary>
+              <summary><span>{x.q}</span><span className="plus" aria-hidden="true" /></summary>
               <p>{x.a}</p>
             </details>
           ))}

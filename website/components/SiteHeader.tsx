@@ -20,8 +20,8 @@ export function SiteHeader() {
           <a href="/#faq">{en.nav.faq}</a>
         </nav>
         <div className="site-header-actions">
-          {APP_URL ? <a className="btn btn-chalk btn-sm hide-sm" href={APP_URL}>{en.nav.openApp}</a> : null}
-          <Link href="/#join" className="btn btn-sign btn-sm">{en.nav.join}</Link>
+          {APP_URL ? <a className="nav-link hide-sm" href={APP_URL}>{en.nav.openApp}</a> : null}
+          <Link href="/#join" className="btn btn-cta btn-sm">{en.nav.join}</Link>
         </div>
       </div>
     </header>

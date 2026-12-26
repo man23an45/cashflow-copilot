@@ -1,14 +1,38 @@
 "use client";
 
-// Key moments only (owner's choice): the signboard paints in, chalk writes itself on the
-// board as each part scrolls into view, the price tags swing once. GSAP + ScrollTrigger,
-// each plays once; nothing moves with prefers-reduced-motion, and everything is fully
-// visible without JavaScript (the hidden start states are set here, not in CSS).
+// The board comes alive (GSAP + ScrollTrigger). On load: the headline rises line by line, chalk
+// circles "chat mein", the khata is written and Gupta's 32,500 is struck out and rewritten as
+// 27,500 when his UPI comes in, then the phone arrives. On scroll: section labels open their
+// braces, headings rise word by word, "Dukaan ka ek din" scrolls sideways while pinned (wide
+// screens), the rules light up as you read them, the lit shapes drift.
+// With prefers-reduced-motion nothing moves, and without JavaScript everything is simply visible:
+// every hidden start state is set here, never in CSS.
 import { useEffect } from "react";
+
+function splitWords(el: HTMLElement) {
+  if (el.dataset.done) return;
+  el.dataset.done = "1";
+  const words = (el.textContent ?? "").split(/(\s+)/);
+  el.textContent = "";
+  for (const w of words) {
+    if (/^\s+$/.test(w)) { el.append(w); continue; }
+    const s = document.createElement("span");
+    s.className = "w";
+    s.textContent = w;
+    el.append(s);
+  }
+}
 
 export function Motion() {
   useEffect(() => {
-    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const header = document.querySelector(".site-header");
+    const onScroll = () => header?.classList.toggle("is-scrolled", window.scrollY > 8);
+    onScroll();
+    window.addEventListener("scroll", onScroll, { passive: true });
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      return () => window.removeEventListener("scroll", onScroll);
+    }
+
     let cleanup = () => {};
     let cancelled = false;            // React may run this twice in development: only one copy animates
     void (async () => {
@@ -16,38 +40,108 @@ export function Motion() {
       const { ScrollTrigger } = await import("gsap/ScrollTrigger");
       if (cancelled) return;
       gsap.registerPlugin(ScrollTrigger);
+      document.querySelectorAll<HTMLElement>("[data-split]").forEach(splitWords);
+
+      const mm = gsap.matchMedia();
       const ctx = gsap.context(() => {
-        // 1. the signboard: the board drops in on its nails, then each painted line is brushed on
-        const sign = gsap.timeline({ defaults: { ease: "power3.out" } });
-        sign.from(".signboard", { y: -28, rotate: -2.5, autoAlpha: 0, duration: 0.6 })
-            .from(".sign-line", { clipPath: "inset(0 100% 0 0)", duration: 0.7, stagger: 0.22, ease: "power2.inOut" }, "-=0.15")
-            .from(".sign-strip", { scaleX: 0, transformOrigin: "left center", duration: 0.45 }, "-=0.35")
-            .from(".hero-after > *", { y: 14, autoAlpha: 0, duration: 0.45, stagger: 0.08 }, "-=0.2")
-            .from(".phone", { y: 40, rotate: 3, autoAlpha: 0, duration: 0.7 }, 0.35);
-        // 2. chalk writes itself: each chalk line is revealed left to right, once
-        gsap.utils.toArray<HTMLElement>("[data-chalk]").forEach((el) => {
-          gsap.from(el.querySelectorAll(".chalk-line"), {
-            clipPath: "inset(0 100% 0 0)", duration: 0.8, stagger: 0.18, ease: "power1.inOut",
-            scrollTrigger: { trigger: el, start: "top 78%", once: true },
+        // chalk strokes: every path has pathLength=1, so dash 1 / offset 1 hides it, 0 draws it
+        gsap.set(".chalk-svg path", { strokeDasharray: 1, strokeDashoffset: 1 });
+
+        // 1. the board on load
+        const tl = gsap.timeline({ defaults: { ease: "power4.out" } });
+        tl.from(".hero .brace", { autoAlpha: 0, y: 10, duration: 0.5 })
+          .from(".display .line-in", { yPercent: 115, duration: 1.05, stagger: 0.12 }, 0.05)
+          .to(".circle-mark path", { strokeDashoffset: 0, duration: 0.9, ease: "power2.inOut" }, 0.85)
+          .from("[data-rise]", { autoAlpha: 0, y: 18, duration: 0.7, stagger: 0.08, ease: "power3.out" }, 0.7)
+          .to(".tick path", { strokeDashoffset: 0, duration: 0.45, ease: "power2.out" }, 1.25)
+          .from(".hero-phone .phone", { y: 60, autoAlpha: 0, rotate: 2, duration: 1.1, ease: "expo.out" }, 0.45)
+          .from(".blob", { scale: 0.6, autoAlpha: 0, duration: 1.6, stagger: 0.15, ease: "expo.out" }, 0.4)
+          .from(".phone-arrow", { autoAlpha: 0, x: -10, duration: 0.5 }, 1.5)
+          .to(".phone-arrow path", { strokeDashoffset: 0, duration: 0.6, stagger: 0.25, ease: "power2.inOut" }, 1.55)
+          // the khata: title, rule, each line written left to right
+          .from(".khata-title", { clipPath: "inset(0 100% 0 0)", duration: 0.6, ease: "power1.inOut" }, 1.4)
+          .to(".khata-rule path", { strokeDashoffset: 0, duration: 0.5, ease: "power1.inOut" }, 1.8)
+          .from(".khata-row", { clipPath: "inset(0 100% 0 0)", duration: 0.6, stagger: 0.25, ease: "power1.inOut" }, 1.95)
+          .set(".khata-new", { autoAlpha: 0 }, 0)
+          // ...then Gupta pays by UPI: strike, and the new amount is written in
+          .to(".strike path", { strokeDashoffset: 0, duration: 0.45, ease: "power2.in" }, 3.4)
+          .fromTo(".khata-new", { autoAlpha: 1, clipPath: "inset(0 100% 0 0)" },
+                  { clipPath: "inset(0 0% 0 0)", duration: 0.7, ease: "power1.inOut" }, 3.85);
+
+        // 2. section labels open their braces; headings rise word by word
+        gsap.utils.toArray<HTMLElement>(".band .brace").forEach((el) => {
+          const [a, b] = el.querySelectorAll(".brace-b");
+          gsap.timeline({ scrollTrigger: { trigger: el, start: "top 88%", once: true } })
+            .from(a, { x: 18, duration: 0.6, ease: "power3.out" }, 0)
+            .from(b, { x: -18, duration: 0.6, ease: "power3.out" }, 0)
+            .from(el.querySelector(".brace-t"), { autoAlpha: 0, duration: 0.5 }, 0.1);
+        });
+        gsap.utils.toArray<HTMLElement>("[data-split]").forEach((el) => {
+          gsap.from(el.querySelectorAll(".w"), {
+            yPercent: 60, autoAlpha: 0, duration: 0.8, stagger: 0.045, ease: "power3.out",
+            scrollTrigger: { trigger: el, start: "top 86%", once: true },
           });
         });
-        // 3. the price tags swing once on their strings
+
+        // 3. the lit shapes drift as the board scrolls away
+        gsap.to(".blob-a", { yPercent: -18, ease: "none", scrollTrigger: { trigger: ".hero", start: "top top", end: "bottom top", scrub: true } });
+        gsap.to(".blob-b", { yPercent: 24, ease: "none", scrollTrigger: { trigger: ".hero", start: "top top", end: "bottom top", scrub: true } });
+
+        // 4. price-tag pills come in by row
         gsap.utils.toArray<HTMLElement>("[data-tags]").forEach((el) => {
           gsap.from(el.querySelectorAll(".tag"), {
-            rotate: () => gsap.utils.random(-16, 16), y: -10, autoAlpha: 0, duration: 0.9, stagger: 0.04,
-            ease: "elastic.out(1, 0.45)", transformOrigin: "50% -6px",
-            scrollTrigger: { trigger: el, start: "top 80%", once: true },
+            y: 14, autoAlpha: 0, duration: 0.5, stagger: 0.035, ease: "power2.out",
+            scrollTrigger: { trigger: el, start: "top 88%", once: true },
           });
         });
-        // 4. the rules board: each rule is painted on
-        gsap.from(".rule", {
-          x: -18, autoAlpha: 0, duration: 0.5, stagger: 0.12, ease: "power2.out",
-          scrollTrigger: { trigger: ".rules", start: "top 78%", once: true },
+
+        // 5. the rules light up as you read down (muted → cream, following the scroll)
+        gsap.utils.toArray<HTMLElement>("[data-light]").forEach((el) => {
+          gsap.fromTo(el, { color: "#7c7c6f" }, {
+            color: "#fffce1", ease: "none",
+            scrollTrigger: { trigger: el, start: "top 88%", end: "top 55%", scrub: true },
+          });
+        });
+
+        // 6. join card
+        gsap.from(".join-card", { y: 40, autoAlpha: 0, duration: 0.9, ease: "expo.out",
+                                  scrollTrigger: { trigger: ".join-card", start: "top 88%", once: true } });
+      });
+
+      // 7. "Dukaan ka ek din": wide screens scroll the day sideways while pinned; narrow ones list it
+      mm.add("(min-width: 1024px)", () => {
+        const pin = document.querySelector<HTMLElement>(".day-pin");
+        const track = document.querySelector<HTMLElement>(".day-track");
+        if (!pin || !track) return;
+        pin.classList.add("is-pinned");
+        const distance = () => Math.max(0, track.scrollWidth - window.innerWidth);
+        const tween = gsap.to(track, {
+          x: () => -distance(), ease: "none",
+          scrollTrigger: { trigger: pin, start: "center center", end: () => `+=${distance()}`, pin: true, scrub: 0.6,
+                           invalidateOnRefresh: true, anticipatePin: 1 },
+        });
+        gsap.to(".day-progress span", { scaleX: 1, ease: "none", scrollTrigger: {
+          trigger: pin, start: "center center", end: () => `+=${distance()}`, scrub: true } });
+        gsap.utils.toArray<HTMLElement>(".day-card").forEach((card) => {
+          gsap.from(card.querySelectorAll(".day-ask, .slip, .day-answer"), {
+            y: 24, autoAlpha: 0, duration: 0.6, stagger: 0.1, ease: "power3.out",
+            scrollTrigger: { trigger: card, containerAnimation: tween, start: "left 85%", once: true },
+          });
+        });
+        return () => pin.classList.remove("is-pinned");
+      });
+      mm.add("(max-width: 1023.98px)", () => {
+        gsap.utils.toArray<HTMLElement>(".day-card").forEach((card) => {
+          gsap.from(card, { y: 30, autoAlpha: 0, duration: 0.7, ease: "power3.out",
+                            scrollTrigger: { trigger: card, start: "top 88%", once: true } });
         });
       });
-      cleanup = () => ctx.revert();
+
+      // fonts change line widths: measure again once they're in
+      void document.fonts?.ready.then(() => { if (!cancelled) ScrollTrigger.refresh(); });
+      cleanup = () => { mm.revert(); ctx.revert(); };
     })();
-    return () => { cancelled = true; cleanup(); };
+    return () => { cancelled = true; cleanup(); window.removeEventListener("scroll", onScroll); };
   }, []);
   return null;
 }
