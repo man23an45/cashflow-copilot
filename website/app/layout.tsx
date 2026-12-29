@@ -1,9 +1,9 @@
 import type { Metadata, Viewport } from "next";
 // DM Sans (variable, with optical sizes) for everything you read, from 14px labels to the
-// display headline; Kalam (Indian handwriting) only for chalk on the board.
+// display headline; Cabin Sketch (hatched, dusty letters) only for chalk on the board.
 import "@fontsource-variable/dm-sans/opsz.css";
-import "@fontsource/kalam/400.css";
-import "@fontsource/kalam/700.css";
+import "@fontsource/cabin-sketch/400.css";
+import "@fontsource/cabin-sketch/700.css";
 import "./globals.css";
 
 import { en } from "@/lib/strings/en";

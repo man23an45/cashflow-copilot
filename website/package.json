@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "@fontsource-variable/dm-sans": "^6.0.0",
-    "@fontsource/kalam": "^5.3.1",
+    "@fontsource/cabin-sketch": "^6.0.0",
     "@supabase/supabase-js": "^2.120.0",
     "gsap": "^3.15.1",
     "lucide-react": "^1.88.0",
