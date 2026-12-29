@@ -1,7 +1,7 @@
 import type { Metadata, Viewport } from "next";
 // Mukta (Latin + Devanagari, self-hosted; Devanagari loads only when used).
-import "@fontsource/mukta/400.css";
-import "@fontsource/mukta/500.css";
+import "@fontsource-variable/dm-sans/opsz.css";
+import "@fontsource/mukta/400.css";   /* Devanagari only (unicode-range), e.g. from Hindi voice input */
 import "./globals.css";
 
 export const metadata: Metadata = {

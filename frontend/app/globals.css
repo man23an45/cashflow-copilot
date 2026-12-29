@@ -1,5 +1,12 @@
 /* =========================================================================
    Cashflow Copilot — styles
+   2026-12-29: colours and design elements now match the website
+   (cashflow-copilot-site): dark = the site's chalkboard wall (#0e100f, cream chalk
+   #fffce1, hairlines #42433d), light = the paper the site's phone shows (#f3eedc,
+   ink #1f1d19). Outlined pill controls, the main action alone with the green
+   gradient stroke, no card shadows, the parchi on paper with a red stamp, and one
+   colour per job (stock orange, udhaar pink, bank blue, vasooli lilac, galla green).
+   Layout and behaviour are unchanged. The notes below describe the earlier pass.
    Direction (2026-12-09, owner-supplied style reference): "parchment and
    clean glass". Warm off-white paper, deep warm-ink text, hairline warm-grey
    dividers, one restrained teal for navigation and selected states. Flat:
@@ -11,32 +18,32 @@
 
 :root {
   /* Named colours → roles (light) */
-  --color-bg: #faf8f5;                 /* Parchment: page canvas */
-  --color-surface: #fdfbfa;            /* Soft paper: cards, slips, composer bar */
-  --color-sidebar: #f4f1ec;            /* slightly darker parchment for the left rail */
-  --color-text: #27251e;               /* Ink, 14.5:1 */
-  --color-text-secondary: #6b6964;     /* Graphite, darkened for AA: 5.0:1 on paper, 4.7:1 on the rail */
-  --color-text-muted: #92918b;         /* Ash: decorative and disabled only, never for reading text */
-  --color-border: #d1d1cd;             /* Warm mist hairline (dividers, cards) */
-  --color-border-control: #8f8d86;     /* input edges, 3.1:1 (WCAG 1.4.11) */
-  --color-primary: #27251e;            /* the one filled button style: ink */
-  --color-on-primary: #faf8f5;         /* 14.5:1 on ink */
-  --color-primary-soft: #f0ede7;       /* neutral wash: hover, the owner's notes */
-  --color-accent: #016a71;             /* Deep teal: active nav, selected, badges, stamp */
-  --color-on-accent: #ffffff;          /* 6.4:1 on teal */
-  --color-accent-line: #016a71;        /* teal as a line: focus ring, chart, tab mark, 6.0:1 */
-  --color-accent-glow: rgb(1 106 113 / 0.4);  /* the composer's glow ring */
+  --color-bg: #f3eedc;                 /* Parchment: page canvas */
+  --color-surface: #fffaf0;            /* Soft paper: cards, slips, composer bar */
+  --color-sidebar: #ebe5cf;            /* slightly darker parchment for the left rail */
+  --color-text: #1f1d19;               /* Ink, 14.5:1 */
+  --color-text-secondary: #5a554b;     /* Graphite, darkened for AA: 5.0:1 on paper, 4.7:1 on the rail */
+  --color-text-muted: #8a8270;         /* Ash: decorative and disabled only, never for reading text */
+  --color-border: #d8cdb2;             /* Warm mist hairline (dividers, cards) */
+  --color-border-control: #8a8170;     /* input edges, 3.1:1 (WCAG 1.4.11) */
+  --color-primary: #1f1d19;            /* the one filled button style: ink */
+  --color-on-primary: #fffaf0;         /* 14.5:1 on ink */
+  --color-primary-soft: #e6dfc6;       /* neutral wash: hover, the owner's notes */
+  --color-accent: #1f1d19;             /* Deep teal: active nav, selected, badges, stamp */
+  --color-on-accent: #fffaf0;          /* 6.4:1 on teal */
+  --color-accent-line: #13692f;        /* teal as a line: focus ring, chart, tab mark, 6.0:1 */
+  --color-accent-glow: rgb(19 105 47 / 0.22);  /* the composer's glow ring */
   --color-focus: var(--color-accent-line);
   --color-success: var(--color-accent-line);
   --color-warning: #8a5a00;            /* amber, 5.6:1: warnings only */
-  --color-error: #b42318;              /* red, 6.2:1: errors and low stock only */
+  --color-error: #b71f16;              /* red, 6.2:1: errors and low stock only */
   --color-low: var(--color-error);
   --chart-line: var(--color-accent-line);
   --chart-alert: var(--color-warning);
 
   /* Typography. Mukta: one family for Latin and Devanagari (Hindi-ready),
      humanist and warm, with tabular figures for ledger columns. */
-  --font-sans: "Mukta", ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Noto Sans", "Noto Sans Devanagari", sans-serif;
+  --font-sans: "DM Sans Variable", "DM Sans", "Mukta", ui-sans-serif, system-ui, -apple-system, "Segoe UI", "Noto Sans", "Noto Sans Devanagari", sans-serif;
   --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   --text-meta: 0.75rem;     /* 12px: micro labels, metadata */
   --text-sm: 0.875rem;      /* 14px: UI labels, secondary text */
@@ -103,44 +110,44 @@
 /* Dark: chosen, not inverted (chalk-white ink on a blue-black ledger at night).
    Applies when the device is dark (unless Settings forces Light) or Settings picks Dark. */
 :root[data-theme="dark"] {
-    --color-bg: #1c1b18;
-    --color-surface: #23221e;
-    --color-sidebar: #191815;
-    --color-text: #ece9e2;               /* 14.2:1 */
-    --color-text-secondary: #a8a59d;     /* 7.0:1 */
-    --color-text-muted: #77746c;
-    --color-border: #3d3b35;
-    --color-border-control: #77746c;     /* 3.7:1 */
-    --color-primary: #ece9e2;            /* filled button: light ink */
-    --color-on-primary: #1c1b18;
-    --color-primary-soft: #2c2a25;
-    --color-accent: #016a71;             /* white text 6.4:1 */
-    --color-on-accent: #ffffff;
-    --color-accent-line: #5fb9be;        /* 7.5:1 */
-    --color-accent-glow: rgb(95 185 190 / 0.35);
-    --color-warning: #e0b45a;            /* 8.9:1 */
-    --color-error: #f07a6a;              /* 6.3:1 */
+    --color-bg: #0e100f;
+    --color-surface: #191919;
+    --color-sidebar: #141615;
+    --color-text: #fffce1;               /* 14.2:1 */
+    --color-text-secondary: #9a9a8c;     /* 7.0:1 */
+    --color-text-muted: #6b6b60;
+    --color-border: #42433d;
+    --color-border-control: #7c7c6f;     /* 3.7:1 */
+    --color-primary: #fffce1;            /* filled button: light ink */
+    --color-on-primary: #0e100f;
+    --color-primary-soft: #232521;
+    --color-accent: #abff84;             /* white text 6.4:1 */
+    --color-on-accent: #0e100f;
+    --color-accent-line: #abff84;        /* 7.5:1 */
+    --color-accent-glow: rgb(171 255 132 / 0.22);
+    --color-warning: #ff8709;            /* 8.9:1 */
+    --color-error: #ff7a6b;              /* 6.3:1 */
     color-scheme: dark;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --color-bg: #1c1b18;
-    --color-surface: #23221e;
-    --color-sidebar: #191815;
-    --color-text: #ece9e2;               /* 14.2:1 */
-    --color-text-secondary: #a8a59d;     /* 7.0:1 */
-    --color-text-muted: #77746c;
-    --color-border: #3d3b35;
-    --color-border-control: #77746c;     /* 3.7:1 */
-    --color-primary: #ece9e2;            /* filled button: light ink */
-    --color-on-primary: #1c1b18;
-    --color-primary-soft: #2c2a25;
-    --color-accent: #016a71;             /* white text 6.4:1 */
-    --color-on-accent: #ffffff;
-    --color-accent-line: #5fb9be;        /* 7.5:1 */
-    --color-accent-glow: rgb(95 185 190 / 0.35);
-    --color-warning: #e0b45a;            /* 8.9:1 */
-    --color-error: #f07a6a;              /* 6.3:1 */
+    --color-bg: #0e100f;
+    --color-surface: #191919;
+    --color-sidebar: #141615;
+    --color-text: #fffce1;               /* 14.2:1 */
+    --color-text-secondary: #9a9a8c;     /* 7.0:1 */
+    --color-text-muted: #6b6b60;
+    --color-border: #42433d;
+    --color-border-control: #7c7c6f;     /* 3.7:1 */
+    --color-primary: #fffce1;            /* filled button: light ink */
+    --color-on-primary: #0e100f;
+    --color-primary-soft: #232521;
+    --color-accent: #abff84;             /* white text 6.4:1 */
+    --color-on-accent: #0e100f;
+    --color-accent-line: #abff84;        /* 7.5:1 */
+    --color-accent-glow: rgb(171 255 132 / 0.22);
+    --color-warning: #ff8709;            /* 8.9:1 */
+    --color-error: #ff7a6b;              /* 6.3:1 */
     }
 }
 :root[data-theme="light"] { color-scheme: light; }
@@ -710,3 +717,110 @@ dialog.evidence-dialog .evidence { width: 100%; height: 100%; box-sizing: border
 .choice-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: 0 var(--space-4); }
 .books-setup .radio { align-items: flex-start; min-height: 44px; }
 .books-setup .radio .sub { display: block; color: var(--color-text-secondary); font-size: var(--text-sm, 0.875rem); max-width: 60ch; }
+
+
+/* =========================================================================
+   The website's look (2026-12-29). Only colours and design elements:
+   nothing here moves, adds or removes anything.
+   ========================================================================= */
+:root {
+  --grad-green: linear-gradient(114.41deg, #0ae448 20.74%, #abff84 65.5%);
+  --radius-md: 100px;            /* controls are pills, as on the site */
+  --radius-lg: 8px;              /* cards: the site's 8px */
+  --shadow-subtle: none;         /* the site has no card shadows */
+  --shadow-overlay: 0 6px 24px rgb(0 0 0 / 0.28);   /* only things that float (toast, jump) */
+
+  --rule-slip: 1px solid #d8cdb2;
+  /* one colour per job (light: deepened to read on paper) */
+  --c-stock: #a34f00; --c-udhaar: #9a3d94; --c-upi: #006b85; --c-vasooli: #5a4fd1; --c-galla: #13692f;
+  /* the parchi is always paper, as on the site */
+  --paper-slip: #fffaf0; --paper-ink: #1f1d19; --paper-ink-2: #5a554b; --paper-line: #d8cdb2; --stamp: #b71f16;
+}
+:root[data-theme="dark"] {
+  --c-stock: #ff8709; --c-udhaar: #fec5fb; --c-upi: #00bae2; --c-vasooli: #9d95ff; --c-galla: #abff84;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --c-stock: #ff8709; --c-udhaar: #fec5fb; --c-upi: #00bae2; --c-vasooli: #9d95ff; --c-galla: #abff84;
+  }
+}
+body { letter-spacing: -0.01em; -webkit-font-smoothing: antialiased; font-optical-sizing: auto; }
+::selection { background: var(--color-text); color: var(--color-bg); }
+:focus-visible { outline-color: var(--color-accent-line); outline-offset: 3px; }
+
+/* buttons: outlined pills; the filled one is the ink/cream pill; the main action wears the green stroke */
+.btn { border-radius: 100px; font-weight: 500; }
+.btn-primary { border-radius: 100px; font-weight: 600; }
+.btn-primary:hover:not(:disabled) { filter: none; background: color-mix(in oklab, var(--color-primary) 88%, var(--color-bg)); }
+.btn-secondary { border-color: var(--color-text); }
+.btn-secondary:hover:not(:disabled) { background: color-mix(in oklab, var(--color-text) 6%, transparent); }
+.btn-quiet, .btn-sm { border-radius: 100px; }
+.composer .send, .slip .confirm-bar .btn-primary {
+  border: 1.5px solid transparent;
+  background: linear-gradient(var(--color-primary), var(--color-primary)) padding-box, var(--grad-green) border-box;
+}
+.composer .send:disabled { background: transparent; border-color: var(--color-border-control); color: var(--color-text-secondary); opacity: 1; }
+
+/* navigation: the current page is a cream (or ink) pill, like the site's buttons */
+.nav-link { border-radius: 100px; }
+.nav-link[aria-current="page"] { background: var(--color-text); color: var(--color-bg); }
+.nav-link[aria-current="page"]::after, .nav-link[aria-current="page"] .nav-count { color: var(--color-bg); }
+.nav-brand .name { letter-spacing: -0.02em; }
+.badge.ai { background: var(--grad-green); color: #0e100f; }
+.figures-btn[aria-expanded="true"] { background: var(--color-text); border-color: var(--color-text); color: var(--color-bg); }
+
+/* headings: the site's tight, heavy type */
+.page-title, .section > h2, .empty h2 { font-weight: 600; letter-spacing: -0.025em; }
+.empty h2 { font-size: calc(var(--text-heading) * 1.25); }
+
+/* suggestion chips: outlined pills on hairlines, as on the site */
+.chip { background: transparent; border: 1px solid var(--color-border-control); border-radius: 100px; box-shadow: none; }
+.chip:hover:not(:disabled) { border-color: var(--color-text); background: color-mix(in oklab, var(--color-text) 6%, transparent); }
+.msg-user { border-radius: 14px; }
+.lang-switch label { border-color: var(--color-border-control); }
+.lang-switch label.is-on { border: 1.5px solid transparent; background: linear-gradient(var(--color-bg), var(--color-bg)) padding-box, var(--grad-green) border-box; }
+
+/* composer and inputs: pill edges, the focus glow in green */
+.composer textarea, .today-composer .composer { border-radius: 22px; }
+.field input[type="text"], .field input[type="number"], .field input[type="tel"], .field select { border-radius: 100px; }
+.upload { border-radius: 100px; }
+.empty-state { border: 1px dashed var(--color-border-control); border-radius: 8px; }
+.toast { border-radius: 100px; }
+
+/* records tabs and Today: one colour per job */
+.tab[href$="/stock"][aria-current="page"] { border-bottom-color: var(--c-stock); }
+.tab[href$="/parties"][aria-current="page"] { border-bottom-color: var(--c-udhaar); }
+.tab[href$="/entries"][aria-current="page"] { border-bottom-color: var(--c-galla); }
+.tab[href$="/cash"][aria-current="page"] { border-bottom-color: var(--c-upi); }
+.section[aria-labelledby="att-h"], .section[aria-labelledby="sofar-h"], .section[aria-labelledby="cash-h"],
+.section[aria-labelledby="recent-h"] { border-top: 2px solid var(--edge); padding-top: var(--space-4); }
+.section[aria-labelledby="att-h"] { --edge: var(--c-vasooli); }
+.section[aria-labelledby="sofar-h"] { --edge: var(--c-galla); }
+.section[aria-labelledby="cash-h"] { --edge: var(--c-upi); }
+.section[aria-labelledby="recent-h"] { --edge: var(--c-stock); }
+.spark path, .fchart .line { stroke: var(--color-accent-line); }
+
+/* the parchi: paper and ink in both themes, a red stamp when saved (as on the site) */
+.slip {
+  --color-surface: var(--paper-slip); --color-text: var(--paper-ink); --color-text-secondary: var(--paper-ink-2);
+  --color-border: var(--paper-line); --color-border-control: #8a8170; --color-primary: var(--paper-ink);
+  --color-on-primary: var(--paper-slip); --color-primary-soft: #efe7d2; --color-accent-line: #13692f;
+  --color-warning: #8a5a00; --color-error: var(--stamp); --color-focus: #13692f;
+  background: var(--paper-slip); color: var(--paper-ink); border: 1px solid var(--paper-line); border-radius: 6px;
+}
+.slip h2, .slip h3 { font-weight: 700; }
+.slip .btn-secondary { border-color: var(--paper-ink); color: var(--paper-ink); }
+.slip .btn-primary { color: var(--paper-slip); }
+.slip.is-saved { border-color: var(--paper-line); }
+.stamp {
+  background: transparent; color: var(--stamp); border: 2.5px solid var(--stamp); border-radius: 6px;
+  font-weight: 700; letter-spacing: 0.03em; transform: rotate(-4deg);
+  animation: stamp-site 0.35s cubic-bezier(.2,1.6,.4,1) both;
+}
+.stamp svg { color: var(--stamp); }
+@keyframes stamp-site { from { transform: rotate(-4deg) scale(1.6); opacity: 0; } to { transform: rotate(-4deg) scale(1); opacity: 1; } }
+/* "Jump to latest" floats over paper slips too, so it carries its own wall colour */
+.jump { background: var(--color-bg); }
+.jump:hover:not(:disabled) { background: var(--color-primary-soft); }
+/* links read in the text colour with an underline, as on the site */
+a { color: inherit; text-underline-offset: 0.2em; }
