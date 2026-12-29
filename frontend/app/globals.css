@@ -735,12 +735,19 @@ dialog.evidence-dialog .evidence { width: 100%; height: 100%; box-sizing: border
   --c-stock: #a34f00; --c-udhaar: #9a3d94; --c-upi: #006b85; --c-vasooli: #5a4fd1; --c-galla: #13692f;
   /* the parchi is always paper, as on the site */
   --paper-slip: #fffaf0; --paper-ink: #1f1d19; --paper-ink-2: #5a554b; --paper-line: #d8cdb2; --stamp: #b71f16;
+  /* the entry slip: paper in light */
+  --slip-bg: #fffaf0; --slip-ink: #1f1d19; --slip-ink-2: #5a554b; --slip-line: #d8cdb2; --slip-stamp: #b71f16;
+  --slip-control: #8a8170; --slip-soft: #efe7d2; --slip-accent: #13692f; --slip-warn: #8a5a00;
 }
 :root[data-theme="dark"] {
+  --slip-bg: #191919; --slip-ink: #fffce1; --slip-ink-2: #9a9a8c; --slip-line: #42433d; --slip-stamp: #ff7a6b;
+    --slip-control: #7c7c6f; --slip-soft: #232521; --slip-accent: #abff84; --slip-warn: #ff8709;
   --c-stock: #ff8709; --c-udhaar: #fec5fb; --c-upi: #00bae2; --c-vasooli: #9d95ff; --c-galla: #abff84;
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
+    --slip-bg: #191919; --slip-ink: #fffce1; --slip-ink-2: #9a9a8c; --slip-line: #42433d; --slip-stamp: #ff7a6b;
+    --slip-control: #7c7c6f; --slip-soft: #232521; --slip-accent: #abff84; --slip-warn: #ff8709;
     --c-stock: #ff8709; --c-udhaar: #fec5fb; --c-upi: #00bae2; --c-vasooli: #9d95ff; --c-galla: #abff84;
   }
 }
@@ -800,24 +807,24 @@ body { letter-spacing: -0.01em; -webkit-font-smoothing: antialiased; font-optica
 .section[aria-labelledby="recent-h"] { --edge: var(--c-stock); }
 .spark path, .fchart .line { stroke: var(--color-accent-line); }
 
-/* the parchi: paper and ink in both themes, a red stamp when saved (as on the site) */
+/* the parchi: paper and ink in light, the dark wall's surface in dark; a red stamp when saved */
 .slip {
-  --color-surface: var(--paper-slip); --color-text: var(--paper-ink); --color-text-secondary: var(--paper-ink-2);
-  --color-border: var(--paper-line); --color-border-control: #8a8170; --color-primary: var(--paper-ink);
-  --color-on-primary: var(--paper-slip); --color-primary-soft: #efe7d2; --color-accent-line: #13692f;
-  --color-warning: #8a5a00; --color-error: var(--stamp); --color-focus: #13692f;
-  background: var(--paper-slip); color: var(--paper-ink); border: 1px solid var(--paper-line); border-radius: 6px;
+  --color-surface: var(--slip-bg); --color-text: var(--slip-ink); --color-text-secondary: var(--slip-ink-2);
+  --color-border: var(--slip-line); --color-border-control: var(--slip-control); --color-primary: var(--slip-ink);
+  --color-on-primary: var(--slip-bg); --color-primary-soft: var(--slip-soft); --color-accent-line: var(--slip-accent);
+  --color-warning: var(--slip-warn); --color-error: var(--slip-stamp); --color-focus: var(--slip-accent);
+  background: var(--slip-bg); color: var(--slip-ink); border: 1px solid var(--slip-line); border-radius: 6px;
 }
 .slip h2, .slip h3 { font-weight: 700; }
-.slip .btn-secondary { border-color: var(--paper-ink); color: var(--paper-ink); }
-.slip .btn-primary { color: var(--paper-slip); }
-.slip.is-saved { border-color: var(--paper-line); }
+.slip .btn-secondary { border-color: var(--slip-ink); color: var(--slip-ink); }
+.slip .btn-primary { color: var(--slip-bg); }
+.slip.is-saved { border-color: var(--slip-line); }
 .stamp {
-  background: transparent; color: var(--stamp); border: 2.5px solid var(--stamp); border-radius: 6px;
+  background: transparent; color: var(--slip-stamp); border: 2.5px solid var(--slip-stamp); border-radius: 6px;
   font-weight: 700; letter-spacing: 0.03em; transform: rotate(-4deg);
   animation: stamp-site 0.35s cubic-bezier(.2,1.6,.4,1) both;
 }
-.stamp svg { color: var(--stamp); }
+.stamp svg { color: var(--slip-stamp); }
 @keyframes stamp-site { from { transform: rotate(-4deg) scale(1.6); opacity: 0; } to { transform: rotate(-4deg) scale(1); opacity: 1; } }
 /* "Jump to latest" floats over paper slips too, so it carries its own wall colour */
 .jump { background: var(--color-bg); }
