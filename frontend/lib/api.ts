@@ -65,14 +65,33 @@ export function setReplyLang(l: "en" | "hinglish") { replyLang = l; }
 const withShop = (o: Record<string, unknown>) =>
   signed ? { ...o, book: null, statements: [], business_id: signed.businessId } : o;
 
+// requests that write to the book: never sent twice automatically
+const SAVES = ["/api/ledger/confirm", "/api/import/commit", "/api/books/", "/api/account", "/api/shops", "/api/invites",
+  "/api/people/", "/api/statements/save", "/api/statements/remove", "/api/chat/clear", "/api/feedback"];
+
+async function fetchWithin(url: string, init: RequestInit, ms = 45000): Promise<Response> {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), ms);
+  try { return await fetch(url, { ...init, signal: init.signal ?? ctl.signal }); } finally { clearTimeout(timer); }
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
   const headers = new Headers(init?.headers);
   if (signed) headers.set("Authorization", `Bearer ${signed.token}`);
+  // A phone network can drop a connection that was kept open between taps; a fresh one usually works.
+  // So a request that cannot save anything twice is tried once more before we give up.
+  const once = SAVES.some((p) => path.startsWith(p));
   try {
-    res = await fetch(`${API_URL}${path}`, { ...init, headers });
+    res = await fetchWithin(`${API_URL}${path}`, { ...init, headers });
   } catch {
-    throw new Error("Can't reach the server. Check your connection and try again.");
+    if (once) throw new Error("Can't reach the server. Check your connection and try again.");
+    try {
+      await new Promise((r) => setTimeout(r, 600));
+      res = await fetchWithin(`${API_URL}${path}`, { ...init, headers });
+    } catch {
+      throw new Error("Can't reach the server. Check your connection and try again.");
+    }
   }
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
