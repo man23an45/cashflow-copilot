@@ -11,6 +11,9 @@
 // every hidden start state is set here, never in CSS.
 import { useEffect } from "react";
 
+// once an entrance has played, hand the element back to CSS (so hover effects can move it)
+const CLEAR = "transform,translate,rotate,scale,opacity";
+
 function splitWords(el: HTMLElement) {
   if (el.dataset.done) return;
   el.dataset.done = "1";
@@ -108,8 +111,8 @@ export function Motion() {
           .from(".sp-listening", { opacity: 0, duration: 0.3 }, 0)
           .from(".sp-ask", { clipPath: "inset(0 100% 0 0)", duration: 0.9, ease: "power2.inOut" }, 0.6)
           .to(".sp-listening", { opacity: 0, duration: 0.3 }, 1.5)
-          .from(".sp-en", { y: 26, opacity: 0, duration: 0.7, ease: "power3.out" }, 1.4)
-          .from(".sp-hi", { y: 26, opacity: 0, duration: 0.7, ease: "power3.out" }, 1.65);
+          .from(".sp-en", { y: 26, opacity: 0, duration: 0.7, ease: "power3.out", clearProps: CLEAR }, 1.4)
+          .from(".sp-hi", { y: 26, opacity: 0, duration: 0.7, ease: "power3.out", clearProps: CLEAR }, 1.65);
         const figs = Array.from(new Set(Array.from(document.querySelectorAll<HTMLElement>(".sp-stage .fig")).map((f) => f.dataset.fig)));
         figs.forEach((n, k) => {
           sp.call(() => document.querySelectorAll(`.sp-stage .fig[data-fig="${n}"]`).forEach((el) => el.classList.add("is-lit")), [], 2.5 + k * 0.45);
@@ -118,7 +121,7 @@ export function Motion() {
 
         // 3d. morning summary: the card fills in line by line, Send is pressed, the message travels to WhatsApp
         const sm = gsap.timeline({ scrollTrigger: { trigger: ".sum-stage", start: "top 72%", once: true } });
-        sm.from(".sum-card", { y: 30, opacity: 0, duration: 0.7, ease: "power3.out" }, 0)
+        sm.from(".sum-card", { y: 30, opacity: 0, duration: 0.7, ease: "power3.out", clearProps: CLEAR }, 0)
           .from(".sum-part", { x: -18, opacity: 0, duration: 0.5, stagger: 0.18, ease: "power3.out" }, 0.3)
           .to(".sum-send", { scale: 0.92, duration: 0.14, yoyo: true, repeat: 1, ease: "power1.inOut" }, 1.25)
           .from(".sum-path", { clipPath: "inset(0 100% 0 0)", duration: 0.6, ease: "power1.inOut" }, 1.45)
@@ -126,17 +129,17 @@ export function Motion() {
           .from(".sum-bubble", { y: 16, scale: 0.96, opacity: 0, duration: 0.5, ease: "back.out(1.6)" }, 2.1);
         // the pay card lands, then its QR prints from the top
         gsap.timeline({ scrollTrigger: { trigger: ".pay-row", start: "top 75%", once: true } })
-          .from(".pay-demo", { y: 40, rotate: 7, opacity: 0, duration: 0.9, ease: "expo.out" }, 0)
+          .from(".pay-demo", { y: 40, rotate: 7, opacity: 0, duration: 0.9, ease: "expo.out", clearProps: CLEAR }, 0)
           .from(".pay-qr", { clipPath: "inset(0 0 100% 0)", duration: 0.9, ease: "steps(14)" }, 0.5);
 
         // 3e. try-it cards come in one after another
-        gsap.from(".try-card", { y: 22, opacity: 0, duration: 0.55, stagger: 0.07, ease: "power3.out",
+        gsap.from(".try-card", { y: 22, opacity: 0, duration: 0.55, stagger: 0.07, ease: "power3.out", clearProps: CLEAR,
                                  scrollTrigger: { trigger: ".try-grid", start: "top 85%", once: true } });
 
         // 4. price-tag pills come in by row
         gsap.utils.toArray<HTMLElement>("[data-tags]").forEach((el) => {
           gsap.from(el.querySelectorAll(".tag"), {
-            y: 14, opacity: 0, duration: 0.5, stagger: 0.035, ease: "power2.out",
+            y: 14, opacity: 0, duration: 0.5, stagger: 0.035, ease: "power2.out", clearProps: CLEAR,
             scrollTrigger: { trigger: el, start: "top 88%", once: true },
           });
         });
@@ -150,7 +153,7 @@ export function Motion() {
         });
 
         // 6. join card
-        gsap.from(".join-card", { y: 40, opacity: 0, duration: 0.9, ease: "expo.out",
+        gsap.from(".join-card", { y: 40, opacity: 0, duration: 0.9, ease: "expo.out", clearProps: CLEAR,
                                   scrollTrigger: { trigger: ".join-card", start: "top 88%", once: true } });
       });
 
@@ -194,7 +197,7 @@ export function Motion() {
       });
       mm.add("(max-width: 1023.98px)", () => {
         gsap.utils.toArray<HTMLElement>(".day-card").forEach((card) => {
-          gsap.from(card, { y: 30, opacity: 0, duration: 0.7, ease: "power3.out",
+          gsap.from(card, { y: 30, opacity: 0, duration: 0.7, ease: "power3.out", clearProps: CLEAR,
                             scrollTrigger: { trigger: card, start: "top 88%", once: true } });
         });
       });

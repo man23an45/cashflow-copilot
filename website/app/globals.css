@@ -470,8 +470,8 @@ details[open] > summary .plus::after { transform: rotate(0deg); }
 .try-grid { list-style: none; margin: var(--s-7) 0 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-3); }
 .try-card { width: 100%; height: 100%; text-align: left; display: grid; gap: var(--s-2); align-content: start; padding: var(--s-5); cursor: pointer;
   background: var(--panel-2); color: var(--cream); border: 1px solid var(--hair); border-top: 2px solid var(--edge, var(--hair)); border-radius: var(--r-card);
-  font: inherit; transition: border-color .2s, background-color .2s, transform .25s var(--ease); }
-.try-card:hover:not(:disabled) { border-color: var(--line); border-top-color: var(--edge); background: #191b1a; transform: translateY(-2px); }
+  font: inherit; transition: border-color .2s, background-color .2s, translate .25s var(--ease); }
+.try-card:hover:not(:disabled) { border-color: var(--line); border-top-color: var(--edge); background: #191b1a; translate: 0 -2px; }
 .try-card:disabled { opacity: 0.6; cursor: not-allowed; }
 .try-when { color: var(--muted); font-size: 0.9rem; } .try-when .cat { font-size: 0.9rem; }
 .try-label { font-size: 1.25rem; font-weight: 600; letter-spacing: -0.02em; line-height: 1.2; }
@@ -519,14 +519,16 @@ details[open] > summary .plus::after { transform: rotate(0deg); }
 @media (max-width: 420px) { .wordmark .wordmark-short { display: none; } .lang-switch a { padding: 0 8px; } }
 @media (max-width: 380px) { .site-header-actions { gap: 6px; } .header-join { padding-left: 12px; padding-right: 12px; } }
 
-/* ---- quiet hover layer (mouse only): things you can read lift a touch and their edge brightens ---- */
+/* ---- quiet hover layer (mouse only): things you can read lift a touch and their edge brightens.
+        Uses the separate `translate`/`rotate` properties and never transitions opacity or transform,
+        because GSAP animates those on the same elements (a transition there froze the summary card). ---- */
 @media (hover: hover) and (pointer: fine) {
-  .tag, .day-card, .sum-card, .guide, .faq-item, .rule, .sp-en, .sp-hi, .pay-demo, .site-nav a, .lang-switch a {
-    transition: transform 0.25s var(--ease), border-color 0.25s var(--ease), background-color 0.25s var(--ease), color 0.25s var(--ease), opacity 0.4s var(--ease); }
-  .tag:hover { border-color: var(--line); background-color: rgb(255 252 225 / 0.04); transform: translateY(-2px); }
-  .day-card:hover { transform: translateY(-3px); background-color: #1a1c1b; }
-  .sum-card:hover, .sp-en:hover, .sp-hi:hover { transform: translateY(-3px); }
-  .pay-demo:hover { transform: rotate(-1.5deg) translateY(-3px); }
+  .tag, .day-card, .sum-card, .guide, .faq-item, .rule, .rule-head, .sp-en, .sp-hi, .pay-demo, .guide > summary, .faq-item > summary {
+    transition: translate 0.25s var(--ease), rotate 0.25s var(--ease), border-color 0.25s var(--ease), background-color 0.25s var(--ease), color 0.25s var(--ease), box-shadow 0.4s var(--ease); }
+  .tag:hover { border-color: var(--line); background-color: rgb(255 252 225 / 0.04); translate: 0 -2px; }
+  .day-card:hover { translate: 0 -3px; background-color: #1a1c1b; }
+  .sum-card:hover, .sp-en:hover, .sp-hi:hover { translate: 0 -3px; }
+  .pay-demo:hover { rotate: -1.5deg; translate: 0 -3px; }
   .rule:hover { border-bottom-color: var(--line); }
   .rule:hover .rule-head { color: var(--cream); }
   .guide:hover, .faq-item:hover { border-bottom-color: var(--line); }
@@ -535,5 +537,5 @@ details[open] > summary .plus::after { transform: rotate(0deg); }
   .site-nav a:hover { background-size: 100% 1px; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .tag:hover, .day-card:hover, .sum-card:hover, .sp-en:hover, .sp-hi:hover, .pay-demo:hover { transform: none; }
+  .tag:hover, .day-card:hover, .sum-card:hover, .sp-en:hover, .sp-hi:hover, .pay-demo:hover { translate: none; rotate: none; }
 }
