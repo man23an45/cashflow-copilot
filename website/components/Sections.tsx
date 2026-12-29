@@ -127,10 +127,18 @@ export function DayStory({ lang = "hi" }: { lang?: Lang }) {
         <h2 id="day-title" className="h-lg" data-split>{d.title}</h2>
         <p className="lede">{d.lede}</p>
       </div>
-      <div className="day-pin">
-        <ol className="day-track">
+      <div className="wrap day-flow">
+        <div className="day-clock" aria-hidden="true">
+          <p className="day-clock-time chalk-text">{d.moments[0].time} <span>{d.moments[0].ampm}</span></p>
+          <p className="day-clock-when">{d.moments[0].when}</p>
+          <ol className="day-dots">
+            {d.moments.map((m) => <li key={m.time + m.ampm} className={`cat-edge-${m.cat}`}><i />{m.time} {m.ampm}</li>)}
+          </ol>
+        </div>
+        <div className="day-rail" aria-hidden="true"><span /></div>
+        <ol className="day-list">
           {d.moments.map((m) => (
-            <li key={m.time + m.ampm} className={`day-card cat-edge-${m.cat}`}>
+            <li key={m.time + m.ampm} className={`day-card cat-edge-${m.cat}`} data-time={m.time} data-ampm={m.ampm} data-when={m.when}>
               <div className="day-head">
                 <p className="day-time chalk-text"><time>{m.time}</time> <span>{m.ampm}</span></p>
                 <CatLabel cat={m.cat} lang={lang} />
@@ -142,7 +150,6 @@ export function DayStory({ lang = "hi" }: { lang?: Lang }) {
             </li>
           ))}
         </ol>
-        <div className="day-progress" aria-hidden="true"><span /></div>
       </div>
     </section>
   );

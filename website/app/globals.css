@@ -101,7 +101,7 @@ a { color: inherit; text-underline-offset: 0.2em; }
 .text-link { background: none; border: 0; padding: 0; color: inherit; font: inherit; text-decoration: underline; cursor: pointer; min-height: 32px; }
 
 /* ---- header / footer ------------------------------------------------------------------- */
-.site-header { position: sticky; top: 0; z-index: 30; background: rgb(14 16 15 / 0.78); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); border-bottom: 1px solid transparent; transition: border-color .3s; }
+.site-header { position: sticky; top: 0; z-index: 30; background: rgb(14 16 15 / 0.93); backdrop-filter: blur(12px); -webkit-backdrop-filter: blur(10px); border-bottom: 1px solid transparent; transition: border-color .3s; }
 .site-header.is-scrolled { border-bottom-color: var(--hair); }
 .site-header-inner { display: flex; align-items: center; gap: var(--s-5); min-height: 68px; }
 .wordmark { display: inline-flex; align-items: center; gap: var(--s-2); text-decoration: none; font-weight: 600; font-size: 1.125rem; letter-spacing: -0.02em; }
@@ -221,8 +221,8 @@ a { color: inherit; text-underline-offset: 0.2em; }
 .rich strong { font-weight: 700; }
 
 /* ---- the day ----------------------------------------------------------------------------- */
-.day-pin { margin-top: var(--s-7); }
-.day-track { list-style: none; margin: 0 auto; padding: 0; width: min(100% - 2 * clamp(20px, 4vw, 48px), var(--wrap)); display: grid; gap: var(--s-4); }
+.day-flow { margin-top: var(--s-7); }
+.day-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-4); }
 .day-card { position: relative; background: var(--panel-2); border-radius: var(--r-card); padding: var(--s-5); display: flex; flex-direction: column; gap: var(--s-3); border-top: 2px solid var(--edge, var(--hair)); }
 .cat-edge-stock { --edge: var(--c-stock); } .cat-edge-udhaar { --edge: var(--c-udhaar); } .cat-edge-upi { --edge: var(--c-upi); }
 .cat-edge-vasooli { --edge: var(--c-vasooli); } .cat-edge-galla { --edge: var(--c-galla); }
@@ -233,16 +233,31 @@ a { color: inherit; text-underline-offset: 0.2em; }
 .day-ask { font-size: clamp(1.35rem, 2vw, 1.6rem); line-height: 1.2; letter-spacing: -0.02em; font-weight: 500; }
 .day-answer { background: var(--slip); color: var(--ink); border: 1px solid var(--slip-line); border-radius: 6px; padding: var(--s-3) var(--s-4); font-size: 0.95rem; letter-spacing: 0; }
 .day-card .slip { font-size: 0.95rem; letter-spacing: 0; }
-.day-progress { display: none; }
+.day-clock, .day-rail { display: none; }
 @media (min-width: 1024px) {
-  .day-track { grid-template-columns: repeat(5, minmax(0, 1fr)); }
-  /* with JS + motion: one long row that scrolls sideways while pinned (see Motion.tsx) */
-  .day-pin.is-pinned { overflow: hidden; }
-  .day-pin.is-pinned .day-track { display: flex; width: max-content; gap: var(--s-5); padding-inline: max(clamp(20px, 4vw, 48px), calc((100vw - var(--wrap)) / 2)); margin: 0; }
-  .day-pin.is-pinned .day-card { width: min(440px, 34vw); flex: none; }
-  .day-pin.is-pinned .day-progress { display: block; width: min(100% - 2 * clamp(20px, 4vw, 48px), var(--wrap)); margin: var(--s-6) auto 0; height: 2px; background: var(--hair); }
-  .day-progress span { display: block; height: 100%; width: 100%; transform-origin: left; transform: scaleX(0); background: var(--grad-green); }
+  /* a clock that stays put on the left, a rail, and the moments stacked on the right */
+  .day-flow { display: grid; grid-template-columns: minmax(0, 0.85fr) 2px minmax(0, 1.4fr); gap: 0 var(--s-7); align-items: start; }
+  .day-clock { display: block; position: sticky; top: 22vh; }
+  .day-clock-time { font-size: clamp(4.5rem, 8vw, 7rem); line-height: 0.95; font-weight: 700; }
+  .day-clock-time span { font-size: 0.32em; font-weight: 400; color: var(--muted); }
+  .day-clock-when { margin-top: var(--s-3); color: var(--muted); font-size: 1.15rem; min-height: 1.6em; }
+  .day-dots { list-style: none; margin: var(--s-6) 0 0; padding: 0; display: grid; gap: 10px; color: var(--muted); font-size: 0.95rem; }
+  .day-dots li { display: flex; align-items: center; gap: 12px; transition: color 0.3s var(--ease); }
+  .day-dots i { width: 8px; height: 8px; border-radius: 50%; border: 1px solid var(--edge); transition: background 0.3s var(--ease), transform 0.3s var(--ease); }
+  .day-dots li.is-past i { background: color-mix(in oklab, var(--edge) 45%, transparent); }
+  .day-dots li.is-active { color: var(--cream); }
+  .day-dots li.is-active i { background: var(--edge); transform: scale(1.4); }
+  .day-rail { display: block; align-self: stretch; background: var(--hair); border-radius: 2px; }
+  .day-rail span { display: block; height: 100%; transform-origin: top; background: var(--grad-green); }
+  .day-list { gap: var(--s-6); padding-bottom: 10vh; }
+  /* with motion: the clock carries the time, so each card's own time is for screen readers only */
+  .day-flow.is-live .day-card .day-time { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+  .day-flow.is-live .day-head { justify-content: flex-start; }
+  .day-flow.is-live .day-card { border-top-color: var(--hair); transition: background-color 0.4s var(--ease), border-color 0.4s var(--ease), box-shadow 0.4s var(--ease); }
+  .day-flow.is-live .day-card.is-active { border-top-color: var(--edge); background-color: #1a1c1b;
+    box-shadow: 0 -1px 0 var(--edge), 0 18px 40px -24px color-mix(in oklab, var(--edge) 55%, transparent); }
 }
+
 
 /* ---- works with ---------------------------------------------------------------------------- */
 .tag-rows { display: grid; gap: 0; margin-top: var(--s-7); border-top: 1px solid var(--hair); }
@@ -503,3 +518,22 @@ details[open] > summary .plus::after { transform: rotate(0deg); }
 @media (max-width: 560px) { .join-long { display: none; } .join-short { display: inline; } }
 @media (max-width: 420px) { .wordmark .wordmark-short { display: none; } .lang-switch a { padding: 0 8px; } }
 @media (max-width: 380px) { .site-header-actions { gap: 6px; } .header-join { padding-left: 12px; padding-right: 12px; } }
+
+/* ---- quiet hover layer (mouse only): things you can read lift a touch and their edge brightens ---- */
+@media (hover: hover) and (pointer: fine) {
+  .tag, .day-card, .sum-card, .guide, .faq-item, .rule, .sp-en, .sp-hi, .pay-demo, .site-nav a, .lang-switch a {
+    transition: transform 0.25s var(--ease), border-color 0.25s var(--ease), background-color 0.25s var(--ease), color 0.25s var(--ease), opacity 0.4s var(--ease); }
+  .tag:hover { border-color: var(--line); background-color: rgb(255 252 225 / 0.04); transform: translateY(-2px); }
+  .day-card:hover { transform: translateY(-3px); background-color: #1a1c1b; }
+  .sum-card:hover, .sp-en:hover, .sp-hi:hover { transform: translateY(-3px); }
+  .pay-demo:hover { transform: rotate(-1.5deg) translateY(-3px); }
+  .rule:hover { border-bottom-color: var(--line); }
+  .rule:hover .rule-head { color: var(--cream); }
+  .guide:hover, .faq-item:hover { border-bottom-color: var(--line); }
+  .guide > summary:hover, .faq-item > summary:hover { color: var(--cream); }
+  .site-nav a { background: linear-gradient(currentColor, currentColor) 0 100% / 0 1px no-repeat; transition: background-size 0.3s var(--ease), color 0.25s var(--ease); }
+  .site-nav a:hover { background-size: 100% 1px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tag:hover, .day-card:hover, .sum-card:hover, .sp-en:hover, .sp-hi:hover, .pay-demo:hover { transform: none; }
+}

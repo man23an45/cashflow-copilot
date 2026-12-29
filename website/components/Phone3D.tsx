@@ -73,23 +73,35 @@ export function Phone3D({ lang = "hi" }: { lang?: Lang }) {
   // keep the newest message in view, like the app does
   useEffect(() => { const el = log.current; if (el) el.scrollTop = el.scrollHeight; }, [i]);
 
-  // a gentle tilt toward the pointer (fine pointers only, not with reduced motion)
+  // a gentle tilt toward the pointer, only while it is over the hero, never more than a few degrees.
+  // (Measuring against a phone that has scrolled off screen gave huge angles that stuck on return.)
   useEffect(() => {
     const el = stage.current;
-    if (!el || still || !window.matchMedia("(pointer: fine)").matches) return;
+    const hero = el?.closest<HTMLElement>(".hero");
+    if (!el || !hero || still || !window.matchMedia("(pointer: fine)").matches) return;
     let raf = 0;
+    const clamp = (v: number) => Math.max(-0.5, Math.min(0.5, v));
+    const set = (tx: number, ty: number) => {
+      el.style.setProperty("--tx", `${tx.toFixed(2)}deg`);
+      el.style.setProperty("--ty", `${ty.toFixed(2)}deg`);
+    };
     const move = (e: PointerEvent) => {
       cancelAnimationFrame(raf);
       raf = requestAnimationFrame(() => {
         const r = el.getBoundingClientRect();
-        const x = (e.clientX - (r.left + r.width / 2)) / window.innerWidth;
-        const y = (e.clientY - (r.top + r.height / 2)) / window.innerHeight;
-        el.style.setProperty("--tx", `${(x * 14).toFixed(2)}deg`);
-        el.style.setProperty("--ty", `${(-y * 10).toFixed(2)}deg`);
+        const x = clamp((e.clientX - (r.left + r.width / 2)) / window.innerWidth);
+        const y = clamp((e.clientY - (r.top + r.height / 2)) / window.innerHeight);
+        set(x * 10, -y * 6);
       });
     };
-    window.addEventListener("pointermove", move, { passive: true });
-    return () => { window.removeEventListener("pointermove", move); cancelAnimationFrame(raf); };
+    const reset = () => { cancelAnimationFrame(raf); set(0, 0); };
+    hero.addEventListener("pointermove", move, { passive: true });
+    hero.addEventListener("pointerleave", reset);
+    window.addEventListener("scroll", reset, { passive: true });
+    return () => {
+      hero.removeEventListener("pointermove", move); hero.removeEventListener("pointerleave", reset);
+      window.removeEventListener("scroll", reset); cancelAnimationFrame(raf);
+    };
   }, [still]);
 
   const f = all.current[i];

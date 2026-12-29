@@ -5,8 +5,8 @@
 // 27,500 when his UPI comes in, and the 3D phone swings in and turns to face you as you scroll.
 // Feature moments play once as they come into view: the voice question and its matching figures,
 // the morning summary travelling to WhatsApp, the pay card and its QR, the try-it cards. On scroll: section labels open their
-// braces, headings rise word by word, "Dukaan ka ek din" scrolls sideways while pinned (wide
-// screens), the rules light up as you read them, the lit shapes drift.
+// braces, headings rise word by word, "Dukaan ka ek din" runs down a timeline with a clock that keeps
+// up (wide screens), the rules light up as you read them, the lit shapes drift.
 // With prefers-reduced-motion nothing moves, and without JavaScript everything is simply visible:
 // every hidden start state is set here, never in CSS.
 import { useEffect } from "react";
@@ -59,8 +59,8 @@ export function Motion() {
           .to(".circle-mark path", { strokeDashoffset: 0, duration: 0.9, ease: "power2.inOut" }, 0.85)
           .from("[data-rise]", { opacity: 0, y: 18, duration: 0.7, stagger: 0.08, ease: "power3.out" }, 0.7)
           .to(".tick path", { strokeDashoffset: 0, duration: 0.45, ease: "power2.out" }, 1.25)
-          .from(".p3d-stage", { y: 70, opacity: 0, duration: 1.2, ease: "expo.out" }, 0.4)
-          .fromTo(".p3d-stage", { "--ry": "-52deg", "--rx": "18deg" }, { "--ry": "-18deg", "--rx": "9deg", duration: 1.6, ease: "expo.out" }, 0.4)
+          .from(".p3d-stage", { y: 24, opacity: 0, duration: 1.1, ease: "expo.out" }, 0.4)
+          .fromTo(".p3d-stage", { "--ry": "-28deg", "--rx": "10deg" }, { "--ry": "-18deg", "--rx": "8deg", duration: 1.4, ease: "expo.out" }, 0.4)
           .from(".blob", { scale: 0.6, opacity: 0, duration: 1.6, stagger: 0.15, ease: "expo.out" }, 0.4)
           .from(".phone-arrow", { opacity: 0, x: -10, duration: 0.5 }, 1.5)
           .to(".phone-arrow path", { strokeDashoffset: 0, duration: 0.6, stagger: 0.25, ease: "power2.inOut" }, 1.55)
@@ -96,8 +96,10 @@ export function Motion() {
         gsap.to(".blob-b", { yPercent: 24, ease: "none", scrollTrigger: { trigger: ".hero", start: "top top", end: "bottom top", scrub: true } });
 
         // 3b. the phone turns to face you as the board scrolls away
-        gsap.to(".p3d-stage", { "--ry": "-5deg", "--rx": "2deg", "--rz": "0deg", ease: "none",
-                                scrollTrigger: { trigger: ".hero", start: "top top", end: "bottom top", scrub: 0.8 } });
+        //     explicit start values, so scrolling back up always returns it to the same resting angle
+        gsap.fromTo(".p3d-stage", { "--ry": "-18deg", "--rx": "8deg", "--rz": "2deg" },
+                    { "--ry": "-8deg", "--rx": "4deg", "--rz": "0deg", ease: "none", immediateRender: false,
+                      scrollTrigger: { trigger: ".hero", start: "top top", end: "bottom top", scrub: 0.8 } });
 
         // 3c. Hinglish and voice: the mic listens, the question is written, both answers arrive,
         //     then the figures light up in pairs (English ↔ Hinglish) to show they are the same
@@ -152,27 +154,43 @@ export function Motion() {
                                   scrollTrigger: { trigger: ".join-card", start: "top 88%", once: true } });
       });
 
-      // 7. "Dukaan ka ek din": wide screens scroll the day sideways while pinned; narrow ones list it
+      // 7. "Dukaan ka ek din": a timeline down the page. On wide screens the clock on the left stays
+      //    put and changes to the moment you are reading; the rail fills as the day goes on.
       mm.add("(min-width: 1024px)", () => {
-        const pin = document.querySelector<HTMLElement>(".day-pin");
-        const track = document.querySelector<HTMLElement>(".day-track");
-        if (!pin || !track) return;
-        pin.classList.add("is-pinned");
-        const distance = () => Math.max(0, track.scrollWidth - window.innerWidth);
-        const tween = gsap.to(track, {
-          x: () => -distance(), ease: "none",
-          scrollTrigger: { trigger: pin, start: "center center", end: () => `+=${distance()}`, pin: true, scrub: 0.6,
-                           invalidateOnRefresh: true, anticipatePin: 1 },
-        });
-        gsap.to(".day-progress span", { scaleX: 1, ease: "none", scrollTrigger: {
-          trigger: pin, start: "center center", end: () => `+=${distance()}`, scrub: true } });
-        gsap.utils.toArray<HTMLElement>(".day-card").forEach((card) => {
+        const flow = document.querySelector<HTMLElement>(".day-flow");
+        const time = document.querySelector<HTMLElement>(".day-clock-time");
+        const when = document.querySelector<HTMLElement>(".day-clock-when");
+        if (!flow || !time || !when) return;
+        flow.classList.add("is-live");
+        const cards = gsap.utils.toArray<HTMLElement>(".day-card");
+        const dots = gsap.utils.toArray<HTMLElement>(".day-dots li");
+        let current = -1;
+        const show = (k: number) => {
+          if (k === current) return;
+          current = k;
+          const c = cards[k];
+          cards.forEach((x, j) => x.classList.toggle("is-active", j === k));
+          dots.forEach((x, j) => { x.classList.toggle("is-active", j === k); x.classList.toggle("is-past", j < k); });
+          gsap.timeline()
+            .to([time, when], { opacity: 0, y: -8, duration: 0.15, ease: "power1.in" })
+            .add(() => {
+              time.innerHTML = `${c.dataset.time} <span>${c.dataset.ampm}</span>`;
+              when.textContent = c.dataset.when ?? "";
+            })
+            .fromTo([time, when], { opacity: 0, y: 8 }, { opacity: 1, y: 0, duration: 0.3, ease: "power2.out", stagger: 0.05 });
+        };
+        show(0);
+        cards.forEach((card, k) => {
+          ScrollTrigger.create({ trigger: card, start: "top 55%", end: "bottom 55%",
+                                 onToggle: (st) => { if (st.isActive) show(k); } });
           gsap.from(card.querySelectorAll(".day-ask, .slip, .day-answer"), {
-            y: 24, opacity: 0, duration: 0.6, stagger: 0.1, ease: "power3.out",
-            scrollTrigger: { trigger: card, containerAnimation: tween, start: "left 85%", once: true },
+            y: 20, opacity: 0, duration: 0.6, stagger: 0.1, ease: "power3.out",
+            scrollTrigger: { trigger: card, start: "top 80%", once: true },
           });
         });
-        return () => pin.classList.remove("is-pinned");
+        gsap.fromTo(".day-rail span", { scaleY: 0 }, { scaleY: 1, ease: "none",
+          scrollTrigger: { trigger: ".day-list", start: "top 55%", end: "bottom 55%", scrub: true } });
+        return () => { flow.classList.remove("is-live"); cards.forEach((x) => x.classList.remove("is-active")); };
       });
       mm.add("(max-width: 1023.98px)", () => {
         gsap.utils.toArray<HTMLElement>(".day-card").forEach((card) => {
