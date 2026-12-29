@@ -725,7 +725,7 @@ dialog.evidence-dialog .evidence { width: 100%; height: 100%; box-sizing: border
    ========================================================================= */
 :root {
   --grad-green: linear-gradient(114.41deg, #0ae448 20.74%, #abff84 65.5%);
-  --radius-md: 100px;            /* controls are pills, as on the site */
+  --radius-md: 8px;              /* boxes (tables, panels) use the site's card corner; controls are made pills one by one below */
   --radius-lg: 8px;              /* cards: the site's 8px */
   --shadow-subtle: none;         /* the site has no card shadows */
   --shadow-overlay: 0 6px 24px rgb(0 0 0 / 0.28);   /* only things that float (toast, jump) */
@@ -850,3 +850,5 @@ a { color: inherit; text-underline-offset: 0.2em; }
 .pay-id .btn { color: var(--paper-ink); }
 .pay-note { margin: 0; font-size: var(--text-sm); color: var(--paper-ink-2); }
 .brief-stale { display: block; }
+.topbar .icon-btn { border-radius: 100px; }
+.table-wrap { border-radius: 8px; }
