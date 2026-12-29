@@ -32,12 +32,15 @@ export type SlipRow = { label: string; value: string } | { note: string; warn: b
 /** "Label: value" lines become slip rows; anything else is a note. */
 export function slipRows(lines: string[]): SlipRow[] {
   return lines.flatMap((line): SlipRow[] => {
-    if (line.startsWith("Date:")) return [];
+    if (line.startsWith("Date:") || line.startsWith("Tareekh:")) return [];
     const i = line.indexOf(": ");
     if (line.startsWith("⚠") || i < 0) return [{ note: line.replace(/^⚠\s*/, ""), warn: line.startsWith("⚠") }];
     const label = line.slice(0, i), value = line.slice(i + 2);
     const m = label.match(/^Payment (received from|made to) (.+)$/);
     if (m) return [{ label: m[1] === "received from" ? "From" : "To", value: m[2] }, { label: "Amount", value }];
+    const h = label.match(/^(.+) (se payment aaya|ko payment kiya)$/);          // Hinglish replies
+    if (h) return [{ label: h[2].startsWith("se") ? "Kisse" : "Kisko", value: h[1] }, { label: "Rakam", value }];
+    if (label === "Maal aaya" || label === "Maal becha") return [{ label: "Item", value }];
     return [{ label, value }];
   });
 }

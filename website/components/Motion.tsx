@@ -2,7 +2,9 @@
 
 // The board comes alive (GSAP + ScrollTrigger). On load: the headline rises line by line, chalk
 // circles "chat mein", the khata is written and Gupta's 32,500 is struck out and rewritten as
-// 27,500 when his UPI comes in, then the phone arrives. On scroll: section labels open their
+// 27,500 when his UPI comes in, and the 3D phone swings in and turns to face you as you scroll.
+// Feature moments play once as they come into view: the voice question and its matching figures,
+// the morning summary travelling to WhatsApp, the pay card and its QR, the try-it cards. On scroll: section labels open their
 // braces, headings rise word by word, "Dukaan ka ek din" scrolls sideways while pinned (wide
 // screens), the rules light up as you read them, the lit shapes drift.
 // With prefers-reduced-motion nothing moves, and without JavaScript everything is simply visible:
@@ -57,7 +59,8 @@ export function Motion() {
           .to(".circle-mark path", { strokeDashoffset: 0, duration: 0.9, ease: "power2.inOut" }, 0.85)
           .from("[data-rise]", { autoAlpha: 0, y: 18, duration: 0.7, stagger: 0.08, ease: "power3.out" }, 0.7)
           .to(".tick path", { strokeDashoffset: 0, duration: 0.45, ease: "power2.out" }, 1.25)
-          .from(".hero-phone .phone", { y: 60, autoAlpha: 0, rotate: 2, duration: 1.1, ease: "expo.out" }, 0.45)
+          .from(".p3d-stage", { y: 70, autoAlpha: 0, duration: 1.2, ease: "expo.out" }, 0.4)
+          .fromTo(".p3d-stage", { "--ry": "-52deg", "--rx": "18deg" }, { "--ry": "-18deg", "--rx": "9deg", duration: 1.6, ease: "expo.out" }, 0.4)
           .from(".blob", { scale: 0.6, autoAlpha: 0, duration: 1.6, stagger: 0.15, ease: "expo.out" }, 0.4)
           .from(".phone-arrow", { autoAlpha: 0, x: -10, duration: 0.5 }, 1.5)
           .to(".phone-arrow path", { strokeDashoffset: 0, duration: 0.6, stagger: 0.25, ease: "power2.inOut" }, 1.55)
@@ -91,6 +94,42 @@ export function Motion() {
         // 3. the lit shapes drift as the board scrolls away
         gsap.to(".blob-a", { yPercent: -18, ease: "none", scrollTrigger: { trigger: ".hero", start: "top top", end: "bottom top", scrub: true } });
         gsap.to(".blob-b", { yPercent: 24, ease: "none", scrollTrigger: { trigger: ".hero", start: "top top", end: "bottom top", scrub: true } });
+
+        // 3b. the phone turns to face you as the board scrolls away
+        gsap.to(".p3d-stage", { "--ry": "-5deg", "--rx": "2deg", "--rz": "0deg", ease: "none",
+                                scrollTrigger: { trigger: ".hero", start: "top top", end: "bottom top", scrub: 0.8 } });
+
+        // 3c. Hinglish and voice: the mic listens, the question is written, both answers arrive,
+        //     then the figures light up in pairs (English ↔ Hinglish) to show they are the same
+        const sp = gsap.timeline({ scrollTrigger: { trigger: ".sp-stage", start: "top 72%", once: true } });
+        sp.from(".sp-wave i", { scaleY: 0.12, duration: 0.35, stagger: { each: 0.03, repeat: 4, yoyo: true }, ease: "sine.inOut" }, 0)
+          .from(".sp-listening", { autoAlpha: 0, duration: 0.3 }, 0)
+          .from(".sp-ask", { clipPath: "inset(0 100% 0 0)", duration: 0.9, ease: "power2.inOut" }, 0.6)
+          .to(".sp-listening", { autoAlpha: 0, duration: 0.3 }, 1.5)
+          .from(".sp-en", { y: 26, autoAlpha: 0, duration: 0.7, ease: "power3.out" }, 1.4)
+          .from(".sp-hi", { y: 26, autoAlpha: 0, duration: 0.7, ease: "power3.out" }, 1.65);
+        const figs = Array.from(new Set(Array.from(document.querySelectorAll<HTMLElement>(".sp-stage .fig")).map((f) => f.dataset.fig)));
+        figs.forEach((n, k) => {
+          sp.call(() => document.querySelectorAll(`.sp-stage .fig[data-fig="${n}"]`).forEach((el) => el.classList.add("is-lit")), [], 2.5 + k * 0.45);
+        });
+        sp.from(".sp-same", { autoAlpha: 0, y: 10, duration: 0.6 }, 2.5 + figs.length * 0.45);
+
+        // 3d. morning summary: the card fills in line by line, Send is pressed, the message travels to WhatsApp
+        const sm = gsap.timeline({ scrollTrigger: { trigger: ".sum-stage", start: "top 72%", once: true } });
+        sm.from(".sum-card", { y: 30, autoAlpha: 0, duration: 0.7, ease: "power3.out" }, 0)
+          .from(".sum-part", { x: -18, autoAlpha: 0, duration: 0.5, stagger: 0.18, ease: "power3.out" }, 0.3)
+          .to(".sum-send", { scale: 0.92, duration: 0.14, yoyo: true, repeat: 1, ease: "power1.inOut" }, 1.25)
+          .from(".sum-path", { clipPath: "inset(0 100% 0 0)", duration: 0.6, ease: "power1.inOut" }, 1.45)
+          .from(".sum-chat", { x: 30, autoAlpha: 0, duration: 0.6, ease: "power3.out" }, 1.8)
+          .from(".sum-bubble", { y: 16, scale: 0.96, autoAlpha: 0, duration: 0.5, ease: "back.out(1.6)" }, 2.1);
+        // the pay card lands, then its QR prints from the top
+        gsap.timeline({ scrollTrigger: { trigger: ".pay-row", start: "top 75%", once: true } })
+          .from(".pay-demo", { y: 40, rotate: 7, autoAlpha: 0, duration: 0.9, ease: "expo.out" }, 0)
+          .from(".pay-qr", { clipPath: "inset(0 0 100% 0)", duration: 0.9, ease: "steps(14)" }, 0.5);
+
+        // 3e. try-it cards come in one after another
+        gsap.from(".try-card", { y: 22, autoAlpha: 0, duration: 0.55, stagger: 0.07, ease: "power3.out",
+                                 scrollTrigger: { trigger: ".try-grid", start: "top 85%", once: true } });
 
         // 4. price-tag pills come in by row
         gsap.utils.toArray<HTMLElement>("[data-tags]").forEach((el) => {

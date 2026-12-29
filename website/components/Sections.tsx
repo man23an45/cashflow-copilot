@@ -1,8 +1,7 @@
-import { APP_URL } from "@/lib/config";
 import { en } from "@/lib/strings/en";
 
 import { Brace } from "./Brace";
-import { PhoneDemo } from "./PhoneDemo";
+import { Phone3D } from "./Phone3D";
 import { Rich, slipRows } from "./Rich";
 
 type Cat = keyof typeof en.cats;
@@ -53,7 +52,7 @@ export function Hero() {
           <p className="hero-lede" data-rise>{h.lede}</p>
           <div className="cta-row" data-rise>
             <a href="#join" className="btn btn-cta btn-lg">{h.primary}</a>
-            {APP_URL ? <a href={APP_URL} className="btn btn-ghost btn-lg">{h.secondary}</a> : null}
+            <a href="#try" className="btn btn-ghost btn-lg">{h.secondary}</a>
           </div>
           <p className="hero-promise" data-rise>
             <svg className="chalk-svg tick" viewBox="0 0 40 32" aria-hidden="true"><path pathLength={1} d="M4 18 L15 27 L36 4" /></svg>
@@ -70,7 +69,7 @@ export function Hero() {
               <path pathLength={1} d="M6 10 C 40 6, 84 18, 104 52" /><path pathLength={1} d="M88 46 L105 56 L110 36" />
             </svg>
           </p>
-          <PhoneDemo />
+          <Phone3D />
         </div>
         <figure className="khata" aria-labelledby="khata-cap">
           <figcaption id="khata-cap" className="khata-title chalk-text">{h.khata.title}</figcaption>

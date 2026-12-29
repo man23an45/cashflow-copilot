@@ -13,7 +13,7 @@ export function SiteHeader() {
           <span className="wordmark-long">{en.brand.name}</span><span className="wordmark-short" aria-hidden="true">{en.brand.short}</span>
         </Link>
         <nav aria-label={en.nav.label} className="site-nav">
-          <a href="/#demo">{en.nav.demo}</a>
+          <a href="/#try">{en.nav.demo}</a>
           <a href="/#day">{en.nav.day}</a>
           <a href="/#works">{en.nav.works}</a>
           <a href="/#trust">{en.nav.trust}</a>

@@ -1,0 +1,197 @@
+"use client";
+
+// Try it: pick a real shop moment and see the app's real answer on the demo shop, then type your
+// own. A made-up shop's book and sample bank statement, kept in this page's memory, sent to the
+// app's API in free mode through /demo-api. Confirm really saves into this page's copy of the book
+// (with an entry number); nothing reaches any real shop and nothing is stored after the page closes.
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+
+import { APP_URL } from "@/lib/config";
+import { en } from "@/lib/strings/en";
+
+import { Brace } from "./Brace";
+import { Rich, slipRows } from "./Rich";
+import { CatLabel } from "./Sections";
+
+const t = en.tryit;
+const d = en.demo;
+const p3 = en.phone3d;
+type Lang = "en" | "hinglish";
+const TITLES: Record<Lang, Record<string, string>> = {
+  en: { receive_goods: "Goods received", sell_goods: "Goods sold", payment_in: "Payment received", payment_out: "Payment made",
+        cash_sale: "Sale paid now", expense: "Expense", add_party: "New customer or supplier", opening_due: "Old dues",
+        correction: "Correction", add_item: "New item" },
+  hinglish: { receive_goods: "Maal aaya", sell_goods: "Maal becha", payment_in: "Payment aaya", payment_out: "Payment kiya",
+              cash_sale: "Bikri, paise abhi mile", expense: "Kharcha", add_party: "Naya grahak ya supplier",
+              opening_due: "Pehle ka baaki", correction: "Sudhaar (correction)", add_item: "Naya item" },
+};
+const CONFIRM = ["Please check this entry. **Nothing is saved until you press Confirm.**",
+                 "Kripya ye entry check kar lijiye. **Jab tak aap Confirm nahi dabayenge, kuch save nahi hoga.**"];
+
+type Pending = { id: string; action: string; lines: string[] } & Record<string, unknown>;
+type Bot = { role: "bot"; text: string; pending?: Pending; lang: Lang;
+             state?: "open" | "saving" | "saved" | "cancelled" | "failed"; saved?: string; note?: string };
+type Msg = { role: "user"; text: string } | Bot | { role: "typing" };
+
+async function call<T>(path: string, body?: unknown): Promise<T> {
+  const res = await fetch(`/demo-api${path}`, body === undefined ? undefined : {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
+  });
+  if (!res.ok) {
+    const detail = await res.json().then((j) => j?.detail).catch(() => null);
+    throw new Error(typeof detail === "string" ? detail : `HTTP ${res.status}`);
+  }
+  return res.json() as Promise<T>;
+}
+
+export function TryIt() {
+  const [lang, setLang] = useState<Lang>("hinglish");
+  const [book, setBook] = useState<unknown>(null);
+  const [statements, setStatements] = useState<{ name: string; text: string }[]>([]);
+  const [offline, setOffline] = useState(false);
+  const [msgs, setMsgs] = useState<Msg[]>([]);
+  const [input, setInput] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [announce, setAnnounce] = useState("");
+  const logRef = useRef<HTMLDivElement>(null);
+
+  const load = useCallback(async () => {
+    setOffline(false);
+    try {
+      const [b, s] = await Promise.all([call("/ledger/sample"), call<{ name: string; text: string }>("/sample")]);
+      setBook(b); setStatements([{ name: s.name, text: s.text }]);
+    } catch { setOffline(true); }
+  }, []);
+  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { const el = logRef.current; if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" }); }, [msgs]);
+
+  async function ask(text: string) {
+    const q = text.trim();
+    if (!q || busy || !book) return;
+    setBusy(true); setError("");
+    setMsgs((m) => [...m, { role: "user", text: q }, { role: "typing" }]);
+    try {
+      const r = await call<{ reply: string; pending: Pending | null }>("/chat", { message: q, book, statements, free_only: true, lang });
+      const text = r.reply.split("\n").filter((l) => !CONFIRM.includes(l.trim())).join("\n");
+      setMsgs((m) => [...m.filter((x) => x.role !== "typing"),
+        { role: "bot", text, pending: r.pending ?? undefined, state: r.pending ? "open" : undefined, lang }]);
+      setAnnounce(r.pending ? d.slipOpen : text.split("\n")[0].replace(/\*\*/g, "").slice(0, 160));
+      setInput("");
+    } catch {
+      setMsgs((m) => m.filter((x) => x.role !== "typing").slice(0, -1));
+      setInput(q);
+      setError(d.error);
+    } finally { setBusy(false); }
+  }
+
+  function patch(i: number, x: Partial<Bot>) {
+    setMsgs((m) => m.map((y, j) => (j === i && y.role === "bot" ? { ...y, ...x } : y)));
+  }
+  async function confirm(i: number, pending: Pending, l: Lang) {
+    patch(i, { state: "saving" });
+    try {
+      const r = await call<{ book: unknown; entry: { id: string } }>("/ledger/confirm", { book, pending, lang: l });
+      setBook(r.book);
+      patch(i, { state: "saved", saved: r.entry.id });
+      setAnnounce(l === "hinglish" ? p3.saved(r.entry.id) : d.saved(r.entry.id));
+    } catch (e) { patch(i, { state: "failed", note: (e as Error).message }); }
+  }
+  function submit(e: FormEvent) { e.preventDefault(); void ask(input); }
+
+  return (
+    <section id="try" className="band try-sec" aria-labelledby="try-title">
+      <div className="wrap">
+        <Brace>{en.eyebrows.try}</Brace>
+        <h2 id="try-title" className="h-lg" data-split>{t.title}</h2>
+        <p className="lede">{t.lede}</p>
+
+        <ul className="try-grid">
+          {t.situations.map((s) => (
+            <li key={s.ask}>
+              <button type="button" className={`try-card cat-edge-${s.cat}`} disabled={busy || !book} onClick={() => void ask(s.ask)}>
+                <span className="try-when"><CatLabel cat={s.cat} /> · {s.when}</span>
+                <span className="try-label">{s.label}</span>
+                <span className="try-ask">“{s.ask}”</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+
+        <div className="try-panel">
+          <div className="try-panel-top">
+            <p className="try-panel-title">{t.panel}</p>
+            <fieldset className="try-lang">
+              <legend className="sr-only">{p3.langLabel}</legend>
+              <span className="muted small" aria-hidden="true">{p3.langLabel}</span>
+              {(["en", "hinglish"] as const).map((v) => (
+                <label key={v} className={lang === v ? "is-on" : undefined}>
+                  <input type="radio" name="try-lang" value={v} checked={lang === v} onChange={() => setLang(v)} />
+                  {v === "en" ? p3.english : p3.hinglish}
+                </label>
+              ))}
+            </fieldset>
+          </div>
+          {offline ? (
+            <div className="try-log" role="status">
+              <p>{d.offline}</p>
+              <button type="button" className="btn btn-sm" onClick={() => void load()}>{d.retry}</button>
+              {APP_URL ? <a className="text-link" href={APP_URL}>{d.offlineAction}</a> : null}
+            </div>
+          ) : (
+            <div className="try-log" ref={logRef} role="log" aria-live="off" aria-busy={busy} tabIndex={0} aria-label={t.panel}>
+              {!book && <p className="muted">{d.loading}</p>}
+              {!!book && msgs.length === 0 && <p className="muted">{t.empty}</p>}
+              {msgs.map((m, i) => m.role === "user" ? (
+                <p key={i} className="app-me"><span className="sr-only">{d.you}: </span>{m.text}</p>
+              ) : m.role === "typing" ? (
+                <p key={i} className="app-typing" aria-label={d.sending}><span /><span /><span /></p>
+              ) : m.pending ? (
+                <TrySlip key={i} m={m} onConfirm={() => void confirm(i, m.pending!, m.lang)} onCancel={() => patch(i, { state: "cancelled" })} />
+              ) : (
+                <div key={i} className="app-answer"><span className="sr-only">{d.bot}: </span><Rich lines={m.text.split("\n")} /></div>
+              ))}
+            </div>
+          )}
+          <form className="try-form" onSubmit={submit}>
+            <label htmlFor="try-input" className="sr-only">{t.own}</label>
+            <input id="try-input" value={input} onChange={(e) => setInput(e.target.value)} placeholder={t.placeholder}
+                   autoComplete="off" maxLength={300} />
+            <button type="submit" className="btn btn-cta btn-sm" disabled={busy || !book || !input.trim()}>{d.send}</button>
+            {msgs.length > 0 && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => { setMsgs([]); void load(); }}>{d.reset}</button>}
+          </form>
+          {error && <p className="phone-error" role="alert">{error}</p>}
+          <p className="sr-only" aria-live="polite">{announce}</p>
+          <p className="muted small">{d.footnote}</p>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+function TrySlip({ m, onConfirm, onCancel }: { m: Bot; onConfirm: () => void; onCancel: () => void }) {
+  const pnd = m.pending!;
+  const rows = slipRows(pnd.lines);
+  const state = m.state ?? "open";
+  const hi = m.lang === "hinglish";
+  return (
+    <div className={`app-slip is-${state}`}>
+      <div className="app-slip-head"><b>{TITLES[m.lang][pnd.action] ?? "Entry"}</b>{state === "open" && <span>{hi ? p3.open : d.slipOpen}</span>}</div>
+      <dl>{rows.map((r, i) => "label" in r ? <div key={i}><dt>{r.label}</dt><dd>{r.value}</dd></div> : null)}</dl>
+      {rows.filter((r) => "note" in r).map((r, i) => <p key={i} className="app-slip-check">{(r as { note: string }).note}</p>)}
+      {state === "open" && (
+        <>
+          <p className="app-slip-check">{hi ? p3.check : "Check it. Nothing goes in your book until you press Confirm."}</p>
+          <div className="app-slip-actions">
+            <button type="button" className="app-confirm" onClick={onConfirm}>{hi ? p3.confirm : "Confirm and save"}</button>
+            <button type="button" className="app-cancel" onClick={onCancel}>{hi ? p3.cancel : "Cancel"}</button>
+          </div>
+        </>
+      )}
+      {state === "saving" && <p className="app-slip-check" role="status">…</p>}
+      {state === "saved" && m.saved && <p className="stamp">✓ {hi ? p3.saved(m.saved) : `Saved as entry ${m.saved}`}</p>}
+      {state === "cancelled" && <p className="app-slip-check">{d.cancelled}</p>}
+      {state === "failed" && <p className="phone-error" role="alert">{m.note}</p>}
+    </div>
+  );
+}
