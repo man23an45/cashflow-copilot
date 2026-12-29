@@ -9,6 +9,7 @@ import { useEffect, useState } from "react";
 
 import { BooksSetup } from "@/components/BooksSetup";
 import { Composer } from "@/components/Composer";
+import { MorningBrief } from "@/components/MorningBrief";
 import type { Overview } from "@/lib/api";
 import { t } from "@/lib/strings/en";
 import { useWorkspace } from "@/lib/workspace";
@@ -384,6 +385,7 @@ function TodayContent() {
             </p>
           )}
           <CarryStatements />
+          {o && (o.has_book || o.has_statements) && <MorningBrief />}
           {o?.counts && (o.counts.items === 0 || o.counts.parties === 0) && <Setup counts={o.counts} />}
           {o?.attention && <Attention o={o.attention} />}
           {o?.today && <SoFar d={o.today} />}

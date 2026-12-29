@@ -16,6 +16,45 @@ import { t } from "@/lib/strings/en";
 import { useWorkspace, type Theme } from "@/lib/workspace";
 import { PeopleSettings } from "@/components/PeopleSettings";
 
+const UPI = /^[a-zA-Z0-9][a-zA-Z0-9._-]{1,63}@[a-zA-Z][a-zA-Z0-9]{1,31}$/;
+
+/** The shop's own UPI ID: reminder drafts then carry a pay link that opens the customer's UPI app. */
+function UpiField() {
+  const w = useWorkspace();
+  const current = w.book?.setup?.upi_id ?? "";
+  const [v, setV] = useState(current);
+  const [msg, setMsg] = useState("");
+  const [err, setErr] = useState("");
+  useEffect(() => { setV(current); }, [current]);
+  const s = t.settings.upi;
+
+  async function save(value: string) {
+    setMsg(""); setErr("");
+    const clean = value.trim();
+    if (clean && !UPI.test(clean)) { setErr(s.invalid); return; }
+    try {
+      await w.setBooks({ software: w.book?.setup?.software ?? "none", mode: w.book?.setup?.mode ?? "copilot", upi_id: clean || null });
+      setMsg(clean ? s.saved : s.removed);
+    } catch (e) { setErr((e as Error).message); }
+  }
+
+  return (
+    <form className="field" onSubmit={(e) => { e.preventDefault(); void save(v); }}>
+      <label htmlFor="upi">{s.label}</label>
+      <div className="field-row">
+        <input id="upi" type="text" inputMode="email" autoCapitalize="none" autoCorrect="off" spellCheck={false}
+               value={v} maxLength={80} placeholder="shopname@okaxis" aria-describedby="upi-help upi-err"
+               aria-invalid={err ? true : undefined} onChange={(e) => { setV(e.target.value); setMsg(""); setErr(""); }} />
+        <button type="submit" className="btn btn-secondary" disabled={v.trim() === current}>{t.settings.save}</button>
+        {current && <button type="button" className="btn btn-quiet" onClick={() => { setV(""); void save(""); }}>{s.remove}</button>}
+      </div>
+      <span id="upi-help" className="meta">{s.help}</span>
+      <span id="upi-err" className="status-error" role="alert">{err}</span>
+      <span className="meta" role="status">{msg}</span>
+    </form>
+  );
+}
+
 export function SettingsScreen() {
   const w = useWorkspace();
   const [deletedNote, setDeletedNote] = useState("");
@@ -100,6 +139,8 @@ export function SettingsScreen() {
             <span className="meta" role="status">{savedName ? t.settings.saved : ""}</span>
           </form>
           )}
+
+          {w.canChangeBooks && w.book && <UpiField />}
 
           <fieldset className="field">
             <legend>{t.settings.theme}</legend>

@@ -26,7 +26,7 @@ export type Turn = { role: "user" | "assistant"; content: string };
 // Business records (stock, customers/suppliers, invoices, payments, log): kept in the browser.
 export type Software = "none" | "khatabook" | "vyapar" | "mybillbook" | "tally" | "zoho" | "other";
 export type BooksMode = "copilot" | "mirror";
-export type BookSetup = { software: Software; mode: BooksMode };
+export type BookSetup = { software: Software; mode: BooksMode; upi_id?: string | null };
 
 export type Book = {
   business: string;
@@ -65,6 +65,14 @@ export function setReplyLang(l: "en" | "hinglish") { replyLang = l; }
 const withShop = (o: Record<string, unknown>) =>
   signed ? { ...o, book: null, statements: [], business_id: signed.businessId } : o;
 
+/** The request never reached the server (no signal, a dropped connection). Nothing was saved. */
+export class NetworkError extends Error {
+  constructor() { super("Can't reach the server. Check your connection and try again."); this.name = "NetworkError"; }
+}
+
+/** Which book a request goes to: the signed-in shop, or this device's guest book. */
+export function currentShop(): string { return signed?.businessId ?? "guest"; }
+
 // requests that write to the book: never sent twice automatically
 const SAVES = ["/api/ledger/confirm", "/api/import/commit", "/api/books/", "/api/account", "/api/shops", "/api/invites",
   "/api/people/", "/api/statements/save", "/api/statements/remove", "/api/chat/clear", "/api/feedback"];
@@ -85,12 +93,12 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   try {
     res = await fetchWithin(`${API_URL}${path}`, { ...init, headers });
   } catch {
-    if (once) throw new Error("Can't reach the server. Check your connection and try again.");
+    if (once) throw new NetworkError();
     try {
       await new Promise((r) => setTimeout(r, 600));
       res = await fetchWithin(`${API_URL}${path}`, { ...init, headers });
     } catch {
-      throw new Error("Can't reach the server. Check your connection and try again.");
+      throw new NetworkError();
     }
   }
   const body = await res.json().catch(() => ({}));
@@ -122,7 +130,7 @@ export function sendMessage(
   history: Turn[],
   book: Book | null,
   via: "typed" | "voice" | "suggestion" = "typed",
-): Promise<{ reply: string; tool_calls: ToolCall[]; provider: string; mode?: "free" | "ai" | "fallback";
+): Promise<{ reply: string; tool_calls: ToolCall[]; provider: string; mode?: "free" | "ai" | "fallback"; outcome?: string;
              pending?: Pending | null }> {
   return request("/api/chat", {
     method: "POST",
@@ -247,6 +255,18 @@ const readBody = ({ book, statements, min_balance }: ReadBody) => JSON.stringify
   book, statements: statements.map((s) => ({ name: s.name, text: s.text })),
   min_balance: min_balance ?? null,
 }));
+
+export type Brief = {
+  as_of: string; heading: string; text: string;
+  parts: { key: string; title: string; lines: string[]; stale?: boolean }[];
+};
+
+/** Morning summary (read only): what needs the owner today, worded in their reply language. */
+export function brief(body: ReadBody): Promise<Brief> {
+  const b = JSON.parse(readBody(body));
+  return request("/api/brief", { method: "POST", headers: { "Content-Type": "application/json" },
+                                 body: JSON.stringify({ ...b, lang: replyLang }) });
+}
 
 export function overview(body: ReadBody): Promise<Overview> {
   return request("/api/overview", { method: "POST", headers: { "Content-Type": "application/json" }, body: readBody(body) });

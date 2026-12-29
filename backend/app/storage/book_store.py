@@ -81,16 +81,32 @@ def load_book(cur: psycopg.Cursor, business_id: str) -> ledger.Book:
     cur.execute("select to_regclass('public.book_settings') is not null as ok")
     st = None
     if cur.fetchone()["ok"]:              # until migration 0010 is run, every shop keeps its book here
-        cur.execute("select software, mode from public.book_settings where business_id = %s", (business_id,))
+        upi = ", upi_id" if _has_upi(cur) else ""
+        cur.execute(f"select software, mode{upi} from public.book_settings where business_id = %s", (business_id,))
         st = cur.fetchone()
-    setup = ledger.BookSetup(software=st["software"], mode=st["mode"]) if st else ledger.BookSetup()
+    setup = (ledger.BookSetup(software=st["software"], mode=st["mode"], upi_id=st.get("upi_id"))
+             if st else ledger.BookSetup())
     return ledger.Book(business=biz["name"], setup=setup, items=items, parties=parties, movements=movements,
                        invoices=invoices, payments=payments, cash_sales=cash_sales, expenses=expenses,
                        reversals=reversals, log=log)
 
 
+def _has_upi(cur: psycopg.Cursor) -> bool:
+    """Until migration 0011 is run there is no upi_id column; the app works without pay links."""
+    cur.execute("select exists (select 1 from information_schema.columns where table_schema = 'public'"
+                " and table_name = 'book_settings' and column_name = 'upi_id') as ok")
+    return bool(cur.fetchone()["ok"])
+
+
 def save_setup(cur: psycopg.Cursor, business_id: str, setup: ledger.BookSetup) -> None:
     """Owner only (RLS). Not a book entry: it changes what the app offers, not any figure."""
+    if _has_upi(cur):
+        cur.execute("""insert into public.book_settings (business_id, software, mode, upi_id) values (%s, %s, %s, %s)
+                       on conflict (business_id) do update set software = excluded.software, mode = excluded.mode,
+                       upi_id = excluded.upi_id""", (business_id, setup.software, setup.mode, setup.upi_id))
+        return
+    if setup.upi_id:
+        raise ledger.LedgerError("Pay links need a database update (migration 0011). Your other settings were not changed.")
     cur.execute("""insert into public.book_settings (business_id, software, mode) values (%s, %s, %s)
                    on conflict (business_id) do update set software = excluded.software, mode = excluded.mode""",
                 (business_id, setup.software, setup.mode))

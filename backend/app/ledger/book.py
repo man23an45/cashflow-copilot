@@ -19,7 +19,7 @@ from datetime import date, datetime, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal
 from typing import Literal
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.engine.summary import inr
 
@@ -130,6 +130,18 @@ class BookSetup(BaseModel):
     records sales, udhaar or payments of its own (that would be a second book that drifts)."""
     software: Literal["none", "khatabook", "vyapar", "mybillbook", "tally", "zoho", "other"] = "none"
     mode: Literal["copilot", "mirror"] = "copilot"
+    # the shop's own UPI ID, for a pay link in reminder drafts (the customer pays the shop directly)
+    upi_id: str | None = Field(default=None, max_length=80)
+
+    @field_validator("upi_id")
+    @classmethod
+    def _upi(cls, v: str | None) -> str | None:
+        v = (v or "").strip()
+        if not v:
+            return None
+        if not UPI_ID.fullmatch(v):
+            raise ValueError("That UPI ID doesn't look right. It looks like name@bank, for example shopname@okaxis.")
+        return v.lower()
 
 
 MIRROR_ALLOWED = {"import_rows", "correction"}
@@ -356,6 +368,22 @@ def follow_ups(book: Book, as_of: date | None = None) -> list[dict]:
     return sorted(rows, key=lambda r: (-r["days_overdue"], -Decimal(r["outstanding"]["value"])))
 
 
+UPI_ID = re.compile(r"[a-zA-Z0-9][a-zA-Z0-9._-]{1,63}@[a-zA-Z][a-zA-Z0-9]{1,31}")
+
+
+def pay_link(book: Book, amount: Decimal, note: str) -> str | None:
+    """A link to the app's pay page for the shop's own UPI ID; it opens the customer's UPI app.
+    No money passes through Cashflow Copilot, and the page keeps nothing."""
+    upi = book.setup.upi_id if book.setup else None
+    if not upi:
+        return None
+    from urllib.parse import urlencode
+
+    from app import config
+    q = urlencode({"pa": upi, "pn": book.business[:60], "am": f"{_q(amount):.2f}", "tn": note[:60]})
+    return f"{config.pay_base()}/pay?{q}"
+
+
 def reminder_draft(book: Book, party: Party, as_of: date | None = None) -> dict:
     """A polite reminder the owner can copy. Never sent automatically."""
     bal = party_balance(book, party, as_of)
@@ -369,7 +397,11 @@ def reminder_draft(book: Book, party: Party, as_of: date | None = None) -> dict:
             + "\n".join(lines) +
             f"\n\nTotal due: {bal['owes_you']['display']}. Kindly arrange the payment at your earliest "
             f"convenience. Please ignore this if already paid.\n\nThank you,\n{book.business}")
-    return {"party": party.name, "phone": party.phone, "total_due": bal["owes_you"], "draft": text,
+    link = pay_link(book, Decimal(bal["owes_you"]["value"]), ", ".join(r["invoice"] for r in rows))
+    if link:
+        text = text.replace(f"\n\nThank you,\n{book.business}",
+                            f"\n\nTo pay by UPI: {link}\n\nThank you,\n{book.business}")
+    return {"party": party.name, "phone": party.phone, "total_due": bal["owes_you"], "draft": text, "pay_link": link,
             "note": "Draft only: copy and send it yourself. Cashflow Copilot never sends messages."}
 
 

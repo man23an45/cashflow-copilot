@@ -16,7 +16,7 @@ import type { SlipState } from "@/components/EntrySlip";
 import type { Undo } from "@/components/UndoToast";
 import {
   ApiError, booksSetup, chatHistory, clearChat, confirmEntry, health, me as fetchMe, overview as fetchOverview, parseStatement,
-  removeShopStatements, sampleBook, sampleStatement, saveStatement, type ImportPreview, sendMessage, setReplyLang, setSigned, shopBook,
+  removeShopStatements, sampleBook, sampleStatement, saveStatement, type ImportPreview, sendMessage, setReplyLang, setSigned, NetworkError, currentShop, shopBook,
   type Book, type BookSetup, type Overview, type Pending, type Shop, type Statement, type ToolCall, type Turn,
 } from "@/lib/api";
 import { accountsEnabled, getSupabase } from "@/lib/supabase";
@@ -26,7 +26,8 @@ import { chatText } from "@/lib/strings/hi";
 export type Message =
   | { role: "user"; text: string }
   | { role: "assistant"; text: string; toolCalls: ToolCall[]; mode?: "free" | "ai" | "fallback";
-      pending?: Pending | null; pendingState?: SlipState; savedId?: string; slipNote?: string; question?: string }
+      pending?: Pending | null; pendingState?: SlipState; savedId?: string; slipNote?: string; question?: string;
+      outcome?: string }
   | { role: "error"; text: string; retry?: string };
 
 export type Theme = "system" | "light" | "dark";
@@ -43,6 +44,11 @@ const CARRIED_KEY = "cashflow-copilot:statements-offered";
 const SAMPLE_STATEMENT = /^sample-statement/i;
 const DRAFT_KEY = "cashflow-copilot:draft";
 const BOOK_KEY = "cashflow-copilot:book:v1";
+// Confirmed slips that couldn't reach the server (no signal). Each is the owner's own Confirm on a
+// checked slip; it is sent, in order, when the connection is back. The server's duplicate check
+// (same slip id, and the 10-minute fingerprint) makes a second send of the same slip harmless.
+const OUTBOX_KEY = "cashflow-copilot:outbox:v1";
+type Waiting = { shop: string; pending: Pending; at: string };
 const SETTINGS_KEY = "cashflow-copilot:settings:v1";
 const SHOP_KEY = "cashflow-copilot:shop";
 
@@ -106,6 +112,7 @@ type Ctx = {
   stageImport: (preview: ImportPreview) => void;   // hands the import slip to Chat for Confirm
   canChangeBooks: boolean;           // owner (or guest): may change where the shop keeps its books
   setBooks: (setup: BookSetup) => Promise<void>;
+  waitingCount: number;              // confirmed entries kept on this phone until the signal is back
   deviceStatements: Statement[];     // real statements uploaded on this device before signing in
   keepDeviceStatements: () => Promise<void>;
   dismissDeviceStatements: () => void;
@@ -362,6 +369,60 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const setSlip = useCallback((index: number, state: SlipState, extra: { savedId?: string; slipNote?: string } = {}) => {
     setMessages((ms) => ms.map((m, i) => (i === index && m.role === "assistant" ? { ...m, pendingState: state, ...extra } : m)));
   }, []);
+  /** the same, found by the slip's own id (its place in the chat can change while it waits) */
+  const setSlipById = useCallback((pendingId: string, state: SlipState, extra: { savedId?: string; slipNote?: string } = {}) => {
+    setMessages((ms) => ms.map((m) => (m.role === "assistant" && m.pending?.id === pendingId
+      ? { ...m, pendingState: state, ...extra } : m)));
+  }, []);
+
+  // ---- confirmed slips waiting for signal ----------------------------------------------
+  const bookRef = useRef<Book | null>(null);
+  useEffect(() => { bookRef.current = book; }, [book]);
+  const flushing = useRef(false);
+  const [waitingCount, setWaitingCount] = useState(0);
+  const outbox = () => read<Waiting[]>(OUTBOX_KEY, []);
+  const keepOutbox = (w: Waiting[]) => { write(OUTBOX_KEY, w); setWaitingCount(w.filter((x) => x.shop === currentShop()).length); };
+
+  const flushOutbox = useCallback(async () => {
+    if (flushing.current) return;
+    const shop = currentShop();
+    if (!outbox().some((x) => x.shop === shop)) return;
+    flushing.current = true;
+    try {
+      for (;;) {
+        const next = outbox().find((x) => x.shop === shop);
+        const current = bookRef.current;
+        if (!next || !current) break;
+        try {
+          const res = await confirmEntry(current, next.pending);
+          bookRef.current = res.book;
+          saveBook(res.book);
+          setSlipById(next.pending.id, "saved", { savedId: res.entry?.id });
+          setAnnounce(res.message);
+        } catch (e) {
+          if (e instanceof NetworkError) break;                       // still no signal: try again later
+          const msg = (e as Error).message;
+          const dup = e instanceof ApiError && e.status === 409 && /already saved|duplicate|pehle hi save/i.test(msg);
+          setSlipById(next.pending.id, dup ? "duplicate" : "failed", { slipNote: msg });
+          setAnnounce(msg);
+        }
+        keepOutbox(outbox().filter((x) => x.pending.id !== next.pending.id));
+      }
+    } finally { flushing.current = false; }
+    refreshOverviewRef.current();
+  }, [saveBook, setSlipById]);
+
+  const refreshOverviewRef = useRef<() => void>(() => undefined);
+  useEffect(() => { refreshOverviewRef.current = refreshOverview; }, [refreshOverview]);
+  useEffect(() => {
+    if (!ready) return;
+    setWaitingCount(outbox().filter((x) => x.shop === currentShop()).length);
+    void flushOutbox();
+    const online = () => void flushOutbox();
+    window.addEventListener("online", online);
+    const id = setInterval(() => { if (navigator.onLine) void flushOutbox(); }, 20000);
+    return () => { window.removeEventListener("online", online); clearInterval(id); };
+  }, [ready, flushOutbox, account]);
 
   /** The ONLY save path in the app: the owner pressed Confirm on a slip. */
   const confirm = useCallback(async (index: number, pending: Pending) => {
@@ -374,6 +435,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setAnnounce(res.message);
     } catch (e) {
       const msg = (e as Error).message;
+      if (e instanceof NetworkError) {
+        // no signal: keep the owner's Confirm on this phone and send it when the connection is back
+        keepOutbox([...outbox().filter((x) => x.pending.id !== pending.id),
+                    { shop: currentShop(), pending, at: new Date().toISOString() }]);
+        setSlip(index, "waiting");
+        setAnnounce(chatText(settings.replyLang).slip.waitingNote);
+        return;
+      }
       if (e instanceof ApiError && e.status === 409 && /already saved|duplicate/i.test(msg)) {
         setSlip(index, "duplicate", { slipNote: msg });
         setAnnounce(msg);
@@ -427,7 +496,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     try {
       const res = await sendMessage(q, statements, history, book, how);
       setMessages((m) => [...m, {
-        role: "assistant", text: res.reply, toolCalls: res.tool_calls, mode: res.mode, question: q,
+        role: "assistant", text: res.reply, toolCalls: res.tool_calls, mode: res.mode, question: q, outcome: res.outcome,
         pending: res.pending ?? null, pendingState: res.pending ? "open" : undefined,
       }]);
       const first = plainText(res.reply).split("\n")[0].slice(0, 160);
@@ -502,8 +571,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     ask, prefill, confirm, cancel, onFiles, useSample, removeStatements, newConversation, resetBook,
     announce, setAnnounce, undo, closeUndo, evidence, setEvidence, focusComposer,
     deviceStatements, keepDeviceStatements, dismissDeviceStatements: markOffered, stageImport,
-    canChangeBooks, setBooks,
-  }), [canChangeBooks, setBooks, stageImport, deviceStatements, keepDeviceStatements, markOffered, ready, book, statements, messages, input, busy, uploading, notice, provider, hybrid, badge, settings,
+    canChangeBooks, setBooks, waitingCount,
+  }), [canChangeBooks, setBooks, waitingCount, stageImport, deviceStatements, keepDeviceStatements, markOffered, ready, book, statements, messages, input, busy, uploading, notice, provider, hybrid, badge, settings,
        updateSettings, setBusinessName, overview, overviewError, refreshOverview, ask, prefill, confirm, cancel,
        onFiles, useSample, removeStatements, newConversation, resetBook, announce, undo, closeUndo, evidence,
        focusComposer, account, canSave, signOut, createShop, switchShop, markVoice]);

@@ -22,7 +22,9 @@ from pydantic import BaseModel, Field
 
 from app import config
 from app.chat.agent import Provider, answer, make_provider, reply_language
+from app.brief import morning_brief
 from app.chat.hinglish_out import row_note, to_hinglish
+from app.chat.miss import shape
 from app.chat.rules import RulesProvider
 from app.chat.tools import ToolRunner
 from app.ledger import book as ledger
@@ -65,6 +67,10 @@ class OverviewIn(BaseModel):
     business_id: str | None = None
 
 
+class BriefIn(OverviewIn):
+    lang: Literal["en", "hinglish"] = "en"
+
+
 class ConfirmIn(BaseModel):
     book: ledger.Book | None = None          # guest mode only; signed in, the server's book is used
     pending: ledger.Pending
@@ -99,6 +105,7 @@ class ImportIn(BaseModel):
 class SetupIn(BaseModel):
     software: Literal["none", "khatabook", "vyapar", "mybillbook", "tally", "zoho", "other"]
     mode: Literal["copilot", "mirror"]
+    upi_id: str | None = None                                # left out = keep the current one
     book: ledger.Book | None = None                          # guest: the browser's book
     business_id: str | None = None
 
@@ -278,6 +285,17 @@ def _outcome(text: str, tool_calls: list, pending, confident: bool) -> str:
     return "answered" if tool_calls else "chat"
 
 
+_MISS_COLS: dict[str, bool] = {}
+
+
+def _has_miss_columns(cur) -> bool:
+    if "ok" not in _MISS_COLS:
+        cur.execute("select exists (select 1 from information_schema.columns where table_schema = 'public'"
+                    " and table_name = 'usage_events' and column_name = 'topic') as ok")
+        _MISS_COLS["ok"] = bool(cur.fetchone()["ok"])
+    return _MISS_COLS["ok"]
+
+
 def _language(message: str) -> str:
     from app.chat.hinglish import HINDI_HINT
     if re.search(r"[\u0900-\u097F]", message):
@@ -390,6 +408,12 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
         """Today screen: needs attention, recent entries, cash position. Read only."""
         book, store = _read_inputs(body, request)
         return build_overview(book, store.transactions, body.as_of, body.min_balance)
+
+    @api.post("/brief")
+    def brief_route(body: BriefIn, request: Request) -> dict[str, Any]:
+        """Morning summary for Today (and to share to oneself). Read only; never sent by the app."""
+        book, store = _read_inputs(body, request)
+        return morning_brief(book, store.transactions, body.as_of, body.lang, body.min_balance)
 
     @api.post("/insights")
     def insights_route(body: OverviewIn, request: Request) -> dict[str, Any]:
@@ -568,17 +592,28 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
     @api.post("/books/setup")
     def books_setup(body: SetupIn, request: Request) -> dict[str, Any]:
         """Where the shop keeps its books. A setting, not an entry: no figure changes."""
-        setup = ledger.BookSetup(software=body.software, mode=body.mode)
+        def make(current: ledger.BookSetup | None) -> ledger.BookSetup:
+            keep = (current.upi_id if current else None) if "upi_id" not in body.model_fields_set else body.upi_id
+            try:
+                return ledger.BookSetup(software=body.software, mode=body.mode, upi_id=keep)
+            except ValueError as exc:
+                msg = str(exc).split("Value error, ")[-1].split("\n")[0].split(" [type=")[0]
+                raise HTTPException(422, msg) from exc
         user = _signed_user(request)
         if user is None:
             if body.book is None:
                 raise HTTPException(422, "book is required in guest mode.")
+            setup = make(body.book.setup)
             return {"book": body.book.model_copy(update={"setup": setup}).model_dump(mode="json")}
         from app.storage import book_store, db
         with db.as_user(user.id, user.email) as cur:
             if _member(cur, body.business_id) != "owner":
                 raise HTTPException(403, "Only the shop's owner can change where the shop keeps its books.")
-            book_store.save_setup(cur, body.business_id, setup)
+            setup = make(book_store.load_book(cur, body.business_id).setup)
+            try:
+                book_store.save_setup(cur, body.business_id, setup)
+            except ledger.LedgerError as exc:
+                raise HTTPException(409, str(exc)) from exc
             book = book_store.load_book(cur, body.business_id)
         return {"book": book.model_dump(mode="json")}
 
@@ -679,7 +714,10 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
         """Hinglish replies: the same answer and the same figures, in respectful Hinglish (aap)."""
         if lang != "hinglish":
             return out
-        return out.model_copy(update={"reply": to_hinglish(out.reply),
+        calls = [({**tc, "output": {**tc["output"], "draft": to_hinglish(tc["output"]["draft"])}}
+                  if tc.get("name") == "draft_reminder" and isinstance(tc.get("output"), dict)
+                  and isinstance(tc["output"].get("draft"), str) else tc) for tc in out.tool_calls]
+        return out.model_copy(update={"reply": to_hinglish(out.reply), "tool_calls": calls,
                                       "pending": _lines_hinglish(out.pending) if out.pending else None})
 
     @api.post("/chat", response_model=ChatOut)
@@ -704,7 +742,8 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
                 ])
         except Exception as exc:      # syncing the chat must never lose the answer
             print(f"chat sync failed: {exc!r}"[:300])
-        _record(user, body.business_id, kind="message", outcome=out.outcome,
+        miss = shape(body.message) if out.outcome in ("not_understood", "out_of_scope") else {}
+        _record(user, body.business_id, kind="message", outcome=out.outcome, **miss,
                 intent=(out.pending.action if out.pending else
                         (out.tool_calls[0].get("name") if out.tool_calls else None)),
                 input=body.via, language=_language(body.message), engine=out.mode)
@@ -715,10 +754,14 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
         from app.storage import db
         try:
             with db.as_user(user.id, user.email) as cur:
-                cur.execute("insert into public.usage_events (business_id, kind, outcome, intent, input, language, engine)"
-                            " values (%s, %s, %s, %s, %s, %s, %s)",
-                            (business_id, event.get("kind"), event.get("outcome"), (event.get("intent") or None),
-                             event.get("input"), event.get("language"), event.get("engine")))
+                cols = ["business_id", "kind", "outcome", "intent", "input", "language", "engine"]
+                vals = [business_id, event.get("kind"), event.get("outcome"), (event.get("intent") or None),
+                        event.get("input"), event.get("language"), event.get("engine")]
+                if "topic" in event and _has_miss_columns(cur):      # migration 0011
+                    cols += ["topic", "words", "has_amount"]
+                    vals += [event["topic"], event["words"], event["has_amount"]]
+                cur.execute(f"insert into public.usage_events ({', '.join(cols)}) values ({', '.join(['%s'] * len(vals))})",
+                            vals)
         except Exception as exc:
             log.warning("usage event not recorded: %s", type(exc).__name__)
 

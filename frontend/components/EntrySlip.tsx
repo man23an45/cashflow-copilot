@@ -9,7 +9,7 @@ import type { Pending } from "@/lib/api";
 import { t as en } from "@/lib/strings/en";
 import { chatText, type ReplyLang } from "@/lib/strings/hi";
 
-export type SlipState = "open" | "saving" | "saved" | "cancelled" | "failed" | "duplicate";
+export type SlipState = "open" | "saving" | "saved" | "cancelled" | "failed" | "duplicate" | "waiting";
 
 type Row = { label: string; value: string } | { warn: boolean; text: string };
 
@@ -77,6 +77,7 @@ export function EntrySlip({ pending, state = "open", savedId, note, onConfirm, o
         </>
       )}
       {state === "saving" && <p className="slip-note meta" role="status">{t.slip.saving}</p>}
+      {state === "waiting" && <p className="slip-note status-warning" role="status">{t.slip.waitingNote}</p>}
       {state === "saved" && (
         <p className="stamp"><span aria-hidden="true">✓</span>{savedId ? t.slip.savedAs(savedId) : t.slip.saved}</p>
       )}

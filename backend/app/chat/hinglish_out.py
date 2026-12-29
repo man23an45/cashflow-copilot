@@ -151,6 +151,7 @@ RULES: list[tuple[str, Repl]] = [
     (rf"(?P<i>\S+) dated (?P<d>{D}): (?P<a>{A}) \(due (?P<dd>{D})\)", r"\g<i>, \g<d> ka: \g<a> (dene ki tareekh \g<dd>)"),
     (rf"Total due: (?P<a>{A})\. Kindly arrange the payment at your earliest convenience\. Please ignore this if already paid\.",
      r"Kul baaki: \g<a>. Kripya apni suvidha anusaar jaldi bhugtaan kar dijiye. Agar bhugtaan ho chuka hai, to is message ko nazarandaaz kijiye."),
+    (r"To pay by UPI: (?P<l>\S+)", r"UPI se bhugtaan ke liye: \g<l>"),
     (r"Thank you,", "Dhanyavaad,"),
     (r"(?P<n>.+) has no unpaid (?:bills|invoices) right now, so there's no invoice to apply this to\.",
      r"\g<n> ka abhi koi bill baaki nahi hai, isliye ye payment kisi bill mein nahi lag sakta."),

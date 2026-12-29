@@ -106,3 +106,9 @@ def ledger_secret_ok() -> bool:
     """With server storage on, entries must be signed with a real secret (rule 13)."""
     secret = os.environ.get("LEDGER_SECRET", "")
     return not storage_enabled() or (len(secret) >= 32 and secret != DEV_LEDGER_SECRET)
+
+
+def pay_base() -> str:
+    """Where the pay page lives (the app's public address). Set APP_PUBLIC_URL once you have your own domain."""
+    url = os.environ.get("APP_PUBLIC_URL") or os.environ.get("NEXT_PUBLIC_APP_URL") or "https://cashflow-copilot-tawny.vercel.app"
+    return url.rstrip("/")

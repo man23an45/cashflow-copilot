@@ -12,7 +12,7 @@ import { ForecastChart } from "@/components/ForecastChart";
 import { RichText } from "@/components/RichText";
 import { ShareButton } from "@/components/ShareButton";
 import { WhatsAppButton } from "@/components/WhatsAppButton";
-import type { Pending, ToolCall } from "@/lib/api";
+import { sendFeedback, type Pending, type ToolCall } from "@/lib/api";
 import { t as en } from "@/lib/strings/en";
 import { chatText } from "@/lib/strings/hi";
 import { useWorkspace } from "@/lib/workspace";
@@ -32,6 +32,24 @@ function chartFrom(calls: ToolCall[]) {
   if (!f) return null;
   const alert = f.output.min_balance_alert as { value: string } | null;
   return { points: f.output.chart as { date: string; balance: string }[], alert: alert ? Number(alert.value) : null };
+}
+
+/** Sends this one message to the team, only when the owner taps it, so the app learns that wording. */
+function HelpItLearn({ question, lang }: { question: string; lang: "en" | "hinglish" }) {
+  const [state, setState] = useState<"idle" | "sending" | "sent" | "failed">("idle");
+  const s = chatText(lang).learn;
+  if (state === "sent") return <span className="meta" role="status">{s.sent}</span>;
+  return (
+    <>
+      <button type="button" className="btn btn-quiet btn-sm" disabled={state === "sending"} aria-describedby="learn-help"
+              onClick={() => { setState("sending"); sendFeedback(`Not understood: ${question}`.slice(0, 2000))
+                .then(() => setState("sent")).catch(() => setState("failed")); }}>
+        {s.button}
+      </button>
+      <span id="learn-help" className="sr-only">{s.help}</span>
+      {state === "failed" && <span className="status-error" role="status">{s.failed}</span>}
+    </>
+  );
 }
 
 export function ChatScreen() {
@@ -93,6 +111,7 @@ export function ChatScreen() {
               </label>
             ))}
           </fieldset>
+          {w.waitingCount > 0 && <span className="status-warning" role="status">{words.waiting(w.waitingCount)}</span>}
           {messages.length > 0 && (
             <button type="button" className="btn btn-quiet btn-sm" onClick={w.newConversation}>{t.nav.newChat}</button>
           )}
@@ -173,6 +192,8 @@ export function ChatScreen() {
                       {draft && <ShareButton text={draft.output.draft as string} label={t.chat.shareReminder} />}
                       {draft ? <CopyButton text={draft.output.draft as string} label={t.chat.copyReminder} />
                              : <CopyButton text={plainText(text) || (m.pending?.lines.join("\n") ?? "")} />}
+                      {(m.outcome === "not_understood" || m.outcome === "out_of_scope") && m.question
+                        && w.account.status === "signed" && <HelpItLearn question={m.question} lang={lang} />}
                       {m.mode === "free" && provider !== "rules" && <span className="meta">{t.mode.instant}</span>}
                       {m.mode === "ai" && <span className="meta">{t.mode.byAi(provider ?? "")}</span>}
                     </div>

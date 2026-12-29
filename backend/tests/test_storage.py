@@ -561,7 +561,7 @@ def test_book_setup_owner_only_and_members_see_it(client, world, dburl):
     r = client.post("/api/books/setup", json=body, headers=_h(world["b"]))       # another shop's owner
     assert r.status_code == 404
     r = client.post("/api/books/setup", json=body, headers=_h(world["a"]))
-    assert r.status_code == 200 and r.json()["book"]["setup"] == {"software": "khatabook", "mode": "mirror"}
+    assert r.status_code == 200 and r.json()["book"]["setup"] == {"software": "khatabook", "mode": "mirror", "upi_id": None}
     seen = client.get(f"/api/book?business_id={world['shop_a']}", headers=_h(world["c"])).json()
     assert seen["book"]["setup"]["mode"] == "mirror"
     # mirror mode: the chat offers no slip, and exports are refused
@@ -576,7 +576,39 @@ def test_book_setup_owner_only_and_members_see_it(client, world, dburl):
                       (world["shop_a"],)).rowcount
         assert n == 0
     r = client.post("/api/books/setup", json={**body, "mode": "copilot", "software": "tally"}, headers=_h(world["a"]))
-    assert r.json()["book"]["setup"] == {"software": "tally", "mode": "copilot"}
+    assert r.json()["book"]["setup"] == {"software": "tally", "mode": "copilot", "upi_id": None}
     r = client.post("/api/export", json={"app": "tally", "business_id": world["shop_a"]}, headers=_h(world["c"]))
     assert r.status_code == 200 and r.json()["filename"].startswith("tally-export-")
     client.post("/api/books/setup", json={**body, "mode": "copilot", "software": "none"}, headers=_h(world["a"]))
+
+
+# ---- missed-message shape and pay links (0011) ---------------------------------------------
+def test_missed_messages_keep_shape_not_words(client, world, dburl):
+    shop, h = world["shop_b"], _h(world["b"], "b@example.test")
+    client.post("/api/chat", json={"message": "write me a cricket poem about 11 players", "business_id": shop}, headers=h)
+    with psycopg.connect(dburl, autocommit=True) as c:
+        row = c.execute("select outcome, topic, words, has_amount from usage_events where business_id = %s "
+                        "order by id desc limit 1", (shop,)).fetchone()
+        misses = c.execute("select topic, outcome, messages from pilot_misses").fetchall()
+    assert row == ("out_of_scope", "other", 8, True)
+    assert any(m[1] == "out_of_scope" and m[2] >= 1 for m in misses)
+    with _as(dburl, world["b"]) as conn:
+        with pytest.raises(psycopg.errors.InsufficientPrivilege):
+            conn.execute("select * from pilot_misses")
+
+
+def test_upi_id_owner_sets_members_get_link(client, world, dburl):
+    body = {"software": "none", "mode": "copilot", "business_id": world["shop_a"]}
+    r = client.post("/api/books/setup", json={**body, "upi_id": "shopa@okhdfc"}, headers=_h(world["c"]))   # accountant
+    assert r.status_code == 403
+    r = client.post("/api/books/setup", json={**body, "upi_id": "ShopA@okhdfc"}, headers=_h(world["a"]))
+    assert r.status_code == 200 and r.json()["book"]["setup"]["upi_id"] == "shopa@okhdfc"
+    r = client.post("/api/books/setup", json={**body, "software": "tally"}, headers=_h(world["a"]))        # kept
+    assert r.json()["book"]["setup"]["upi_id"] == "shopa@okhdfc"
+    seen = client.get(f"/api/book?business_id={world['shop_a']}", headers=_h(world["c"])).json()
+    assert seen["book"]["setup"]["upi_id"] == "shopa@okhdfc"
+    with psycopg.connect(dburl, autocommit=True) as c:                    # the database checks it too
+        with pytest.raises(psycopg.errors.CheckViolation):
+            c.execute("update public.book_settings set upi_id = 'not a upi' where business_id = %s", (world["shop_a"],))
+    client.post("/api/books/setup", json={**body, "upi_id": None}, headers=_h(world["a"]))
+    assert client.get(f"/api/book?business_id={world['shop_a']}", headers=_h(world["a"])).json()["book"]["setup"]["upi_id"] is None

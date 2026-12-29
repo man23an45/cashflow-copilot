@@ -22,8 +22,8 @@ export const viewport: Viewport = {
   // so the composer stays above it. iOS is handled in lib/viewport.ts.
   interactiveWidget: "resizes-content",
   themeColor: [
-    { media: "(prefers-color-scheme: light)", color: "#faf8f5" },
-    { media: "(prefers-color-scheme: dark)", color: "#1c1b18" },
+    { media: "(prefers-color-scheme: light)", color: "#f3eedc" },
+    { media: "(prefers-color-scheme: dark)", color: "#0e100f" },
   ],
 };
 

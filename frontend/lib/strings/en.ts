@@ -215,6 +215,14 @@ export const en = {
     from: "from",
   },
   settings: {
+    upi: {
+      label: "Your UPI ID, for pay links in reminders",
+      help: "Reminder drafts then include a link that opens the customer's UPI app with the amount filled in. The money goes straight to this UPI ID; Cashflow Copilot never touches it.",
+      invalid: "That UPI ID doesn't look right. It looks like name@bank, for example shopname@okaxis.",
+      saved: "Saved. New reminder drafts include a pay link.",
+      removed: "Removed. Reminder drafts won't include a pay link.",
+      remove: "Remove",
+    },
     title: "Settings",
     help: "Help",
     helpText: "Questions, problems or a wrong figure? Email",
@@ -250,7 +258,9 @@ export const en = {
   slip: {
     titles: { receive_goods: "Goods received", sell_goods: "Goods sold", payment_in: "Payment received", payment_out: "Payment made", cash_sale: "Sale paid now", expense: "Expense", add_party: "New customer or supplier", opening_due: "Money owed from before", correction: "Correction", add_item: "New item", import_rows: "Spreadsheet import" } as Record<string, string>,
     fallbackTitle: "Entry to save",
-    status: { open: "Not saved yet", saving: "Saving…", saved: "Saved", cancelled: "Cancelled", failed: "Not saved" },
+    status: { open: "Not saved yet", saving: "Saving…", saved: "Saved", cancelled: "Cancelled", failed: "Not saved",
+              waiting: "Waiting for signal" },
+    waitingNote: "No connection, so it isn't in your book yet. It's kept on this phone and goes in by itself when the signal is back. Keep this page open or come back to it.",
     check: "Check it. Nothing goes in your book until you press Confirm.",
     confirm: "Confirm and save",
     cancel: "Cancel",
@@ -364,6 +374,14 @@ export const en = {
     notNow: "Not now",
     keptStatements: (n: number) => `${n === 1 ? "Statement" : `${n} statements`} saved to your shop.`,
     keepFailed: "Couldn't save the statement to your shop. Please try again.",
+  },
+  brief: {
+    title: "Morning summary",
+    help: "Today's dues, stock and cash in one message",
+    loading: "Getting today's summary…",
+    more: (n: number) => `(+${n} more)`,
+    whatsapp: "Send to my WhatsApp",
+    show: "Show the full message",
   },
   common: {
     cancelledBy: (id: string) => `Cancelled by ${id}`,

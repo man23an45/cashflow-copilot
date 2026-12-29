@@ -45,7 +45,9 @@ export const hi = {
       opening_due: "Pehle ka baaki", correction: "Sudhaar (correction)", add_item: "Naya item", import_rows: "Spreadsheet import",
     } as Record<string, string>,
     fallbackTitle: "Save karne wali entry",
-    status: { open: "Abhi save nahi hua", saving: "Save ho raha hai…", saved: "Save ho gaya", cancelled: "Cancel kiya", failed: "Save nahi hua" },
+    status: { open: "Abhi save nahi hua", saving: "Save ho raha hai…", saved: "Save ho gaya", cancelled: "Cancel kiya", failed: "Save nahi hua",
+              waiting: "Signal ka intezaar" },
+    waitingNote: "Connection nahi hai, isliye ye abhi khaate mein nahi gaya. Ye is phone par rakha hai aur signal aate hi apne aap chala jaayega. Ye page khula rakhiye ya baad mein wapas aaiye.",
     check: "Kripya check kar lijiye. Jab tak aap Confirm nahi dabayenge, khaate mein kuch nahi jaayega.",
     confirm: "Confirm karke save kijiye",
     cancel: "Cancel kijiye",
@@ -58,6 +60,9 @@ export const hi = {
   },
   rows: { item: "Item", from: "Kisse", to: "Kisko", amount: "Rakam" },
   lang: { label: "Jawab ki bhasha", en: "English", hinglish: "Hinglish" },
+  waiting: (n: number) => `${n} entry signal ka intezaar kar rahi hai`,
+  learn: { button: "Ise sikhne mein madad kijiye", help: "Ye ek message team ko bhejta hai, taaki app ye shabd samajhna seekhe.",
+           sent: "Bhej diya. Dhanyavaad!", failed: "Nahi bhej paaye. Baad mein try kijiye." },
 };
 
 /** The chat's words in the owner's reply language. */
@@ -68,5 +73,8 @@ export function chatText(lang: ReplyLang | undefined) {
     composer: { placeholder: t.composer.placeholder }, slip: t.slip,
     rows: { item: "Item", from: "From", to: "To", amount: "Amount" },
     lang: { label: "Reply language", en: "English", hinglish: "Hinglish" },
+    waiting: (n: number) => n === 1 ? "1 entry waiting for signal" : `${n} entries waiting for signal`,
+    learn: { button: "Help it learn", help: "Sends this one message to the team so the app learns this wording.",
+             sent: "Sent. Thank you!", failed: "Couldn't send. Try again later." },
   };
 }

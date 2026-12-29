@@ -137,7 +137,7 @@ def test_move_needs_a_party_report(client):
 def test_setup_endpoint_guest(client):
     r = client.post("/api/books/setup", json={"software": "tally", "mode": "copilot",
                                               "book": sample_book().model_dump(mode="json")}).json()
-    assert r["book"]["setup"] == {"software": "tally", "mode": "copilot"}
+    assert r["book"]["setup"] == {"software": "tally", "mode": "copilot", "upi_id": None}
 
 
 # ---- exports ------------------------------------------------------------------------------------

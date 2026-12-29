@@ -824,3 +824,29 @@ body { letter-spacing: -0.01em; -webkit-font-smoothing: antialiased; font-optica
 .jump:hover:not(:disabled) { background: var(--color-primary-soft); }
 /* links read in the text colour with an underline, as on the site */
 a { color: inherit; text-underline-offset: 0.2em; }
+
+/* morning summary on Today */
+.section[aria-labelledby="brief-h"] { border-top: 2px solid var(--c-galla); padding-top: var(--space-4); }
+.brief-parts { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.brief-parts li { font-size: var(--text-body); }
+.brief-full summary { cursor: pointer; min-height: 2rem; display: list-item; font-size: var(--text-sm); color: var(--color-text-secondary); }
+.brief-text { white-space: pre-wrap; font: var(--text-sm)/1.5 var(--font-sans); margin: var(--space-2) 0 0;
+  padding: var(--space-3) var(--space-4); border: 1px solid var(--color-border); border-radius: 8px; background: var(--color-surface); }
+
+/* pay page (a reminder's UPI link): paper card on the wall */
+.pay-page { min-height: 100dvh; display: grid; place-items: center; padding: var(--space-6) var(--space-4); }
+.pay-card { width: min(100%, 26rem); display: flex; flex-direction: column; gap: var(--space-3); align-items: stretch;
+  background: var(--paper-slip); color: var(--paper-ink); border: 1px solid var(--paper-line); border-radius: 8px;
+  padding: var(--space-6) var(--space-5); --color-text-secondary: var(--paper-ink-2); --color-primary: var(--paper-ink);
+  --color-on-primary: var(--paper-slip); --color-text: var(--paper-ink); --color-focus: #13692f; }
+.pay-card h1 { margin: 0; font-size: var(--text-heading); font-weight: 600; letter-spacing: -0.02em; overflow-wrap: anywhere; }
+.pay-amount { margin: 0; font-size: 2.25rem; font-weight: 600; letter-spacing: -0.03em; }
+.pay-open { min-height: 3.25rem; font-size: var(--text-body); border: 1.5px solid transparent;
+  background: linear-gradient(var(--paper-ink), var(--paper-ink)) padding-box, var(--grad-green) border-box; }
+.pay-qr { margin: var(--space-2) 0 0; display: flex; flex-direction: column; align-items: center; gap: var(--space-2); }
+.pay-qr svg { width: 12rem; height: 12rem; }
+.pay-id { display: flex; align-items: center; flex-wrap: wrap; gap: var(--space-2); border-top: 1px solid var(--paper-line); padding-top: var(--space-3); }
+.pay-id strong { overflow-wrap: anywhere; }
+.pay-id .btn { color: var(--paper-ink); }
+.pay-note { margin: 0; font-size: var(--text-sm); color: var(--paper-ink-2); }
+.brief-stale { display: block; }
