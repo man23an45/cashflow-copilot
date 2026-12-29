@@ -484,3 +484,8 @@ details[open] > summary .plus::after { transform: rotate(0deg); }
 /* app replies as the app shows them in dark mode: slips and answers on the dark surface (#191919),
    cream ink, hairlines, the coral stamp. The customer's pay card stays paper (its QR needs it). */
 .slip, .app-slip, .day-answer { --slip: #191919; --ink: #fffce1; --ink-2: #9a9a8c; --stamp: #ff7a6b; --slip-line: #42433d; }
+
+/* saved slips: a quiet line, no entry-number stamp */
+.saved-note { margin-top: var(--s-2); color: var(--green-2); font-weight: 600; font-size: 0.9rem; }
+.app-slip .saved-note { font-size: 11px; margin-top: 6px; }
+.try-log .saved-note { font-size: 0.95rem; }

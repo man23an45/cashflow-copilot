@@ -94,7 +94,7 @@ export function TryIt() {
       const r = await call<{ book: unknown; entry: { id: string } }>("/ledger/confirm", { book, pending, lang: l });
       setBook(r.book);
       patch(i, { state: "saved", saved: r.entry.id });
-      setAnnounce(l === "hinglish" ? p3.saved(r.entry.id) : d.saved(r.entry.id));
+      setAnnounce(l === "hinglish" ? "Save ho gaya" : "Saved");
     } catch (e) { patch(i, { state: "failed", note: (e as Error).message }); }
   }
   function submit(e: FormEvent) { e.preventDefault(); void ask(input); }
@@ -189,7 +189,7 @@ function TrySlip({ m, onConfirm, onCancel }: { m: Bot; onConfirm: () => void; on
         </>
       )}
       {state === "saving" && <p className="app-slip-check" role="status">…</p>}
-      {state === "saved" && m.saved && <p className="stamp">✓ {hi ? p3.saved(m.saved) : `Saved as entry ${m.saved}`}</p>}
+      {state === "saved" && m.saved && <p className="saved-note">✓ {hi ? "Save ho gaya" : "Saved"}</p>}
       {state === "cancelled" && <p className="app-slip-check">{d.cancelled}</p>}
       {state === "failed" && <p className="phone-error" role="alert">{m.note}</p>}
     </div>

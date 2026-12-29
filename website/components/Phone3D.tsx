@@ -2,7 +2,7 @@
 
 // The hero's phone, in 3D (CSS only): the app's new dark look playing a short scripted moment.
 // The owner switches replies to Hinglish, types two entries (each becomes a paper slip, Confirm,
-// red stamp) and asks for a reminder. Every reply is the app's own for these words.
+// saved) and asks for a reminder. Every reply is the app's own for these words.
 // It isn't interactive (visitors try the app in the section below). The script can be paused
 // (WCAG 2.2.2); with reduced motion it shows the finished chat, still and upright-ish.
 import { useEffect, useRef, useState } from "react";
@@ -147,7 +147,7 @@ function AppSlip({ s, state }: { s: Extract<Step, { kind: "slip" }>; state: Bot[
     <div className={`app-slip is-${state}`}>
       <div className="app-slip-head"><b>{s.title}</b>{state !== "saved" && <span>{p.open}</span>}</div>
       <dl>{s.rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
-      {state === "saved" ? <p className="stamp">✓ {p.saved(s.stamp)}</p> : (
+      {state === "saved" ? <p className="saved-note">✓ Save ho gaya</p> : (
         <>
           <p className="app-slip-check">{p.check}</p>
           <div className="app-slip-actions">

@@ -107,7 +107,7 @@ function Reply({ m }: { m: Moment }) {
             ? <div key={i} className="slip-row"><dt>{r.label}</dt><dd>{r.value}</dd></div> : null)}
         </dl>
         {slipRows(m.lines).filter((r) => "note" in r).map((r, i) => <p key={i} className="slip-note">{(r as { note: string }).note}</p>)}
-        <p className="stamp stamp-still">{en.demo.saved(m.stamp)}</p>
+        <p className="saved-note">✓ Save ho gaya</p>
       </div>
     );
   }
