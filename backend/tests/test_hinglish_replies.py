@@ -190,3 +190,14 @@ def test_suggested_hinglish_is_understood(message, tool):
     j = c.post("/api/chat", json={"message": message, "book": book, "free_only": True, "lang": "hinglish",
                                   "statements": [{"name": st["name"], "text": st["text"]}]}).json()
     assert [x["name"] for x in j["tool_calls"]][:1] == [tool], (message, j["reply"][:200])
+
+
+@pytest.mark.parametrize("message,how", [("Sharma ji ne 4000 cash diye", "cash"), ("Gupta ne 5000 UPI se diye", "UPI"),
+                                         ("Gupta ne 5000 diye UPI se", "UPI")])
+def test_payment_with_method_before_or_after(message, how):
+    import os
+    os.environ.setdefault("LEDGER_SECRET", "test-secret-test-secret-test-1234")
+    c = TestClient(create_app())
+    book = c.get("/api/ledger/sample").json()
+    j = c.post("/api/chat", json={"message": message, "book": book, "free_only": True}).json()
+    assert j["pending"] and j["pending"]["action"] == "payment_in", j["reply"]

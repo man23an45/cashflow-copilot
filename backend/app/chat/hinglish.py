@@ -112,9 +112,9 @@ RULES: list[tuple[str, str]] = [
     (rf"^\s*(.+?)\s+ka\s+payment\s+(?:aa gaya|aa gayi|aaya|aayi|mila)\s+{NUM}\b(.*)$", r"received ₹\2 from \1\3"),
     (rf"^\s*(.+?)\s+se\s+{NUM}\s*(?:ki|ka)?\s*(?:vasooli|vasuli|recovery)\s*(?:hui|ho gayi|kiya|ki)?\b(.*)$",
      r"received ₹\2 from \1\3"),
-    (rf"^\s*(.+?)\s+ne\s+{NUM}\s*(?:rupaye|rs)?\s*(?:ka cheque|ka check|ka payment|ki payment)?\s*(?:de diye|de diya|diye|diya|di|"
+    (rf"^\s*(.+?)\s+ne\s+{NUM}\s*(?:rupaye|rs)?\s*(?:((?i:by upi|by cash|by card|upi se|cash se|cash mein|online se|cash sales|cash|nakad|nagad|upi|online))\s+)?(?:ka cheque|ka check|ka payment|ki payment)?\s*(?:de diye|de diya|diye|diya|di|"
      r"bheje|bheja|bhej diye|transfer kiye|transfer kiya|kiye|kiya|jama kiye|jama karaye|de gaya|de gaye)\b(.*)$",
-     r"received ₹\2 from \1\3"),
+     r"received ₹\2 from \1 \3\4"),
     (rf"^\s*(.+?)\s+ko\s+(?:neft|imps|rtgs|upi|online|transfer|payment)\s+(?:kiya|kiye|kar diya|kar diye)\s+{NUM}\b(.*)$",
      r"paid ₹\2 to \1\3"),
     (r"\b(?:ka|ke)\s+(?:hisaab|hisab)\s+(?=\d)", "ko "),
