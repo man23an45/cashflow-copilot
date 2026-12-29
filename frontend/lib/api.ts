@@ -59,6 +59,9 @@ export class ApiError extends Error {
 let signed: { token: string; businessId: string } | null = null;
 export function setSigned(s: { token: string; businessId: string } | null) { signed = s; }
 export function isSigned() { return signed !== null; }
+// The owner's reply language (Settings → Reply language): goes with chat, confirm and import.
+let replyLang: "en" | "hinglish" = "en";
+export function setReplyLang(l: "en" | "hinglish") { replyLang = l; }
 const withShop = (o: Record<string, unknown>) =>
   signed ? { ...o, book: null, statements: [], business_id: signed.businessId } : o;
 
@@ -107,6 +110,7 @@ export function sendMessage(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(withShop({
       message,
+      lang: replyLang,
       statements: statements.map((s) => ({ name: s.name, text: s.text })),
       history,
       book,
@@ -128,7 +132,7 @@ export function confirmEntry(book: Book, pending: Pending): Promise<{ book: Book
   return request("/api/ledger/confirm", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(withShop({ book, pending })),
+    body: JSON.stringify(withShop({ book, pending, lang: replyLang })),
   });
 }
 
@@ -169,8 +173,8 @@ export function importPreview(book: Book | null, filename: string, contentB64: s
   return request("/api/import/preview", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(signed ? { filename, content_b64: contentB64, business_id: signed.businessId, move }
-                                : { filename, content_b64: contentB64, book, move }),
+    body: JSON.stringify(signed ? { filename, content_b64: contentB64, business_id: signed.businessId, move, lang: replyLang }
+                                : { filename, content_b64: contentB64, book, move, lang: replyLang }),
   });
 }
 

@@ -112,6 +112,19 @@ export function SettingsScreen() {
           </fieldset>
 
           <fieldset className="field">
+            <legend>Reply language</legend>
+            {([["en", "English"], ["hinglish", "Hinglish"]] as const).map(([v, label]) => (
+              <label key={v} className="radio">
+                <input type="radio" name="reply" value={v} checked={(w.settings.replyLang ?? "en") === v}
+                       onChange={() => w.updateSettings({ replyLang: v })} aria-describedby="reply-help" />
+                {label}
+              </label>
+            ))}
+            <span id="reply-help" className="meta">The bot&apos;s answers and entry slips in Chat, in simple, respectful Hinglish
+              (&ldquo;aap&rdquo;). Figures stay exactly the same. Your book, exports and the CA&apos;s files stay in English.</span>
+          </fieldset>
+
+          <fieldset className="field">
             <legend>{t.voice.setting}</legend>
             {([["en-IN", t.voice.english], ["hi-IN", t.voice.hindi]] as const).map(([v, label]) => (
               <label key={v} className="radio">

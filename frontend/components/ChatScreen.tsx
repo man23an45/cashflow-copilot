@@ -13,15 +13,17 @@ import { RichText } from "@/components/RichText";
 import { ShareButton } from "@/components/ShareButton";
 import { WhatsAppButton } from "@/components/WhatsAppButton";
 import type { Pending, ToolCall } from "@/lib/api";
-import { t } from "@/lib/strings/en";
+import { t as en } from "@/lib/strings/en";
+import { chatText } from "@/lib/strings/hi";
 import { useWorkspace } from "@/lib/workspace";
 
 /** When an entry slip is shown, drop the lines it already lists from the reply text. */
-const CONFIRM_LINE = "Please check this entry. **Nothing is saved until you press Confirm.**";
+const CONFIRM_LINES = ["Please check this entry. **Nothing is saved until you press Confirm.**",
+  "Kripya ye entry check kar lijiye. **Jab tak aap Confirm nahi dabayenge, kuch save nahi hoga.**"];
 function withoutSlipLines(text: string, p?: Pending | null): string {
   if (!p) return text;
   const listed = new Set(p.lines.map((l) => `- ${l}`.trim()));
-  return text.split("\n").filter((l) => !listed.has(l.trim()) && l.trim() !== CONFIRM_LINE)
+  return text.split("\n").filter((l) => !listed.has(l.trim()) && !CONFIRM_LINES.includes(l.trim()))
     .join("\n").replace(/\n{3,}/g, "\n\n").trim();
 }
 
@@ -34,6 +36,9 @@ function chartFrom(calls: ToolCall[]) {
 
 export function ChatScreen() {
   const w = useWorkspace();
+  const lang = w.settings.replyLang ?? "en";
+  const words = chatText(lang);
+  const t = { ...en, chat: words.chat, suggestions: words.suggestions, today: { ...en.today, ...words.today } };
   const { messages, busy, ready, book, statements, provider, evidence, setEvidence } = w;
   // a brand-new shop: suggest setting up, not questions about the sample shop's items
   const newShop = !!book && (book.items.length === 0 || book.parties.length === 0);
@@ -75,11 +80,23 @@ export function ChatScreen() {
   return (
     <div className="screen">
       <main className="chat" aria-label={t.chat.title}>
-        {messages.length > 0 && (
-          <div className="chat-bar">
+        <h1 className="sr-only desktop-title">{t.chat.title}</h1>
+        <div className="chat-bar">
+          <fieldset className="lang-switch">
+            <legend className="sr-only">{words.lang.label}</legend>
+            <span className="meta" aria-hidden="true">{words.lang.label}</span>
+            {(["en", "hinglish"] as const).map((v) => (
+              <label key={v} className={lang === v ? "is-on" : undefined}>
+                <input type="radio" name="reply-lang" value={v} checked={lang === v}
+                       onChange={() => w.updateSettings({ replyLang: v })} />
+                {words.lang[v]}
+              </label>
+            ))}
+          </fieldset>
+          {messages.length > 0 && (
             <button type="button" className="btn btn-quiet btn-sm" onClick={w.newConversation}>{t.nav.newChat}</button>
-          </div>
-        )}
+          )}
+        </div>
         <div className="thread" ref={threadRef} onScroll={onThreadScroll}>
           <div className="thread-inner">
             {messages.length === 0 && (
@@ -139,7 +156,7 @@ export function ChatScreen() {
                     <span className="sr-only">{t.chat.bot}</span>
                     <RichText text={text} />
                     {m.pending && (
-                      <EntrySlip index={i} pending={m.pending} state={m.pendingState} savedId={m.savedId} note={m.slipNote} canSave={w.canSave}
+                      <EntrySlip index={i} pending={m.pending} state={m.pendingState} savedId={m.savedId} note={m.slipNote} canSave={w.canSave} lang={lang}
                                  onConfirm={() => void w.confirm(i, m.pending!)} onCancel={() => w.cancel(i)} />
                     )}
                     {chart && <ForecastChart points={chart.points} alert={chart.alert} />}
@@ -177,7 +194,8 @@ export function ChatScreen() {
         </div>
 
         <Composer value={w.input} onChange={w.setInput} onSubmit={() => void w.ask(w.input)} busy={busy}
-                  onFiles={(f) => void w.onFiles(f)} uploading={w.uploading} focusKey={w.focusComposer} />
+                  onFiles={(f) => void w.onFiles(f)} uploading={w.uploading} focusKey={w.focusComposer}
+                  placeholder={words.composer.placeholder} />
         {w.notice && <p className="status-error composer-notice" role="alert">{w.notice}</p>}
       </main>
       <div id="evidence-region" style={{ display: "contents" }}>

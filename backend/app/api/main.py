@@ -21,7 +21,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 from app import config
-from app.chat.agent import Provider, answer, make_provider
+from app.chat.agent import Provider, answer, make_provider, reply_language
+from app.chat.hinglish_out import row_note, to_hinglish
 from app.chat.rules import RulesProvider
 from app.chat.tools import ToolRunner
 from app.ledger import book as ledger
@@ -53,6 +54,7 @@ class ChatIn(BaseModel):
     business_id: str | None = None           # signed in: the shop to use (its book is loaded on the server)
     free_only: bool = False                  # public website demo: never call the paid AI
     via: Literal["typed", "voice", "suggestion"] = "typed"   # pilot counts only (#44)
+    lang: Literal["en", "hinglish"] = "en"   # the owner's reply language (Settings → Reply language)
 
 
 class OverviewIn(BaseModel):
@@ -67,6 +69,7 @@ class ConfirmIn(BaseModel):
     book: ledger.Book | None = None          # guest mode only; signed in, the server's book is used
     pending: ledger.Pending
     business_id: str | None = None
+    lang: Literal["en", "hinglish"] = "en"
 
 
 class InviteIn(BaseModel):
@@ -90,6 +93,7 @@ class ImportIn(BaseModel):
     book: dict | None = None                                 # guest: the browser's book
     business_id: str | None = None                           # signed in: the shop to import into
     move: bool = False                                       # the one-time move of old balances
+    lang: Literal["en", "hinglish"] = "en"
 
 
 class SetupIn(BaseModel):
@@ -258,6 +262,11 @@ def _setup_problem(exc: Exception) -> str:
     return f"Server error ({type(exc).__name__})."
 
 
+def _lines_hinglish(pending: "ledger.Pending") -> "ledger.Pending":
+    """Only the slip's display lines change; what is signed and saved (data, summary) stays as is."""
+    return pending.model_copy(update={"lines": [to_hinglish(x) for x in pending.lines]})
+
+
 def _outcome(text: str, tool_calls: list, pending, confident: bool) -> str:
     from app.chat.ledger_rules import REDIRECT
     if pending is not None:
@@ -328,6 +337,17 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
     @api.post("/ledger/confirm")
     def ledger_confirm(body: ConfirmIn, request: Request) -> dict[str, Any]:
         """The ONLY way an entry is saved: the user pressed Confirm on a checked summary."""
+        try:
+            out = _confirm(body, request)
+        except HTTPException as exc:
+            if body.lang == "hinglish" and isinstance(exc.detail, str):
+                raise HTTPException(exc.status_code, to_hinglish(exc.detail)) from exc
+            raise
+        if body.lang == "hinglish":
+            out["message"] = f"Entry {out['entry']['id']} save ho gayi."
+        return out
+
+    def _confirm(body: ConfirmIn, request: Request) -> dict[str, Any]:
         user = _signed_user(request)
         if user is not None:
             return _confirm_signed(user, body)
@@ -383,8 +403,25 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
         book, store = _read_inputs(body, request)
         return build_records(book, store, body.as_of, body.min_balance)
 
+    def _import_hinglish(out: dict[str, Any]) -> dict[str, Any]:
+        """The same check, in Hinglish: reply, slip lines and row notes (figures unchanged)."""
+        out["reply"] = to_hinglish(out["reply"])
+        if out.get("pending") is not None:
+            out["pending"] = _lines_hinglish(out["pending"])
+        out["rows"] = [{**r, **{k: row_note(r[k]) for k in ("reason", "detail") if isinstance(r.get(k), str)}}
+                       for r in out.get("rows", [])]
+        return out
+
     @api.post("/import/preview")
     def import_preview(body: ImportIn, request: Request) -> dict[str, Any]:
+        try:
+            return _import_preview(body, request)
+        except HTTPException as exc:
+            if body.lang == "hinglish" and isinstance(exc.detail, str):
+                raise HTTPException(exc.status_code, to_hinglish(exc.detail)) from exc
+            raise
+
+    def _import_preview(body: ImportIn, request: Request) -> dict[str, Any]:
         """Check a spreadsheet of items or customers/suppliers against the book. Saves nothing:
         returns every row's status and, if there are new rows, one import slip for Confirm."""
         import base64
@@ -429,7 +466,8 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
                  f"(already in your book or repeated), {c['error']} with a problem."
                  + (" Please check the slip. **Nothing is saved until you press Confirm.**" if pending else
                     " There's nothing new to add."))
-        return {**result, "pending": pending, "reply": reply}
+        out = {**result, "pending": pending, "reply": reply}
+        return _import_hinglish(out) if body.lang == "hinglish" else out
 
     # ---- signed-in only ----------------------------------------------------------
     def _need_user(request: Request):
@@ -637,16 +675,24 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
             return out
         return out.model_copy(update={"pending": None, "reply": why, "outcome": "answered"})
 
+    def _in_lang(out: ChatOut, lang: str) -> ChatOut:
+        """Hinglish replies: the same answer and the same figures, in respectful Hinglish (aap)."""
+        if lang != "hinglish":
+            return out
+        return out.model_copy(update={"reply": to_hinglish(out.reply),
+                                      "pending": _lines_hinglish(out.pending) if out.pending else None})
+
     @api.post("/chat", response_model=ChatOut)
     def chat(body: ChatIn, request: Request) -> ChatOut:
         user = _signed_user(request)
         if user is None:
-            return _mirror_guard(_answer(body, _store_from(body.statements, body.book)), body.book)
+            return _in_lang(_mirror_guard(_answer(body, _store_from(body.statements, body.book)), body.book),
+                            body.lang)
         # signed in: the shop's own book and statements; then keep both turns for the user's other devices
         book, statements, _ = _load(user, body.business_id)
         if not config.ai_for_accounts():          # real shop data: no AI until a paid, no-training plan
             body = body.model_copy(update={"free_only": True})
-        out = _mirror_guard(_answer(body, _store_from(statements, book)), book)
+        out = _in_lang(_mirror_guard(_answer(body, _store_from(statements, book)), book), body.lang)
         from app.storage import book_store, db
         try:
             with db.as_user(user.id, user.email) as cur:
@@ -708,7 +754,8 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
         provider = None
         try:
             provider = factory(store)
-            reply = answer(provider, history)
+            with reply_language(body.lang):
+                reply = answer(provider, history)
             name = provider.name
             if name == "rules":
                 mode = "free"

@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import json
 from dataclasses import dataclass, field
+from contextlib import contextmanager
+from contextvars import ContextVar
 from datetime import date
 from typing import Any
 
@@ -63,8 +65,28 @@ can help with instead.
 MAX_RESULT_CHARS = 12000
 
 
+HINGLISH_RULE = """
+The owner chose Hinglish replies. Reply in simple, respectful Hinglish written in Roman letters, always \
+addressing them as "aap" (kijiye, dekhiye, bataiye), never "tum" or "tu" (karo, dekho, bata). Keep names, \
+amounts, dates and entry numbers exactly as the tools give them. Keep app words in English (Confirm, \
+Records, Settings, stock, invoice, UPI).
+"""
+
+_LANG: ContextVar[str] = ContextVar("reply_lang", default="en")
+
+
+@contextmanager
+def reply_language(lang: str):
+    token = _LANG.set(lang)
+    try:
+        yield
+    finally:
+        _LANG.reset(token)
+
+
 def system_prompt() -> str:
-    return SYSTEM_PROMPT.format(today=date.today().isoformat())
+    text = SYSTEM_PROMPT.format(today=date.today().isoformat())
+    return text + HINGLISH_RULE if _LANG.get() == "hinglish" else text
 
 
 def for_model(output: dict[str, Any]) -> str:

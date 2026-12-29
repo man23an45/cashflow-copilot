@@ -58,6 +58,22 @@ RULES: list[tuple[str, str]] = [
     (r"\bgst\b.{0,20}\b(kitna|kitni|lagega|lagegi|bharna|bharni|rate)\b", "gst rate"),
     (r"^.*\b(?:income ?tax|itr|tds|tax return|gst return)\b.*$", "gst rate"),
 
+    # ---- cash flow from the bank statement, in everyday words ----
+    (r"^.*\b(?:paas|pass|bank|khaate|account|galle)\s+(?:me|mein\s+)?\s*kitna\s+(?:cash|paisa|paise|balance)\b.*$"
+     r"|^.*\bkitna\s+(?:cash|balance)\s+(?:hai|bacha|bacha hai)\b.*$", "How much cash do I have right now?"),
+    (r"^\s*(?:agle|aane wale)\s+(\d+)\s+(?:din|dino|dinon)\s+(?:me|mein)\s+(?:kya\s+)?balance\s+(₹?[\d,]+)\s+se\s+"
+     r"(?:neeche|niche|kam)\b.*$", r"Will I run short below \2 in the next \1 days?"),
+    (r"^\s*(?:kya\s+)?balance\s+(₹?[\d,]+)\s+se\s+(?:neeche|niche|kam)\b.*$", r"Will I run short below \1?"),
+    (r"^\s*(?:agle|aane wale)\s+(\d+)\s+(?:din|dino|dinon)\s+(?:ka|ki|ke)?\s*(?:andaaza|andaza|anumaan|forecast|haal)\b.*$",
+     r"Forecast the next \1 days"),
+    (r"^\s*(?:sabse\s+)?(?:bade|badey|zyada|jyada)\s+(?:kharche|kharcha|kharch)\b.*$", "What were my biggest expenses?"),
+    (r"^\s*(?:kisne|kis kis ne)\s+(?:paise|paisa|payment)\s+(?:diye|diya|bheje|bheja|bhare)\b.*$", "Who paid me?"),
+    (r"^.*\b(?:har mahine|hr mahine|mahine ke|monthly)\b.*\b(?:fixed|niyamit|regular|kharche|kharcha|bill|payment)\b.*$",
+     "What are my recurring payments?"),
+    (r"^\s*(?:pichhle|pichle|pichhla|pichla)\s+mahine\s+(?:ka|ki)\s+(?:hisaab|hisab|summary|report)\b.*$", "summary of last month"),
+    (r"^\s*(?:is|iss)\s+mahine\s+(?:ka|ki)\s+(?:hisaab|hisab|summary|report)\b.*$", "summary of this month"),
+    (r"^\s*what if\s+(?:main|mai|hum)\s+(.+?)\s+band\s+kar\s+(?:doon|dun|du|dein|de)\b.*$", r"what if I stop \1?"),
+
     # ---- how much is owed, in everyday words ----
     (r"^\s*(?:total\s+)?(?:udhaar|udhar|udhari)\s+kitna\s*(?:baaki|baki)?\s*(?:hai)?\s*\??\s*$", "Who owes me money?"),
     (r"^.*\bmarket\s+(?:me|mein)\s+kitna\s+(?:paisa|paise)?\s*(?:fasa|fansa|phasa|atka|baaki|baki)\b.*$", "Who owes me money?"),

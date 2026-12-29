@@ -22,9 +22,10 @@ type Props = {
   focusKey?: number;          // bump to move focus into the composer
   id?: string;
   rows?: number;
+  placeholder?: string;
 };
 
-export function Composer({ value, onChange, onSubmit, busy, disabled, onFiles, uploading, focusKey, id = "question", rows = 1 }: Props) {
+export function Composer({ value, onChange, onSubmit, busy, disabled, onFiles, uploading, focusKey, id = "question", rows = 1, placeholder }: Props) {
   const { settings, markVoice } = useWorkspace();
   const voiceLang = settings.voiceLang ?? "en-IN";
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -80,7 +81,7 @@ export function Composer({ value, onChange, onSubmit, busy, disabled, onFiles, u
               value={value}
               onChange={(e) => onChange(e.target.value)}
               onKeyDown={onKeyDown}
-              placeholder={t.composer.placeholder}
+              placeholder={placeholder ?? t.composer.placeholder}
               aria-describedby={`${id}-hint`}
               enterKeyHint="send"
               autoCapitalize="sentences"

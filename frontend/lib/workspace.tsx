@@ -16,11 +16,12 @@ import type { SlipState } from "@/components/EntrySlip";
 import type { Undo } from "@/components/UndoToast";
 import {
   ApiError, booksSetup, chatHistory, clearChat, confirmEntry, health, me as fetchMe, overview as fetchOverview, parseStatement,
-  removeShopStatements, sampleBook, sampleStatement, saveStatement, type ImportPreview, sendMessage, setSigned, shopBook,
+  removeShopStatements, sampleBook, sampleStatement, saveStatement, type ImportPreview, sendMessage, setReplyLang, setSigned, shopBook,
   type Book, type BookSetup, type Overview, type Pending, type Shop, type Statement, type ToolCall, type Turn,
 } from "@/lib/api";
 import { accountsEnabled, getSupabase } from "@/lib/supabase";
 import { t } from "@/lib/strings/en";
+import { chatText } from "@/lib/strings/hi";
 
 export type Message =
   | { role: "user"; text: string }
@@ -35,7 +36,7 @@ export type Account =
   | { status: "loading" }
   | { status: "signed"; userId: string; email: string; name: string | null; shops: Shop[]; shopId: string | null;
       role: Shop["role"] | null; error?: string };
-export type Settings = { theme: Theme; minBalance: number | null; voiceLang?: "en-IN" | "hi-IN" };
+export type Settings = { theme: Theme; minBalance: number | null; voiceLang?: "en-IN" | "hi-IN"; replyLang?: "en" | "hinglish" };
 
 const STORE_KEY = "cashflow-copilot:v1";
 const CARRIED_KEY = "cashflow-copilot:statements-offered";
@@ -253,6 +254,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, [ready, statements, messages]);
   useEffect(() => { write(DRAFT_KEY, input, "session"); }, [input]);
   useEffect(() => { if (ready) write(SETTINGS_KEY, settings); }, [ready, settings]);
+  useEffect(() => { setReplyLang(settings.replyLang ?? "en"); }, [settings.replyLang]);
 
   // theme override: data-theme on <html>; "system" follows the device
   useEffect(() => {
@@ -378,15 +380,16 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         return;
       }
       setSlip(index, "failed", { slipNote: msg });
-      setMessages((m) => [...m, { role: "error", text: `${t.chat.notSaved} ${msg}` }]);
-      setAnnounce(`${t.chat.notSaved} ${msg}`);
+      const ct = chatText(settings.replyLang).chat;
+      setMessages((m) => [...m, { role: "error", text: `${ct.notSaved} ${msg}` }]);
+      setAnnounce(`${ct.notSaved} ${msg}`);
     }
-  }, [book, saveBook, setSlip]);
+  }, [book, saveBook, setSlip, settings.replyLang]);
 
   const cancel = useCallback((index: number) => {
     setSlip(index, "cancelled");
-    setAnnounce(t.chat.cancelled);
-  }, [setSlip]);
+    setAnnounce(chatText(settings.replyLang).chat.cancelled);
+  }, [setSlip, settings.replyLang]);
 
   const goToChat = useCallback(() => {
     if (pathname !== "/chat") startTransition(() => router.push("/chat"));
@@ -419,7 +422,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       return [...cleaned, { role: "user", text: q }];
     });
     setBusy(true);
-    setAnnounce(t.chat.workingAnnounce);
+    const ct = chatText(settings.replyLang).chat;
+    setAnnounce(ct.workingAnnounce);
     try {
       const res = await sendMessage(q, statements, history, book, how);
       setMessages((m) => [...m, {
@@ -427,16 +431,16 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         pending: res.pending ?? null, pendingState: res.pending ? "open" : undefined,
       }]);
       const first = plainText(res.reply).split("\n")[0].slice(0, 160);
-      setAnnounce(res.pending ? `${t.chat.checkSlip} ${first}` : `${t.chat.answer} ${first}`);
+      setAnnounce(res.pending ? `${ct.checkSlip} ${first}` : `${ct.answer} ${first}`);
     } catch (e) {
       // the question stays in the conversation with Retry, so nothing typed is lost
-      const msg = `${t.chat.couldNotAnswer} ${(e as Error).message}`;
+      const msg = `${ct.couldNotAnswer} ${(e as Error).message}`;
       setMessages((m) => [...m, { role: "error", text: msg, retry: q }]);
       setAnnounce(msg);
     } finally {
       setBusy(false);
     }
-  }, [busy, messages, statements, book, goToChat]);
+  }, [busy, messages, statements, book, goToChat, settings.replyLang]);
 
   const badge = provider
     ? (provider === "rules" ? t.mode.free : hybrid ? t.mode.hybrid(provider) : t.mode.ai(provider))

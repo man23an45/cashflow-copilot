@@ -6,37 +6,44 @@
 // entry number the server returned. No fake success: the stamp only appears
 // after the save succeeded.
 import type { Pending } from "@/lib/api";
-import { t } from "@/lib/strings/en";
+import { t as en } from "@/lib/strings/en";
+import { chatText, type ReplyLang } from "@/lib/strings/hi";
 
 export type SlipState = "open" | "saving" | "saved" | "cancelled" | "failed" | "duplicate";
-
-const TITLES = t.slip.titles;
 
 type Row = { label: string; value: string } | { warn: boolean; text: string };
 
 /** "Label: value" lines become ruled rows; anything else is a note or warning.
  *  The first line repeats the slip's title ("Goods received: 20 cartons…",
  *  "Payment received from Sharma Stores: ₹15,000"), so it is re-labelled. */
-function rows(lines: string[], title: string): Row[] {
+function rows(lines: string[], title: string, w: ReturnType<typeof chatText>["rows"]): Row[] {
   return lines.flatMap((line): Row[] => {
     const warn = line.startsWith("⚠");
     const i = line.indexOf(": ");
     if (warn || i < 0) return [{ warn, text: line.replace(/^⚠\s*/, "") }];
     const label = line.slice(0, i), value = line.slice(i + 2);
-    if (label === title) return [{ label: "Item", value }];
+    if (label === title) return [{ label: w.item, value }];
     const party = label.match(new RegExp(`^${title} (from|to) (.+)$`));
-    if (party) return [{ label: party[1] === "from" ? "From" : "To", value: party[2] }, { label: "Amount", value }];
+    if (party) return [{ label: party[1] === "from" ? w.from : w.to, value: party[2] }, { label: w.amount, value }];
+    // Hinglish: "Gupta Kirana se payment aaya: ₹5,000", "Patel Traders ko payment kiya: ₹8,000"
+    const hi = label.match(/^(.+) (se payment aaya|ko payment kiya)$/);
+    if (hi) return [{ label: hi[2].startsWith("se") ? w.from : w.to, value: hi[1] }, { label: w.amount, value }];
     return [{ label, value }];
   });
 }
 
-export function EntrySlip({ pending, state = "open", savedId, note, onConfirm, onCancel, index, canSave = true }: {
-  pending: Pending; state?: SlipState; savedId?: string; note?: string; index: number; canSave?: boolean;
+export function EntrySlip({ pending, state = "open", savedId, note, onConfirm, onCancel, index, canSave = true, lang }: {
+  pending: Pending; state?: SlipState; savedId?: string; note?: string; index: number; canSave?: boolean; lang?: ReplyLang;
   onConfirm: () => void; onCancel: () => void;
 }) {
   const id = `slip-${index}`;
-  const title = TITLES[pending.action] ?? t.slip.fallbackTitle;
-  const all = rows(pending.lines, title);
+  const words = chatText(lang);
+  const t = { ...en, slip: words.slip };
+  const title = t.slip.titles[pending.action] ?? t.slip.fallbackTitle;
+  // the lines are in the language the reply came in; an old English slip still reads right
+  const lineTitle = /^(Maal |Kisse:|Kisko:|Tareekh:|Rakam:|Naya |Grahak:|Kharche |Kaise diya:|Pehle ka)|se payment aaya:|ko payment kiya:/
+    .test(pending.lines.join("\n")) ? chatText("hinglish") : chatText("en");
+  const all = rows(pending.lines, lineTitle.slip.titles[pending.action] ?? "", lineTitle.rows);
   const table = all.filter((r) => "label" in r) as { label: string; value: string }[];
   const notes = all.filter((r) => !("label" in r)) as { warn: boolean; text: string }[];
   const status = state === "duplicate" ? t.slip.status.saved : t.slip.status[state];
@@ -44,7 +51,7 @@ export function EntrySlip({ pending, state = "open", savedId, note, onConfirm, o
   return (
     <section className={`slip is-${state}`} aria-labelledby={`${id}-title`}>
       <div className="slip-head">
-        <h3 id={`${id}-title`}>{title}</h3>
+        <h2 id={`${id}-title`}>{title}</h2>
         {state !== "saved" && <span className="slip-status">{status}</span>}
       </div>
       <dl className="slip-rows">
