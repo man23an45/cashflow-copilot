@@ -201,3 +201,26 @@ def test_payment_with_method_before_or_after(message, how):
     book = c.get("/api/ledger/sample").json()
     j = c.post("/api/chat", json={"message": message, "book": book, "free_only": True}).json()
     assert j["pending"] and j["pending"]["action"] == "payment_in", j["reply"]
+
+
+@pytest.mark.parametrize("message,action,party", [
+    ("Sharma paid 4000 in cash", "payment_in", "Sharma Stores"), ("Sharma paid me 4000", "payment_in", "Sharma Stores"),
+    ("I paid 4000 to Patel Traders", "payment_out", "Patel Traders"), ("Patel Traders was paid 8000", "payment_out", "Patel Traders"),
+])
+def test_plain_english_payments_with_a_name(message, action, party):
+    import os
+    os.environ.setdefault("LEDGER_SECRET", "test-secret-test-secret-test-1234")
+    c = TestClient(create_app())
+    book = c.get("/api/ledger/sample").json()
+    j = c.post("/api/chat", json={"message": message, "book": book, "free_only": True}).json()
+    assert j["pending"] and j["pending"]["action"] == action, j["reply"]
+    assert party in j["pending"]["lines"][0]
+
+
+def test_payment_what_if_stays_a_question():
+    import os
+    os.environ.setdefault("LEDGER_SECRET", "test-secret-test-secret-test-1234")
+    c = TestClient(create_app())
+    book = c.get("/api/ledger/sample").json()
+    j = c.post("/api/chat", json={"message": "what if Sharma pays 4000 late?", "book": book, "free_only": True}).json()
+    assert j.get("pending") is None

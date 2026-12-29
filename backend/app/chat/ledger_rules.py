@@ -337,6 +337,23 @@ def ledger_reply(provider, question: str) -> Reply | None:
             out = run("prepare_entry", {"action": "cash_sale", "amount": float(amount),
                                         "method": L.payment_method(t), "date": when})
             return Reply(_confirm_text(out) if "error" not in out else out["error"], calls)
+    # ---- payments in plain English with a known name: "Sharma paid 4000 in cash", "I paid 8000 to Patel" ----
+    pay_words = r"\b(paid|pays|transferred)\b"          # money only; "received 5,000" could be goods, so that asks
+    if not hypo and not is_question and money is None and parties and not goods_with_price and not unit_given \
+            and re.search(pay_words, t):
+        nums = [Decimal(n.replace(",", "")) for n in PLAIN_NUMBER.findall(question)]
+        if len(nums) == 1 and nums[0] > 0:
+            cust = next((p for p in parties if p.kind == "customer"), None)
+            supp = next((p for p in parties if p.kind == "supplier"), None)
+            we_paid = re.search(r"\b(i|we)\s+(paid|gave|sent|transferred)\b|\b(paid|gave|sent|transferred)\s+(to)\b", t)
+            if cust and not we_paid:
+                out = run("prepare_entry", {"action": "payment_in", "party": cust.name, "amount": float(nums[0]),
+                                            "method": L.payment_method(t), "date": when})
+                return Reply(_confirm_text(out) if "error" not in out else out["error"], calls)
+            if supp and (we_paid or not cust):
+                out = run("prepare_entry", {"action": "payment_out", "party": supp.name, "amount": float(nums[0]),
+                                            "method": L.payment_method(t), "date": when})
+                return Reply(_confirm_text(out) if "error" not in out else out["error"], calls)
     if not hypo and money is not None and not goods_with_price and re.search(r"\b(received|got|collected|came in|deposited|paid (me|us)|payment from|from)\b", t) \
             and not re.search(r"\b(paid to|pay to|payment to|gave to|sent to)\b", t):
         who = next((p for p in parties if p.kind == "customer"), parties[0] if parties else None)
