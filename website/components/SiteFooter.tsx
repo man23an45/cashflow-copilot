@@ -1,7 +1,8 @@
 import { APP_URL, CONTACT_EMAIL } from "@/lib/config";
-import { en } from "@/lib/strings/en";
+import { site, type Lang } from "@/lib/strings";
 
-export function SiteFooter() {
+export function SiteFooter({ lang = "hi" }: { lang?: Lang }) {
+  const en = site(lang);
   return (
     <footer className="site-footer">
       <div className="wrap site-footer-inner">

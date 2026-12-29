@@ -6,7 +6,9 @@ import "@fontsource/cabin-sketch/400.css";
 import "@fontsource/cabin-sketch/700.css";
 import "./globals.css";
 
-import { en } from "@/lib/strings/en";
+import { site } from "@/lib/strings";
+
+const en = site("hi");
 
 export const metadata: Metadata = {
   title: en.meta.title,

@@ -7,24 +7,26 @@
 // (WCAG 2.2.2); with reduced motion it shows the finished chat, still and upright-ish.
 import { useEffect, useRef, useState } from "react";
 
-import { en } from "@/lib/strings/en";
+import { site, type Lang, type Site } from "@/lib/strings";
 
 import { Rich } from "./Rich";
 
-const p = en.phone3d;
-type Step = (typeof p.script)[number];
+type P = Site["phone3d"];
+type Step = P["script"][number];
 type Bot = { kind: "slip" | "answer"; step: Step; state: "open" | "pressing" | "saved" };
 type Msg = { kind: "user"; text: string } | { kind: "typing" } | Bot;
 type Frame = { msgs: Msg[]; typed: string; hinglish: boolean; tapLang: boolean; wait: number };
 
-function frames(): Frame[] {
+function frames(p: P): Frame[] {
   const out: Frame[] = [];
   let msgs: Msg[] = [];
   const add = (f: Partial<Frame> & { wait: number }) =>
-    out.push({ msgs, typed: "", hinglish: true, tapLang: false, ...f });
+    out.push({ msgs, typed: "", hinglish: p.replyHinglish, tapLang: false, ...f });
   out.push({ msgs: [], typed: "", hinglish: false, tapLang: false, wait: 900 });
-  out.push({ msgs: [], typed: "", hinglish: false, tapLang: true, wait: 260 });      // the owner taps "Hinglish"
-  add({ wait: 500 });
+  if (p.replyHinglish) {
+    out.push({ msgs: [], typed: "", hinglish: false, tapLang: true, wait: 260 });    // the owner taps "Hinglish"
+    add({ wait: 500 });
+  }
   for (const s of p.script) {
     for (let n = 2; n <= s.ask.length; n += 2) add({ typed: s.ask.slice(0, n), wait: 42 });
     add({ typed: s.ask, wait: 380 });
@@ -45,8 +47,9 @@ function frames(): Frame[] {
   return out;
 }
 
-export function Phone3D() {
-  const all = useRef(frames());
+export function Phone3D({ lang = "hi" }: { lang?: Lang }) {
+  const p = site(lang).phone3d;
+  const all = useRef(frames(p));
   const [i, setI] = useState(0);
   const [paused, setPaused] = useState(false);
   const [still, setStill] = useState(false);
@@ -112,7 +115,7 @@ export function Phone3D() {
             <div className="app-thread" ref={log}>
               {f.msgs.map((m, k) => m.kind === "user" ? <p key={k} className="app-me">{m.text}</p>
                 : m.kind === "typing" ? <p key={k} className="app-typing"><span /><span /><span /></p>
-                : m.kind === "slip" && m.step.kind === "slip" ? <AppSlip key={k} s={m.step} state={m.state} />
+                : m.kind === "slip" && m.step.kind === "slip" ? <AppSlip key={k} s={m.step} state={m.state} p={p} />
                 : m.step.kind === "answer" ? (
                   <div key={k} className="app-answer">
                     <Rich lines={m.step.lines} />
@@ -142,12 +145,12 @@ export function Phone3D() {
   );
 }
 
-function AppSlip({ s, state }: { s: Extract<Step, { kind: "slip" }>; state: Bot["state"] }) {
+function AppSlip({ s, state, p }: { s: Extract<Step, { kind: "slip" }>; state: Bot["state"]; p: P }) {
   return (
     <div className={`app-slip is-${state}`}>
       <div className="app-slip-head"><b>{s.title}</b>{state !== "saved" && <span>{p.open}</span>}</div>
       <dl>{s.rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
-      {state === "saved" ? <p className="saved-note">✓ Save ho gaya</p> : (
+      {state === "saved" ? <p className="saved-note">{p.savedLine}</p> : (
         <>
           <p className="app-slip-check">{p.check}</p>
           <div className="app-slip-actions">

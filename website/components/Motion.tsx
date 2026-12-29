@@ -54,24 +54,24 @@ export function Motion() {
 
         // 1. the board on load
         const tl = gsap.timeline({ defaults: { ease: "power4.out" } });
-        tl.from(".hero .brace", { autoAlpha: 0, y: 10, duration: 0.5 })
+        tl.from(".hero .brace", { opacity: 0, y: 10, duration: 0.5 })
           .from(".display .line-in", { yPercent: 115, duration: 1.05, stagger: 0.12 }, 0.05)
           .to(".circle-mark path", { strokeDashoffset: 0, duration: 0.9, ease: "power2.inOut" }, 0.85)
-          .from("[data-rise]", { autoAlpha: 0, y: 18, duration: 0.7, stagger: 0.08, ease: "power3.out" }, 0.7)
+          .from("[data-rise]", { opacity: 0, y: 18, duration: 0.7, stagger: 0.08, ease: "power3.out" }, 0.7)
           .to(".tick path", { strokeDashoffset: 0, duration: 0.45, ease: "power2.out" }, 1.25)
-          .from(".p3d-stage", { y: 70, autoAlpha: 0, duration: 1.2, ease: "expo.out" }, 0.4)
+          .from(".p3d-stage", { y: 70, opacity: 0, duration: 1.2, ease: "expo.out" }, 0.4)
           .fromTo(".p3d-stage", { "--ry": "-52deg", "--rx": "18deg" }, { "--ry": "-18deg", "--rx": "9deg", duration: 1.6, ease: "expo.out" }, 0.4)
-          .from(".blob", { scale: 0.6, autoAlpha: 0, duration: 1.6, stagger: 0.15, ease: "expo.out" }, 0.4)
-          .from(".phone-arrow", { autoAlpha: 0, x: -10, duration: 0.5 }, 1.5)
+          .from(".blob", { scale: 0.6, opacity: 0, duration: 1.6, stagger: 0.15, ease: "expo.out" }, 0.4)
+          .from(".phone-arrow", { opacity: 0, x: -10, duration: 0.5 }, 1.5)
           .to(".phone-arrow path", { strokeDashoffset: 0, duration: 0.6, stagger: 0.25, ease: "power2.inOut" }, 1.55)
           // the khata: title, rule, each line written left to right
           .from(".khata-title", { clipPath: "inset(0 100% 0 0)", duration: 0.6, ease: "power1.inOut" }, 1.4)
           .to(".khata-rule path", { strokeDashoffset: 0, duration: 0.5, ease: "power1.inOut" }, 1.8)
           .from(".khata-row", { clipPath: "inset(0 100% 0 0)", duration: 0.6, stagger: 0.25, ease: "power1.inOut" }, 1.95)
-          .set(".khata-new", { autoAlpha: 0 }, 0)
+          .set(".khata-new", { opacity: 0 }, 0)
           // ...then Gupta pays by UPI: strike, and the new amount is written in
           .to(".strike path", { strokeDashoffset: 0, duration: 0.45, ease: "power2.in" }, 3.4)
-          .fromTo(".khata-new", { autoAlpha: 1, clipPath: "inset(0 100% 0 0)" },
+          .fromTo(".khata-new", { opacity: 1, clipPath: "inset(0 100% 0 0)" },
                   { clipPath: "inset(0 0% 0 0)", duration: 0.7, ease: "power1.inOut" }, 3.85);
         // failsafe: whatever the device, the board is complete 6 seconds after load
         gsap.delayedCall(6, () => { if (tl.progress() < 1) tl.progress(1); });
@@ -82,11 +82,11 @@ export function Motion() {
           gsap.timeline({ scrollTrigger: { trigger: el, start: "top 88%", once: true } })
             .from(a, { x: 18, duration: 0.6, ease: "power3.out" }, 0)
             .from(b, { x: -18, duration: 0.6, ease: "power3.out" }, 0)
-            .from(el.querySelector(".brace-t"), { autoAlpha: 0, duration: 0.5 }, 0.1);
+            .from(el.querySelector(".brace-t"), { opacity: 0, duration: 0.5 }, 0.1);
         });
         gsap.utils.toArray<HTMLElement>("[data-split]").forEach((el) => {
           gsap.from(el.querySelectorAll(".w"), {
-            yPercent: 60, autoAlpha: 0, duration: 0.8, stagger: 0.045, ease: "power3.out",
+            yPercent: 60, opacity: 0, duration: 0.8, stagger: 0.045, ease: "power3.out",
             scrollTrigger: { trigger: el, start: "top 86%", once: true },
           });
         });
@@ -103,38 +103,38 @@ export function Motion() {
         //     then the figures light up in pairs (English ↔ Hinglish) to show they are the same
         const sp = gsap.timeline({ scrollTrigger: { trigger: ".sp-stage", start: "top 72%", once: true } });
         sp.from(".sp-wave i", { scaleY: 0.12, duration: 0.35, stagger: { each: 0.03, repeat: 4, yoyo: true }, ease: "sine.inOut" }, 0)
-          .from(".sp-listening", { autoAlpha: 0, duration: 0.3 }, 0)
+          .from(".sp-listening", { opacity: 0, duration: 0.3 }, 0)
           .from(".sp-ask", { clipPath: "inset(0 100% 0 0)", duration: 0.9, ease: "power2.inOut" }, 0.6)
-          .to(".sp-listening", { autoAlpha: 0, duration: 0.3 }, 1.5)
-          .from(".sp-en", { y: 26, autoAlpha: 0, duration: 0.7, ease: "power3.out" }, 1.4)
-          .from(".sp-hi", { y: 26, autoAlpha: 0, duration: 0.7, ease: "power3.out" }, 1.65);
+          .to(".sp-listening", { opacity: 0, duration: 0.3 }, 1.5)
+          .from(".sp-en", { y: 26, opacity: 0, duration: 0.7, ease: "power3.out" }, 1.4)
+          .from(".sp-hi", { y: 26, opacity: 0, duration: 0.7, ease: "power3.out" }, 1.65);
         const figs = Array.from(new Set(Array.from(document.querySelectorAll<HTMLElement>(".sp-stage .fig")).map((f) => f.dataset.fig)));
         figs.forEach((n, k) => {
           sp.call(() => document.querySelectorAll(`.sp-stage .fig[data-fig="${n}"]`).forEach((el) => el.classList.add("is-lit")), [], 2.5 + k * 0.45);
         });
-        sp.from(".sp-same", { autoAlpha: 0, y: 10, duration: 0.6 }, 2.5 + figs.length * 0.45);
+        sp.from(".sp-same", { opacity: 0, y: 10, duration: 0.6 }, 2.5 + figs.length * 0.45);
 
         // 3d. morning summary: the card fills in line by line, Send is pressed, the message travels to WhatsApp
         const sm = gsap.timeline({ scrollTrigger: { trigger: ".sum-stage", start: "top 72%", once: true } });
-        sm.from(".sum-card", { y: 30, autoAlpha: 0, duration: 0.7, ease: "power3.out" }, 0)
-          .from(".sum-part", { x: -18, autoAlpha: 0, duration: 0.5, stagger: 0.18, ease: "power3.out" }, 0.3)
+        sm.from(".sum-card", { y: 30, opacity: 0, duration: 0.7, ease: "power3.out" }, 0)
+          .from(".sum-part", { x: -18, opacity: 0, duration: 0.5, stagger: 0.18, ease: "power3.out" }, 0.3)
           .to(".sum-send", { scale: 0.92, duration: 0.14, yoyo: true, repeat: 1, ease: "power1.inOut" }, 1.25)
           .from(".sum-path", { clipPath: "inset(0 100% 0 0)", duration: 0.6, ease: "power1.inOut" }, 1.45)
-          .from(".sum-chat", { x: 30, autoAlpha: 0, duration: 0.6, ease: "power3.out" }, 1.8)
-          .from(".sum-bubble", { y: 16, scale: 0.96, autoAlpha: 0, duration: 0.5, ease: "back.out(1.6)" }, 2.1);
+          .from(".sum-chat", { x: 30, opacity: 0, duration: 0.6, ease: "power3.out" }, 1.8)
+          .from(".sum-bubble", { y: 16, scale: 0.96, opacity: 0, duration: 0.5, ease: "back.out(1.6)" }, 2.1);
         // the pay card lands, then its QR prints from the top
         gsap.timeline({ scrollTrigger: { trigger: ".pay-row", start: "top 75%", once: true } })
-          .from(".pay-demo", { y: 40, rotate: 7, autoAlpha: 0, duration: 0.9, ease: "expo.out" }, 0)
+          .from(".pay-demo", { y: 40, rotate: 7, opacity: 0, duration: 0.9, ease: "expo.out" }, 0)
           .from(".pay-qr", { clipPath: "inset(0 0 100% 0)", duration: 0.9, ease: "steps(14)" }, 0.5);
 
         // 3e. try-it cards come in one after another
-        gsap.from(".try-card", { y: 22, autoAlpha: 0, duration: 0.55, stagger: 0.07, ease: "power3.out",
+        gsap.from(".try-card", { y: 22, opacity: 0, duration: 0.55, stagger: 0.07, ease: "power3.out",
                                  scrollTrigger: { trigger: ".try-grid", start: "top 85%", once: true } });
 
         // 4. price-tag pills come in by row
         gsap.utils.toArray<HTMLElement>("[data-tags]").forEach((el) => {
           gsap.from(el.querySelectorAll(".tag"), {
-            y: 14, autoAlpha: 0, duration: 0.5, stagger: 0.035, ease: "power2.out",
+            y: 14, opacity: 0, duration: 0.5, stagger: 0.035, ease: "power2.out",
             scrollTrigger: { trigger: el, start: "top 88%", once: true },
           });
         });
@@ -148,7 +148,7 @@ export function Motion() {
         });
 
         // 6. join card
-        gsap.from(".join-card", { y: 40, autoAlpha: 0, duration: 0.9, ease: "expo.out",
+        gsap.from(".join-card", { y: 40, opacity: 0, duration: 0.9, ease: "expo.out",
                                   scrollTrigger: { trigger: ".join-card", start: "top 88%", once: true } });
       });
 
@@ -168,7 +168,7 @@ export function Motion() {
           trigger: pin, start: "center center", end: () => `+=${distance()}`, scrub: true } });
         gsap.utils.toArray<HTMLElement>(".day-card").forEach((card) => {
           gsap.from(card.querySelectorAll(".day-ask, .slip, .day-answer"), {
-            y: 24, autoAlpha: 0, duration: 0.6, stagger: 0.1, ease: "power3.out",
+            y: 24, opacity: 0, duration: 0.6, stagger: 0.1, ease: "power3.out",
             scrollTrigger: { trigger: card, containerAnimation: tween, start: "left 85%", once: true },
           });
         });
@@ -176,7 +176,7 @@ export function Motion() {
       });
       mm.add("(max-width: 1023.98px)", () => {
         gsap.utils.toArray<HTMLElement>(".day-card").forEach((card) => {
-          gsap.from(card, { y: 30, autoAlpha: 0, duration: 0.7, ease: "power3.out",
+          gsap.from(card, { y: 30, opacity: 0, duration: 0.7, ease: "power3.out",
                             scrollTrigger: { trigger: card, start: "top 88%", once: true } });
         });
       });

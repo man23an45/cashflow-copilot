@@ -3,7 +3,9 @@ import type { Metadata } from "next";
 import { JoinPilot } from "@/components/JoinPilot";
 import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
-import { en } from "@/lib/strings/en";
+import { site } from "@/lib/strings";
+
+const en = site("hi");
 
 export const metadata: Metadata = { title: `${en.join.title} · ${en.brand.name}` };
 

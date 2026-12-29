@@ -489,3 +489,17 @@ details[open] > summary .plus::after { transform: rotate(0deg); }
 .saved-note { margin-top: var(--s-2); color: var(--green-2); font-weight: 600; font-size: 0.9rem; }
 .app-slip .saved-note { font-size: 11px; margin-top: 6px; }
 .try-log .saved-note { font-size: 0.95rem; }
+
+/* site language switch in the header: two small pills, the current one outlined in the green gradient */
+.lang-switch { display: inline-flex; gap: 4px; padding: 3px; border: 1px solid var(--hair); border-radius: var(--r-pill); }
+.lang-switch a { display: inline-flex; align-items: center; min-height: 32px; padding: 0 12px; border-radius: var(--r-pill);
+  color: var(--muted); text-decoration: none; font-size: 0.9rem; border: 1.5px solid transparent; }
+.lang-switch a:hover { color: var(--cream); }
+.lang-switch a[aria-current="page"] { color: var(--cream); font-weight: 600;
+  background: linear-gradient(var(--canvas), var(--canvas)) padding-box, var(--grad-green) border-box; }
+.lang-switch a:focus-visible { outline: 2px solid var(--green-2); outline-offset: 2px; }
+@media (max-width: 560px) { .lang-switch a { padding: 0 9px; font-size: 0.85rem; min-height: 30px; } }
+.header-join { white-space: nowrap; } .join-short { display: none; }
+@media (max-width: 560px) { .join-long { display: none; } .join-short { display: inline; } }
+@media (max-width: 420px) { .wordmark .wordmark-short { display: none; } .lang-switch a { padding: 0 8px; } }
+@media (max-width: 380px) { .site-header-actions { gap: 6px; } .header-join { padding-left: 12px; padding-right: 12px; } }

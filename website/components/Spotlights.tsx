@@ -6,7 +6,7 @@
 //          reminder's UPI link opens a pay card.
 import QRCode from "qrcode";
 
-import { en } from "@/lib/strings/en";
+import { site, type Lang } from "@/lib/strings";
 
 import { Brace } from "./Brace";
 import { Inline } from "./Rich";
@@ -25,7 +25,8 @@ function Answer({ line, order }: { line: string[]; order: string[] }) {
   );
 }
 
-export function SpeakSpotlight() {
+export function SpeakSpotlight({ lang = "hi" }: { lang?: Lang }) {
+  const en = site(lang);
   const s = en.speak;
   const order = s.en.line.filter((_, i) => i % 2 === 1);        // the figures, as the English reply has them
   return (
@@ -43,7 +44,7 @@ export function SpeakSpotlight() {
             <span className="sp-wave" aria-hidden="true">{WAVE.map((h, i) => <i key={i} style={{ "--h": h } as React.CSSProperties} />)}</span>
             <span className="sp-listening" aria-hidden="true">{s.listening}</span>
           </div>
-          <p className="sp-ask"><span className="sr-only">Sawaal: </span>“{s.ask}”</p>
+          <p className="sp-ask"><span className="sr-only">{s.askLabel}: </span>“{s.ask}”</p>
           <div className="sp-answers">
             <div className="sp-answer sp-en"><p className="sp-tag">{s.en.label}</p><Answer line={s.en.line} order={order} /></div>
             <div className="sp-answer sp-hi"><p className="sp-tag">{s.hi.label}</p><Answer line={s.hi.line} order={order} /></div>
@@ -55,7 +56,8 @@ export function SpeakSpotlight() {
   );
 }
 
-export async function SummarySpotlight() {
+export async function SummarySpotlight({ lang = "hi" }: { lang?: Lang }) {
+  const en = site(lang);
   const s = en.summary;
   // decorative QR: it encodes a plain note, never a payment address
   const qr = await QRCode.toString("Cashflow Copilot demo: this QR makes no payment.", {
@@ -75,7 +77,7 @@ export async function SummarySpotlight() {
             <ul className="sum-parts">
               {s.parts.map((x) => (
                 <li key={x.title} className={`sum-part cat-edge-${x.cat}`}>
-                  <CatLabel cat={x.cat} />
+                  <CatLabel cat={x.cat} lang={lang} />
                   <strong>{x.title}</strong>
                   <span className="muted">{x.line}</span>
                 </li>

@@ -1,13 +1,13 @@
-import { en } from "@/lib/strings/en";
+import { site, type Lang } from "@/lib/strings";
 
 import { Brace } from "./Brace";
 import { Phone3D } from "./Phone3D";
 import { Rich, slipRows } from "./Rich";
 
-type Cat = keyof typeof en.cats;
+type Cat = keyof ReturnType<typeof site>["cats"];
 
-export function CatLabel({ cat }: { cat: Cat }) {
-  return <span className={`cat cat-${cat}`}>{en.cats[cat]}</span>;
+export function CatLabel({ cat, lang = "hi" }: { cat: Cat; lang?: Lang }) {
+  return <span className={`cat cat-${cat}`}>{site(lang).cats[cat]}</span>;
 }
 
 /** The roughness that makes a stroke read as chalk: torn edges and a grainy fill. Defined once. */
@@ -26,7 +26,8 @@ function ChalkFilter() {
 
 /** Hero: the wall is a chalkboard. Big cream type, chalk marks drawn around it, the shop's udhaar
  *  khata in chalk (Gupta's line is struck and rewritten when his UPI comes in), and the phone. */
-export function Hero() {
+export function Hero({ lang = "hi" }: { lang?: Lang }) {
+  const en = site(lang);
   const h = en.hero;
   return (
     <section className="hero" aria-labelledby="hero-title">
@@ -69,7 +70,7 @@ export function Hero() {
               <path pathLength={1} d="M6 10 C 40 6, 84 18, 104 52" /><path pathLength={1} d="M88 46 L105 56 L110 36" />
             </svg>
           </p>
-          <Phone3D />
+          <Phone3D lang={lang} />
         </div>
         <figure className="khata" aria-labelledby="khata-cap">
           <figcaption id="khata-cap" className="khata-title chalk-text">{h.khata.title}</figcaption>
@@ -95,9 +96,9 @@ export function Hero() {
   );
 }
 
-type Moment = (typeof en.day.moments)[number];
+type Moment = ReturnType<typeof site>["day"]["moments"][number];
 
-function Reply({ m }: { m: Moment }) {
+function Reply({ m, saved }: { m: Moment; saved: string }) {
   if (m.kind === "slip") {
     return (
       <div className="slip slip-saved">
@@ -107,7 +108,7 @@ function Reply({ m }: { m: Moment }) {
             ? <div key={i} className="slip-row"><dt>{r.label}</dt><dd>{r.value}</dd></div> : null)}
         </dl>
         {slipRows(m.lines).filter((r) => "note" in r).map((r, i) => <p key={i} className="slip-note">{(r as { note: string }).note}</p>)}
-        <p className="saved-note">✓ Save ho gaya</p>
+        <p className="saved-note">{saved}</p>
       </div>
     );
   }
@@ -116,7 +117,8 @@ function Reply({ m }: { m: Moment }) {
 
 /** "Dukaan ka ek din": a real sequence, so the times are the structure. On wide screens the day
  *  scrolls sideways while the section is pinned; otherwise it's a plain list. */
-export function DayStory() {
+export function DayStory({ lang = "hi" }: { lang?: Lang }) {
+  const en = site(lang);
   const d = en.day;
   return (
     <section id="day" className="band day-sec" aria-labelledby="day-title">
@@ -131,12 +133,12 @@ export function DayStory() {
             <li key={m.time + m.ampm} className={`day-card cat-edge-${m.cat}`}>
               <div className="day-head">
                 <p className="day-time chalk-text"><time>{m.time}</time> <span>{m.ampm}</span></p>
-                <CatLabel cat={m.cat} />
+                <CatLabel cat={m.cat} lang={lang} />
               </div>
               <p className="day-when">{m.when}</p>
               <p className="day-ask">“{m.ask}”</p>
               <p className="sr-only">{d.reply}:</p>
-              <Reply m={m} />
+              <Reply m={m} saved={en.demo.savedLine} />
             </li>
           ))}
         </ol>
@@ -146,7 +148,8 @@ export function DayStory() {
   );
 }
 
-export function Works() {
+export function Works({ lang = "hi" }: { lang?: Lang }) {
+  const en = site(lang);
   const w = en.works;
   return (
     <section id="works" className="band" aria-labelledby="works-title">
@@ -183,7 +186,8 @@ export function Works() {
 }
 
 /** The shop's rules: four plain statements, lit up as you read down. Not a sequence, so no numbers. */
-export function Trust() {
+export function Trust({ lang = "hi" }: { lang?: Lang }) {
+  const en = site(lang);
   const tr = en.trust;
   return (
     <section id="trust" className="band" aria-labelledby="trust-title">
@@ -204,7 +208,8 @@ export function Trust() {
   );
 }
 
-export function Faq() {
+export function Faq({ lang = "hi" }: { lang?: Lang }) {
+  const en = site(lang);
   const f = en.faq;
   return (
     <section id="faq" className="band" aria-labelledby="faq-title">

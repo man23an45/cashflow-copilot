@@ -7,17 +7,14 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 
 import { APP_URL } from "@/lib/config";
-import { en } from "@/lib/strings/en";
+import { site, type Lang, type Site } from "@/lib/strings";
 
 import { Brace } from "./Brace";
 import { Rich, slipRows } from "./Rich";
 import { CatLabel } from "./Sections";
 
-const t = en.tryit;
-const d = en.demo;
-const p3 = en.phone3d;
-type Lang = "en" | "hinglish";
-const TITLES: Record<Lang, Record<string, string>> = {
+type Reply = "en" | "hinglish";
+const TITLES: Record<Reply, Record<string, string>> = {
   en: { receive_goods: "Goods received", sell_goods: "Goods sold", payment_in: "Payment received", payment_out: "Payment made",
         cash_sale: "Sale paid now", expense: "Expense", add_party: "New customer or supplier", opening_due: "Old dues",
         correction: "Correction", add_item: "New item" },
@@ -29,7 +26,7 @@ const CONFIRM = ["Please check this entry. **Nothing is saved until you press Co
                  "Kripya ye entry check kar lijiye. **Jab tak aap Confirm nahi dabayenge, kuch save nahi hoga.**"];
 
 type Pending = { id: string; action: string; lines: string[] } & Record<string, unknown>;
-type Bot = { role: "bot"; text: string; pending?: Pending; lang: Lang;
+type Bot = { role: "bot"; text: string; pending?: Pending; lang: Reply;
              state?: "open" | "saving" | "saved" | "cancelled" | "failed"; saved?: string; note?: string };
 type Msg = { role: "user"; text: string } | Bot | { role: "typing" };
 
@@ -44,8 +41,10 @@ async function call<T>(path: string, body?: unknown): Promise<T> {
   return res.json() as Promise<T>;
 }
 
-export function TryIt() {
-  const [lang, setLang] = useState<Lang>("hinglish");
+export function TryIt({ lang: site_lang = "hi" }: { lang?: Lang }) {
+  const en = site(site_lang);
+  const t = en.tryit, d = en.demo, p3 = en.phone3d;
+  const [lang, setLang] = useState<Reply>(t.replyLang);
   const [book, setBook] = useState<unknown>(null);
   const [statements, setStatements] = useState<{ name: string; text: string }[]>([]);
   const [offline, setOffline] = useState(false);
@@ -88,7 +87,7 @@ export function TryIt() {
   function patch(i: number, x: Partial<Bot>) {
     setMsgs((m) => m.map((y, j) => (j === i && y.role === "bot" ? { ...y, ...x } : y)));
   }
-  async function confirm(i: number, pending: Pending, l: Lang) {
+  async function confirm(i: number, pending: Pending, l: Reply) {
     patch(i, { state: "saving" });
     try {
       const r = await call<{ book: unknown; entry: { id: string } }>("/ledger/confirm", { book, pending, lang: l });
@@ -110,7 +109,7 @@ export function TryIt() {
           {t.situations.map((s) => (
             <li key={s.ask}>
               <button type="button" className={`try-card cat-edge-${s.cat}`} disabled={busy || !book} onClick={() => void ask(s.ask)}>
-                <span className="try-when"><CatLabel cat={s.cat} /> · {s.when}</span>
+                <span className="try-when"><CatLabel cat={s.cat} lang={site_lang} /> · {s.when}</span>
                 <span className="try-label">{s.label}</span>
                 <span className="try-ask">“{s.ask}”</span>
               </button>
@@ -147,7 +146,7 @@ export function TryIt() {
               ) : m.role === "typing" ? (
                 <p key={i} className="app-typing" aria-label={d.sending}><span /><span /><span /></p>
               ) : m.pending ? (
-                <TrySlip key={i} m={m} onConfirm={() => void confirm(i, m.pending!, m.lang)} onCancel={() => patch(i, { state: "cancelled" })} />
+                <TrySlip key={i} m={m} d={d} p3={p3} onConfirm={() => void confirm(i, m.pending!, m.lang)} onCancel={() => patch(i, { state: "cancelled" })} />
               ) : (
                 <div key={i} className="app-answer"><span className="sr-only">{d.bot}: </span><Rich lines={m.text.split("\n")} /></div>
               ))}
@@ -169,7 +168,7 @@ export function TryIt() {
   );
 }
 
-function TrySlip({ m, onConfirm, onCancel }: { m: Bot; onConfirm: () => void; onCancel: () => void }) {
+function TrySlip({ m, d, p3, onConfirm, onCancel }: { m: Bot; d: Site["demo"]; p3: Site["phone3d"]; onConfirm: () => void; onCancel: () => void }) {
   const pnd = m.pending!;
   const rows = slipRows(pnd.lines);
   const state = m.state ?? "open";

@@ -1,10 +1,14 @@
-// Every word on the website. Mostly Hinglish in Roman script (how shop owners type on
+// Every word on the Hinglish website (/). The English site (/en) is lib/strings/english.ts, with the same shape.
+// Mostly Hinglish in Roman script (how shop owners type on
 // WhatsApp), with English for details. We always speak to the shop owner as "aap"
 // (kijiye, dekhiye, boliye), never "tum" (karo, dekho, bolo), and say "ji" for people.
 // The demo messages are the owner's own words to their munim, so they stay as an owner
 // would type them. The app's own replies are in English, so answers
 // shown from the demo shop stay exactly as the app gives them.
-export const en = {
+export const hinglish = {
+  // which site this is, and the switch between the two
+  lang: "hi" as "hi" | "en", base: "/", htmlLang: "en-IN",
+  switcher: { label: "Site ki bhasha", hinglish: "Hinglish", english: "English", hiHref: "/", enHref: "/en" },
   brand: { name: "Cashflow Copilot", short: "Cashflow" },
   meta: {
     title: "Cashflow Copilot: udhaar ka hisaab, ab chat mein",
@@ -20,6 +24,7 @@ export const en = {
     trust: "Bharosa",
     faq: "Sawaal",
     join: "Pilot join kijiye",
+    joinShort: "Join kijiye",
     openApp: "App kholiye",
   },
   // one colour per job, used the same way everywhere (labels, the day, the chalk khata)
@@ -65,6 +70,8 @@ export const en = {
     check: "Kripya check kar lijiye. Jab tak aap Confirm nahi dabayenge, khaate mein kuch nahi jaayega.",
     confirm: "Confirm karke save kijiye", cancel: "Cancel kijiye",
     saved: (id: string) => `Entry ${id} ke roop mein save hua`,
+    savedLine: "✓ Save ho gaya",
+    replyHinglish: true,          // the script switches the reply language to Hinglish first
     script: [
       { ask: "Patel Traders se 20 cartons Basmati rice aaye", kind: "slip" as const, title: "Maal aaya", stamp: "E0001",
         rows: [["Item", "Basmati rice, 20 cartons (har ek 25 kg)"], ["Kisse", "Patel Traders"], ["Tareekh", "29 Dec 2026"],
@@ -83,6 +90,7 @@ export const en = {
     title: "Jaise bolte hain, waise poochiye",
     lede: "Mic dabaiye aur boliye, ya Hinglish mein likhiye. Jawab English mein chahiye ya Hinglish mein, ye aap chuniye.",
     listening: "Sun raha hai…",
+    askLabel: "Sawaal",
     ask: "kitne bag atta bacha",
     en: { label: "English jawab", line: ["**Wheat atta**: ", "18", " bags in stock (", "10", " kg each). Last movement: ", "22",
                                          " bags sold to Gupta Kirana on ", "28 Nov 2026", ". ⚠ Below the reorder level of ", "25", "."] },
@@ -127,56 +135,12 @@ export const en = {
     empty: "Upar se koi situation chuniye, ya neeche apne shabdon mein likhiye.",
     own: "Apne shabdon mein likhiye",
     placeholder: "Jaise munim ji se kehte hain…",
-  },
-  phone: {
-    label: "Demo dukaan: Cashflow Copilot ka chat",
-    shop: "Sri Lakshmi Traders",
-    shopNote: "demo dukaan",
-    playing: "Chal raha hai: dukaan ka ek din",
-    pause: "Rokiye",
-    play: "Chalaiye",
-    yourTurn: "Ab aap likhiye, ya neeche se chuniye",
-    takeOver: "Khud try kijiye",
-    // what the app actually replied to these, from the demo shop (free mode)
-    script: [
-      {
-        ask: "Sharma ko 2 bori cheeni udhaar di 2100 wali",
-        kind: "slip" as const,
-        title: "Goods sold",
-        lines: ["Goods sold: 2 bags of Sugar", "To: Sharma Stores", "Stock after saving: 14 → 12 bags",
-                "Sales invoice: 2 × ₹2,100.00 = ₹4,200.00 (due in 15 days)"],
-        stamp: "E0001",
-      },
-      {
-        ask: "Gupta ne 5000 diye UPI se",
-        kind: "slip" as const,
-        title: "Payment received",
-        lines: ["Payment received from Gupta Kirana: ₹5,000.00", "Applied to: INV-105 (₹5,000.00)",
-                "They owe you after saving: ₹32,500.00 → ₹27,500.00"],
-        stamp: "E0002",
-      },
-      {
-        ask: "Sharma ko yaad dila do",
-        kind: "answer" as const,
-        lines: ["Here's a reminder for **Sharma Stores** you can copy and send yourself (I never send messages):",
-                "Namaste Sharma Stores ji, a gentle reminder that ₹36,000.00 on INV-104 is pending with us (due 07 Dec)."],
-      },
-    ],
+    replyLang: "hinglish" as "en" | "hinglish",   // the try-it panel starts with this reply language
   },
   demo: {
-    title: "Demo dukaan se poochiye",
     placeholder: "Jaise munim ji se kehte hain, waise likhiye…",
     send: "Bhejiye",
     sending: "Khaata dekh raha hai…",
-    chipsLabel: "Ek chuniye",
-    chips: [
-      "kitni cheeni bachi hai",
-      "Gupta ne 5000 diye UPI se",
-      "kiska kitna baaki hai",
-      "aaj galla 8500 ka hua",
-      "light bill 2300 bhar diya",
-      "kya kya mangwana hai",
-    ],
     you: "Aap",
     bot: "Cashflow Copilot",
     slipOpen: "Abhi save nahi hua",
@@ -184,6 +148,7 @@ export const en = {
     cancel: "Cancel",
     cancelled: "Cancel ho gaya. Kuch bhi save nahi hua.",
     saved: (id: string) => `Entry ${id} mein save`,
+    savedLine: "✓ Save ho gaya",
     footnote: "Ye ek banayi hui dukaan hai, asli app free mode mein. Yahan aap jo bhi likhenge, wo kahin save nahi hota.",
     loading: "Demo dukaan khul rahi hai…",
     offline: "Maaf kijiye, demo abhi app tak nahi pahunch pa raha.",
@@ -356,3 +321,5 @@ export const en = {
     terms: "Pilot terms",
   },
 };
+
+export type Site = typeof hinglish;

@@ -7,14 +7,13 @@
 import { useState, type FormEvent } from "react";
 
 import { APP_URL } from "@/lib/config";
-import { en } from "@/lib/strings/en";
+import { site, type Lang, type Site } from "@/lib/strings";
 import { Brace } from "@/components/Brace";
 import { getSupabase, supabaseConfigured } from "@/lib/supabase";
 
-const j = en.join;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
-function friendly(e: unknown): string {
+function friendly(e: unknown, j: Site["join"]): string {
   if (typeof navigator !== "undefined" && !navigator.onLine) return j.errors.offline;
   const msg = (e as { message?: string })?.message?.toLowerCase() ?? "";
   const status = (e as { status?: number })?.status;
@@ -23,7 +22,9 @@ function friendly(e: unknown): string {
   return j.errors.generic;
 }
 
-export function JoinPilot({ standalone = false }: { standalone?: boolean }) {
+export function JoinPilot({ standalone = false, lang = "hi" }: { standalone?: boolean; lang?: Lang }) {
+  const en = site(lang);
+  const j = en.join;
   const [step, setStep] = useState<"email" | "code" | "done">("email");
   const [email, setEmail] = useState("");
   const [code, setCode] = useState("");
@@ -39,7 +40,7 @@ export function JoinPilot({ standalone = false }: { standalone?: boolean }) {
       const { error: err } = await getSupabase().auth.signInWithOtp({ email: email.trim(), options: { shouldCreateUser: true } });
       if (err) throw err;
       setStep("code"); setCode("");
-    } catch (err) { setError(friendly(err)); } finally { setBusy(false); }
+    } catch (err) { setError(friendly(err, j)); } finally { setBusy(false); }
   }
 
   async function verify(e: FormEvent) {
@@ -54,7 +55,7 @@ export function JoinPilot({ standalone = false }: { standalone?: boolean }) {
         const f = new URLSearchParams({ cc_at: data.session.access_token, cc_rt: data.session.refresh_token });
         window.location.assign(`${APP_URL.replace(/\/$/, "")}/signin#${f.toString()}`);
       }
-    } catch (err) { setError(friendly(err)); } finally { setBusy(false); }
+    } catch (err) { setError(friendly(err, j)); } finally { setBusy(false); }
   }
 
   return (
