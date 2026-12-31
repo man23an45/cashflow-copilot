@@ -16,6 +16,7 @@ export function PeopleSettings() {
   const w = useWorkspace();
   const a = w.account;
   const [data, setData] = useState<People | null>(null);
+  const [asking, setAsking] = useState<string | null>(null);      // one check before someone loses access
   const [error, setError] = useState("");
   const [email, setEmail] = useState("");
   const [role, setRole] = useState<"staff" | "accountant">("staff");
@@ -44,8 +45,6 @@ export function PeopleSettings() {
       setError(err instanceof ApiError ? err.message : s.failed);
     } finally { setBusy(false); }
   }
-
-  const [asking, setAsking] = useState<string | null>(null);      // one check before someone loses access
 
   async function act(fn: () => Promise<unknown>, done: string) {
     setError("");

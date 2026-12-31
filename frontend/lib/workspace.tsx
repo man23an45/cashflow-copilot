@@ -273,6 +273,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   // another tab of this browser saved something: show the same book and chat here
   const quiet = useRef(true);
+  const fromOtherTab = useRef(false);
   useEffect(() => { quiet.current = !busy && !messages.some((m) => m.role === "assistant" && m.pendingState === "saving"); }, [busy, messages]);
   useEffect(() => {
     const changed = (e: StorageEvent) => {
@@ -280,6 +281,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       if (e.key === BOOK_KEY) { const b = readBook(); if (b) setBook(b); }
       if (e.key === STORE_KEY && quiet.current) {
         const c = readChat();
+        fromOtherTab.current = true;                  // shown here, not written back: an echo could undo what that tab does next
         setStatements(c.statements); setMessages(settle(c.messages, readBook()));
       }
     };
@@ -392,6 +394,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, [enterSigned]);
 
   useEffect(() => {
+    if (fromOtherTab.current) { fromOtherTab.current = false; return; }
     if (ready && !signedRef.current && write(STORE_KEY, { statements, messages: messages.slice(-40) }) === "full")
       setNotice(t.chat.storageFull);
   }, [ready, statements, messages]);
@@ -434,6 +437,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   useEffect(() => { statementsRef.current = statements; }, [statements]);
   const onFiles = useCallback(async (files: FileList | null) => {
     if (!files) return;
+    const picked = Array.from(files);       // at once: the input is emptied as soon as this first waits
     setUploading(true);
     setNotice(null);
     await runRemoval("statements");
@@ -441,7 +445,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     const problems: string[] = [];
     // banks reuse file names: a different file called the same is kept beside the first, never instead of it
     const taken = new Map(statementsRef.current.map((x) => [x.name, x.text]));
-    for (const file of Array.from(files)) {
+    for (const file of picked) {
       try {
         const st = await parseStatement(file);
         st.name = freeName(st.name, st.text, taken);
