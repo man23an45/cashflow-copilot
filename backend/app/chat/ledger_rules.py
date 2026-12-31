@@ -325,7 +325,7 @@ def _ledger_reply(provider, question: str, original: str, calls: list[dict[str, 
         rest = " ".join(g for g in newi.groups() if g)
         units = UNITS + r"|bottles?|dozens?|jars?|pouch(?:es)?|bundles?|rolls?|trays?"
         note_m = re.search(r"(\d+(?:\.\d+)?\s*(?:kg|kgs|g|gm|gms|grams?|l|litres?|liters?|ml))\s*(?:each\s+)?"
-                           rf"(?=({units})\b)", rest, re.IGNORECASE)
+                           rf"(?=(?:\d+(?:\.\d+)?\s*)?({units})\b)", rest, re.IGNORECASE)      # "10 kg bags", "10 kg 5 bags"
         unit_note = f"{note_m.group(1).replace('kgs', 'kg')} each" if note_m else ""
         scan = rest[:note_m.start()] + " " * (note_m.end() - note_m.start()) + rest[note_m.end():] if note_m else rest
         name = re.split(rf"[,:;(]|\s+-\s+|\s\d|\s(?:{units})\b|\s(?:hai|hain)\b", " " + scan.strip(), maxsplit=1,
