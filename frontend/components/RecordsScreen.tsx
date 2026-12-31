@@ -21,6 +21,7 @@ import { ExportForCA, PartiesImport } from "@/components/BooksTools";
 import { useWorkspace } from "@/lib/workspace";
 
 import { hi } from "@/lib/strings/hi";
+import { isMirror } from "@/lib/books";
 import { daysSince } from "@/lib/dates";
 import { type Section } from "@/lib/sections";
 export const SECTION_LABEL: Record<Section, string> = { stock: t.records.stock, parties: t.records.parties, entries: t.records.entries, cash: t.records.cash };
@@ -45,6 +46,8 @@ function Stock({ r }: { r: Records }) {
   const { want, ref } = useHighlight("item");
   const low = new Map(useWorkspace().overview?.attention?.low_stock.map((x) => [x.item, x.usual_supplier]));
   const words = useRowWords();
+  const { book } = useWorkspace();
+  if (!r.stock.length) return <div className="empty-state"><p>{isMirror(book) ? t.records.noItemsMirror : t.records.noItems}</p></div>;
   return (
     <ul className="ledger">
       {[...r.stock.filter((s) => s.below_reorder_level), ...r.stock.filter((s) => !s.below_reorder_level)].map((s) => {
@@ -84,6 +87,7 @@ function Parties({ r }: { r: Records }) {
   const group = (kind: "customer" | "supplier", title: string, word: string) => (
     <div className="group">
       <h3>{title}</h3>
+      {!r.parties.some((p) => p.kind === kind) && <p className="secondary" style={{ margin: 0 }}>{t.records.noParties(kind)}</p>}
       <ul className="ledger">
         {r.parties.filter((p) => p.kind === kind).map((p) => {
           const due = Number(p.balance.value) > 0;

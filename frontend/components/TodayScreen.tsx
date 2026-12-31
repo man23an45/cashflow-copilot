@@ -18,6 +18,7 @@ import type { Overview } from "@/lib/api";
 import { t } from "@/lib/strings/en";
 import { chatText } from "@/lib/strings/hi";
 import { CHECK_JOBS, lines, RECORD_JOBS } from "@/lib/suggest";
+import { isMirror } from "@/lib/books";
 import { daysSince } from "@/lib/dates";
 import { useWorkspace } from "@/lib/workspace";
 
@@ -215,6 +216,7 @@ function SoFar({ d }: { d: NonNullable<Overview["today"]> }) {
 
 function Setup({ counts }: { counts: NonNullable<Overview["counts"]> }) {
   const { prefill, book } = useWorkspace();
+  const mirror = isMirror(book);
   // asked once: after the owner answers (or the shop already has entries), show the first steps
   const [booksChosen, setBooksChosen] = useState(true);
   useEffect(() => {
@@ -231,11 +233,18 @@ function Setup({ counts }: { counts: NonNullable<Overview["counts"]> }) {
   ];
   return (
     <section className="section" aria-labelledby="setup-h">
-      <h2 id="setup-h">{t.setup.title}</h2>
+      <h2 id="setup-h">{mirror ? t.setup.mirrorTitle : t.setup.title}</h2>
       {!booksChosen && <BooksSetup compact onSaved={answered} />}
-      {booksChosen && <p className="secondary">{t.setup.lede}</p>}
+      {booksChosen && <p className="secondary">{mirror ? t.setup.mirrorLede : t.setup.lede}</p>}
       <ol className="setup-steps">
-        {steps.map((st) => (
+        {mirror && [{ href: "/records/parties", label: t.setup.mirrorParties, done: counts.parties, word: t.setup.partiesWord },
+                    { href: "/records/stock", label: t.setup.mirrorItems, done: counts.items, word: t.setup.itemsWord }].map((st) => (
+          <li key={st.href} className={st.done ? "is-done" : undefined}>
+            <span className="setup-label">{st.label}{st.done ? <span className="sub">{t.setup.done(st.done, st.word)}</span> : null}</span>
+            <Link className="btn btn-secondary btn-sm" href={st.href} aria-label={`${t.setup.upload}: ${st.label}`}>{t.setup.upload}</Link>
+          </li>
+        ))}
+        {!mirror && steps.map((st) => (
           <li key={st.key} className={st.done ? "is-done" : undefined}>
             <span className="setup-label">{st.label}{st.done ? <span className="sub">{t.setup.done(st.done, st.word)}</span> : null}</span>
             <button type="button" className="btn btn-secondary btn-sm" onClick={() => prefill(st.example)}
@@ -309,7 +318,7 @@ function TodayContent() {
   const today = new Date().toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric" }).replace("Sept", "Sep");
 
   const words = chatText(w.settings.replyLang).composer;
-  const mirror = w.book?.setup?.mode === "mirror";     // the shop's other app is the main book: nothing is recorded here
+  const mirror = isMirror(w.book);     // the shop's other app is the main book: nothing is recorded here
 
   return (
     <div className="screen">
@@ -345,7 +354,7 @@ function TodayContent() {
             <section className="section" aria-labelledby="ideas-h">
               <h2 id="ideas-h">{t.today.ideas}</h2>
               <Suggestions labelledby="ideas-h" disabled={!w.ready || w.busy} onAsk={(q) => void w.ask(q, "suggestion")}
-                           items={[...lines(t.suggestions.check, CHECK_JOBS, w.book).slice(0, 2), ...lines(t.suggestions.record, RECORD_JOBS, w.book)]} />
+                           items={[...lines(t.suggestions.check, CHECK_JOBS, w.book).slice(0, 2), ...(mirror ? lines(t.suggestions.check, CHECK_JOBS, w.book).slice(2) : lines(t.suggestions.record, RECORD_JOBS, w.book))]} />
             </section>
           )}
         </div>

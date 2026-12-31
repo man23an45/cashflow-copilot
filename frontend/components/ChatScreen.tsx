@@ -18,6 +18,7 @@ import { ShareButton } from "@/components/ShareButton";
 import { Suggestions } from "@/components/Suggestions";
 import { WhatsAppButton } from "@/components/WhatsAppButton";
 import { sendFeedback, type Pending, type ToolCall } from "@/lib/api";
+import { isMirror } from "@/lib/books";
 import { t as en } from "@/lib/strings/en";
 import { chatText } from "@/lib/strings/hi";
 import { aboutCash, CHECK_JOBS, didYouMean, isNewShop, lines, RECORD_JOBS, SETUP_CHECK_JOBS, SETUP_RECORD_JOBS } from "@/lib/suggest";
@@ -158,9 +159,10 @@ function Chat() {
   const sampleBank = statements.some((x) => /^sample-statement/i.test(x.name));
   const ownStatement = (lines: string[]) => (sampleBank ? lines : lines.filter((q) => !q.includes("Acme")));   // Acme pays only the sample shop
 
-  const checkLines = newShop ? lines(t.suggestions.setupCheck, SETUP_CHECK_JOBS, book)
+  const mirror = isMirror(book);           // the other app is the book: offer its reports, never an entry that would be refused
+  const checkLines = newShop ? lines(mirror ? t.suggestions.setupCheck.slice(0, 1) : t.suggestions.setupCheck, SETUP_CHECK_JOBS, book)
     : [...lines(t.suggestions.check, CHECK_JOBS, book), ...(statements.length ? lines(ownStatement(t.suggestions.statement), [], book) : [])];
-  const recordLines = newShop ? lines(t.suggestions.setupRecord, SETUP_RECORD_JOBS, book) : lines(t.suggestions.record, RECORD_JOBS, book);
+  const recordLines = mirror ? [] : newShop ? lines(t.suggestions.setupRecord, SETUP_RECORD_JOBS, book) : lines(t.suggestions.record, RECORD_JOBS, book);
   const askLine = (q: string) => {
     void w.ask(q, "suggestion");
     // the pressed button goes away: a computer's keyboard carries on from the message box
@@ -249,9 +251,14 @@ function Chat() {
                     <Suggestions items={checkLines} onAsk={askLine} disabled={cannotAsk} labelledby="check-heading" />
                   </div>
                   <div className="prompt-group">
-                    <h3 id="record-heading">{t.today.record}</h3>
-                    <p className="meta">{t.suggestions.recordHelp}</p>
-                    <Suggestions items={recordLines} onAsk={askLine} disabled={cannotAsk} labelledby="record-heading" />
+                    <h3 id="record-heading">{mirror ? t.chat.bringIn : t.today.record}</h3>
+                    <p className="meta">{mirror ? t.chat.bringInHelp : t.suggestions.recordHelp}</p>
+                    {!mirror ? <Suggestions items={recordLines} onAsk={askLine} disabled={cannotAsk} labelledby="record-heading" /> : (
+                      <ul className="suggestions" aria-labelledby="record-heading">
+                        <li><Link className="chip job-udhaar" href="/records/parties">{t.chat.bringParties}</Link></li>
+                        <li><Link className="chip job-stock" href="/records/stock">{t.chat.bringItems}</Link></li>
+                      </ul>
+                    )}
                   </div>
                 </div>
               </div>
@@ -294,7 +301,7 @@ function Chat() {
                     {split && <div className="draft"><RichText text={sent!} /></div>}
                     {needsStatement && <p className="needs-statement">{t.chat.needStatement} <Link href="/records/cash">{t.chat.addStatement}</Link></p>}
                     {missed && isLast && <Suggestions onAsk={askLine} disabled={cannotAsk} label={t.chat.tryThese}
-                      items={didYouMean(m.question ?? "", t.suggestions.miss, [...checkLines.slice(0, 2), ...recordLines.slice(0, 2)], book, statements.length > 0)} />}
+                      items={didYouMean(m.question ?? "", t.suggestions.miss, [...checkLines.slice(0, mirror ? 4 : 2), ...recordLines.slice(0, 2)], book, statements.length > 0)} />}
                     {m.pending && (
                       <EntrySlip index={i} pending={m.pending} state={m.pendingState} note={m.slipNote} canSave={w.canSave} lang={lang}
                                  onConfirm={() => void w.confirm(i, m.pending!)} onAgain={m.againOf ? () => void w.confirm(i, m.pending!, m.againOf) : undefined}

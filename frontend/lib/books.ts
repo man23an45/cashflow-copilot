@@ -25,3 +25,7 @@ export function balancesMoved(book: Book | null) {
 
 export const exportTarget = (s: BookSetup): "tally" | "zoho" | null =>
   s.mode === "copilot" && (s.software === "tally" || s.software === "zoho") ? s.software : null;
+
+/** The shop's other app is its main book: nothing is recorded here, so the screens offer its reports instead of entries. */
+export const isMirror = (book: Book | null) => book?.setup?.mode === "mirror";
+export const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);

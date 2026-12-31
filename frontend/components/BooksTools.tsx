@@ -7,7 +7,7 @@ import { useState } from "react";
 
 import { ImportSheet } from "@/components/ImportSheet";
 import { ApiError, exportBooks } from "@/lib/api";
-import { appName, balancesMoved, exportTarget, setupOf } from "@/lib/books";
+import { appName, capital, balancesMoved, exportTarget, setupOf } from "@/lib/books";
 import { useWorkspace } from "@/lib/workspace";
 
 export function PartiesImport() {
@@ -16,7 +16,7 @@ export function PartiesImport() {
   const app = appName(setup.software);
   if (setup.mode === "mirror") {
     return <ImportSheet kind="parties" title={`Update balances from ${app}`}
-                        help={`${app} is your main book. Share or upload its latest customer report here every few days: new customers are added and changed balances are brought in line, after you confirm. A CSV, Excel or PDF report.`} />;
+                        help={`${capital(app)} is your main book. Share or upload its latest customer report here every few days: new customers are added and changed balances are brought in line, after you confirm. A CSV, Excel or PDF report.`} />;
   }
   if (setup.software === "none") return <ImportSheet kind="parties" />;
   const moved = balancesMoved(w.book);

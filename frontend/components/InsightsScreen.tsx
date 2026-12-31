@@ -6,6 +6,7 @@
 import { Amount } from "@/components/Amount";
 import { SkeletonRows } from "@/components/SkeletonRows";
 import { useShopData } from "@/lib/shopData";
+import { isMirror } from "@/lib/books";
 import { t } from "@/lib/strings/en";
 import { useWorkspace } from "@/lib/workspace";
 
@@ -57,8 +58,8 @@ export function InsightsScreen() {
                 {quiet ? (
                   <div className="empty-state">
                     <p>{s.quiet}</p>
-                    <p className="secondary">{s.quietHelp}</p>
-                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => w.prefill(t.ask.recordSales)}>{s.recordSales}</button>
+                    {!isMirror(w.book) && <><p className="secondary">{s.quietHelp}</p>
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => w.prefill(t.ask.recordSales)}>{s.recordSales}</button></>}
                   </div>
                 ) : <div className="table-wrap" tabIndex={0} role="group" aria-labelledby="ins-days">
                   <table className="import-table">

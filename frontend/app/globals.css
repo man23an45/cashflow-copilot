@@ -1460,3 +1460,7 @@ a.ledger-row:active, button.ledger-row:active, .entry > summary:active { backgro
 .field:has(> #find-entry) { margin-bottom: var(--space-4); }
 .slip-note .slip-link, .slip-warn .slip-link { min-height: 0; line-height: inherit; vertical-align: baseline; }
 .slip-link::before { inset: -14px -6px; }
+
+/* an empty list draws no lines */
+.ledger:not(:has(> li)) { display: none; }
+a.chip { display: flex; align-items: center; color: var(--color-text); text-decoration: none; }

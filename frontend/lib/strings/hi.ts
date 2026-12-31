@@ -27,6 +27,8 @@ export const hi = {
     needStatement: "Cash ke sawaal ke liye bank statement chahiye.", addStatement: "Statement jodiye",
     addParty: (name: string) => `${name} ko jodiye`, thenAsk: (q: string) => `Ab likhiye: “${q}”`, next: "Aage kya karein",
     draftReplaced: "Aapki likhi hui line badal gayi.",
+    bringIn: "Report laaiye", bringInHelp: "Aapka main khaata doosri app mein hai",
+    bringParties: "Nayi customer report upload kijiye", bringItems: "Stock report upload kijiye",
     sampleShop: "Ye sample dukaan hai, iske figures asli nahi hain.",
     offline: "Server tak nahi pahunch paa rahe. Apna connection dekhiye aur phir try kijiye.",
     couldNotAnswer: "Jawab nahi mil paaya.",
