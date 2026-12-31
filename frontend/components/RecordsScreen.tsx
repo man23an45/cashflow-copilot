@@ -8,15 +8,16 @@ import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
 import { ForecastChart } from "@/components/ForecastChart";
-import { records as fetchRecords, type Money, type Records } from "@/lib/api";
+import { type Money, type Records } from "@/lib/api";
+import { useShopData } from "@/lib/shopData";
 import { t } from "@/lib/strings/en";
 import { ImportSheet } from "@/components/ImportSheet";
 import { ExportGuides } from "@/components/ExportGuides";
 import { ExportForCA, PartiesImport } from "@/components/BooksTools";
 import { useWorkspace } from "@/lib/workspace";
 
-import { SECTIONS, type Section } from "@/lib/sections";
-const LABEL: Record<Section, string> = { stock: t.records.stock, parties: t.records.parties, entries: t.records.entries, cash: t.records.cash };
+import { type Section } from "@/lib/sections";
+export const SECTION_LABEL: Record<Section, string> = { stock: t.records.stock, parties: t.records.parties, entries: t.records.entries, cash: t.records.cash };
 
 const day = (iso: string) => new Date(iso + (iso.length === 10 ? "T00:00:00" : "")).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
 const when = (iso: string) => new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
@@ -219,46 +220,17 @@ function Cash({ r }: { r: Records }) {
 
 export function RecordsScreen({ section }: { section: Section }) {
   const w = useWorkspace();
-  const [data, setData] = useState<Records | null>(null);
-  const [error, setError] = useState(false);
-
-  useEffect(() => {
-    if (!w.ready) return;
-    let live = true;
-    setError(false);
-    fetchRecords({ book: w.book, statements: w.statements, min_balance: w.settings.minBalance })
-      .then((r) => { if (live) setData(r); })
-      .catch(() => { if (live) setError(true); });
-    return () => { live = false; };
-  }, [w.ready, w.book, w.statements, w.settings.minBalance]);
+  const { data, error } = useShopData("records");
 
   return (
-    <div className="screen">
-      <main className="page" aria-labelledby="records-h">
-        <div className="page-inner">
-          <div className="section">
-            <h1 id="records-h" className="page-title">{t.records.title}</h1>
-            <nav aria-label={t.records.tabs}>
-              <ul className="tabs">
-                {SECTIONS.map((s) => (
-                  <li key={s}><Link className="tab" href={`/records/${s}`} aria-current={s === section ? "page" : undefined}>
-                    {LABEL[s]}{s === "stock" && w.lowCount > 0 ? <span className="overdue">&nbsp;· {t.nav.low(w.lowCount)}</span> : null}
-                  </Link></li>
-                ))}
-              </ul>
-            </nav>
-          </div>
-          <section className="section" aria-labelledby="sec-h">
-            <h2 id="sec-h" className="sr-only">{LABEL[section]}</h2>
-            {!data && !error && <p className="meta" role="status">{t.records.loading}</p>}
-            {error && <p className="status-error" role="alert">{t.records.error}</p>}
-            {data && section === "stock" && <><Stock r={data} /><ImportSheet kind="items" /></>}
-            {data && section === "parties" && <><Parties r={data} /><PartiesImport /></>}
-            {data && section === "entries" && <><Entries r={data} />{w.canSave && <ExportForCA />}</>}
-            {data && section === "cash" && <Cash r={data} />}
-          </section>
-        </div>
-      </main>
-    </div>
+    <section className="section" aria-labelledby="sec-h">
+      <h2 id="sec-h" className="sr-only">{SECTION_LABEL[section]}</h2>
+      {!data && !error && <p className="meta" role="status">{t.records.loading}</p>}
+      {error && <p className="status-error" role="alert">{t.records.error}</p>}
+      {data && section === "stock" && <><Stock r={data} /><ImportSheet kind="items" /></>}
+      {data && section === "parties" && <><Parties r={data} /><PartiesImport /></>}
+      {data && section === "entries" && <><Entries r={data} />{w.canSave && <ExportForCA />}</>}
+      {data && section === "cash" && <Cash r={data} />}
+    </section>
   );
 }

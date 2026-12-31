@@ -3,31 +3,14 @@
 // Morning summary on Today: everything that needs the owner today in one message, worded in the
 // reply language. Figures come from POST /api/brief (the same tested code as the rest of Today).
 // The owner can send it to their own WhatsApp, share it, or copy it. The app never sends it.
-import { useEffect, useState } from "react";
-
 import { CopyButton } from "@/components/CopyButton";
 import { ShareButton } from "@/components/ShareButton";
 import { whatsappLink } from "@/components/WhatsAppButton";
-import { brief as fetchBrief, type Brief } from "@/lib/api";
+import { useShopData } from "@/lib/shopData";
 import { t } from "@/lib/strings/en";
-import { useWorkspace } from "@/lib/workspace";
 
 export function MorningBrief() {
-  const w = useWorkspace();
-  const lang = w.settings.replyLang ?? "en";
-  const [b, setB] = useState<Brief | null>(null);
-  const [failed, setFailed] = useState(false);
-
-  useEffect(() => {
-    if (!w.ready || (!w.book && !w.statements.length)) return;
-    let live = true;
-    const id = setTimeout(() => {
-      fetchBrief({ book: w.book, statements: w.statements, min_balance: w.settings.minBalance })
-        .then((r) => { if (live) { setB(r); setFailed(false); } })
-        .catch(() => { if (live) setFailed(true); });
-    }, 150);
-    return () => { live = false; clearTimeout(id); };
-  }, [w.ready, w.book, w.statements, w.settings.minBalance, lang]);
+  const { data: b, error: failed } = useShopData("brief", 150);
 
   const s = t.brief;
   if (failed && !b) return null;          // Today's own sections still show everything

@@ -3,9 +3,7 @@
 // Insights: patterns in the shop's own records (Notion #45). Every figure comes from
 // /api/insights (tested Python), never from the model. Each line can be asked about
 // in Chat, which shows the figures behind the answer.
-import { useEffect, useState } from "react";
-
-import { insights, type Insights } from "@/lib/api";
+import { useShopData } from "@/lib/shopData";
 import { t } from "@/lib/strings/en";
 import { useWorkspace } from "@/lib/workspace";
 
@@ -14,17 +12,7 @@ const day = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString("en-
 
 export function InsightsScreen() {
   const w = useWorkspace();
-  const [data, setData] = useState<Insights | null>(null);
-  const [error, setError] = useState(false);
-
-  useEffect(() => {
-    if (!w.ready) return;
-    let live = true;
-    setError(false);
-    insights({ book: w.book, statements: w.statements, min_balance: w.settings.minBalance })
-      .then((r) => { if (live) setData(r); }).catch(() => { if (live) setError(true); });
-    return () => { live = false; };
-  }, [w.ready, w.book, w.statements, w.settings.minBalance]);
+  const { data, error } = useShopData("insights");
 
   const Row = ({ label, sub, fig, ask }: { label: string; sub?: string; fig?: string; ask?: string }) => (
     <li>

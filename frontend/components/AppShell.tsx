@@ -6,9 +6,10 @@
 import { BookOpen, House, Lightbulb, Menu, MessageSquare, SlidersHorizontal, X } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
 import { UndoToast } from "@/components/UndoToast";
+import { useWarmTabs } from "@/lib/shopData";
 import { t } from "@/lib/strings/en";
 import { accountsEnabled } from "@/lib/supabase";
 import { useVisibleHeight } from "@/lib/viewport";
@@ -68,16 +69,25 @@ function NavPanel({ onNavigate, className, closeSlot }: { onNavigate?: () => voi
 function QuickNav({ onMenu }: { onMenu: () => void }) {
   const path = usePathname();
   const { lowCount } = useWorkspace();
+  useWarmTabs();
+  // the highlight answers the tap at once; the screen follows
+  const [aim, setAim] = useState<string | null>(null);
+  useEffect(() => { setAim(null); }, [path]);
+  useEffect(() => { if (!aim) return; const id = setTimeout(() => setAim(null), 2500); return () => clearTimeout(id); }, [aim]);
+  const at = NAV.findIndex((n) => n.match(path));
+  const lit = aim ? NAV.findIndex((n) => n.href === aim) : at;
   return (
-    <div className="quick-nav">
+    <div className="quick-nav" style={{ "--at": lit } as CSSProperties}>
       <button type="button" className="quick-menu" aria-label={t.nav.menu} aria-haspopup="dialog" onClick={onMenu}>
         <Menu aria-hidden="true" />
       </button>
       <nav aria-label={t.nav.quick}>
+        {lit >= 0 && <div className="quick-pill" aria-hidden="true"><span /></div>}
         <ul>
-          {NAV.map(({ href, label, Icon, match }) => (
+          {NAV.map(({ href, label, Icon, match }, i) => (
             <li key={href}>
-              <Link href={href} aria-current={match(path) ? "page" : undefined}>
+              <Link href={href} aria-current={match(path) ? "page" : undefined} data-lit={i === lit || undefined}
+                    transitionTypes={at < 0 || i === at ? undefined : [i > at ? "tab-next" : "tab-prev"]} onClick={() => setAim(href)}>
                 <span className="quick-icon"><Icon aria-hidden="true" strokeWidth={2} />
                   {href.startsWith("/records") && lowCount > 0 && <span className="quick-count" aria-hidden="true">{lowCount}</span>}
                 </span>
