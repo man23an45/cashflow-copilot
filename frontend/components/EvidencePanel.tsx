@@ -26,7 +26,8 @@ export const TOOL_LABELS: Record<string, string> = {
   list_stock_movements: "Stock movements",
   get_follow_ups: "Follow-ups",
   draft_reminder: "Reminder draft",
-  get_activity_log: "Activity log",
+  get_activity_log: "Saved entries",
+  get_sales_and_expenses: "Sales and expenses",
   prepare_entry: "Entry checked (not saved)",
 };
 
@@ -37,8 +38,34 @@ const KEY_LABELS: Record<string, string> = {
   balance: "Balance", as_of: "As of", count: "Count", total: "Total", start_balance: "Start balance",
   end_balance: "End balance", lowest_balance: "Lowest balance", lowest_on: "Lowest on", until: "Until",
   first_date_below_alert: "First below alert", min_balance_alert: "Alert level", short_by: "Short by",
-  usual_supplier: "Usual supplier", total_due: "Total due",
+  usual_supplier: "Usual supplier", total_due: "Total due", low_stock: "Low items", items: "Items", summary: "Entry",
+  unpaid_sales_invoices: "Unpaid invoices", unpaid_purchase_bills: "Unpaid bills", open_invoices: "Unpaid bills",
+  follow_ups: "Follow up with", total_to_collect: "To collect", transactions: "Transactions", by_category: "By category",
+  money_in: "Money in", money_out: "Money out", net: "Net change", closing_balance: "Closing balance", period: "Period",
+  sales_total: "Sales", sales_paid_now: "Paid on the spot", sales_on_credit: "On credit", expenses_total: "Expenses",
+  expenses_by_category: "Expenses by type", paid_by_method: "How it was paid", recurring_in: "Regular money in",
+  recurring_out: "Regular money out", estimated_irregular_in: "Other money in (estimate)", phone: "Phone", kind: "Type",
+  estimated_irregular_out: "Other money out (estimate)", monthly_fixed_out: "Regular payments a month",
+  monthly_regular_in: "Regular money in a month", total_of_matched: "Total", matched: "How many", entries: "Entries",
+  baseline: "Without this change", scenario: "With this change", difference_in_end_balance: "Change at the end",
+  difference_in_lowest_balance: "Change at the lowest point", accounts: "Bank accounts added up", error: "Result",
 };
+// kept out of the panel: how the app works inside, not figures from the shop's book
+const HIDDEN = new Set(["chart", "sku", "draft", "note", "weekly_balances", "scheduled", "assumptions", "status", "instruction",
+  "counts", "category_filter", "pay_link", "loaded"]);
+const MAX_LINES = 5;
+
+/** One row of a list ("Reddy Supermart · ₹27,000.00 · INV-102"), money and names only. */
+function line(v: unknown): string {
+  if (v === null || typeof v !== "object") return show(v);
+  if (isMoney(v)) return v.display;
+  const o = v as Record<string, unknown>;
+  const name = o.item ?? o.party ?? o.name ?? o.category ?? o.description ?? o.id;
+  const amount = o.outstanding ?? o.balance ?? o.typical_amount ?? o.amount;
+  const count = o.quantity !== undefined && o.unit !== undefined ? `${o.quantity} ${o.unit}` : null;
+  const text = o.summary ? String(o.summary).split(";")[0] : null;
+  return [text ?? name, count, amount !== undefined ? show(amount) : null, o.invoice].filter(Boolean).map(String).join(" · ");
+}
 
 type Row = { label: string; value: string };
 const isMoney = (v: unknown): v is { display: string } => !!v && typeof v === "object" && "display" in (v as object);
@@ -47,7 +74,10 @@ function show(v: unknown): string {
   if (v === null || v === undefined || v === "") return "—";
   if (typeof v === "boolean") return v ? "Yes" : "No";
   if (isMoney(v)) return v.display;
-  if (Array.isArray(v)) return `${v.length} ${v.length === 1 ? "row" : "rows"}`;
+  if (Array.isArray(v)) {
+    const rest = v.length - MAX_LINES;
+    return [...v.slice(0, MAX_LINES).map(line), ...(rest > 0 ? [t.evidence.more(rest)] : [])].join("\n");
+  }
   if (typeof v === "object") {
     const o = v as Record<string, unknown>;
     if ("date" in o && "type" in o) {
@@ -61,8 +91,8 @@ function show(v: unknown): string {
 
 function rowsOf(output: Record<string, unknown>): Row[] {
   return Object.entries(output)
-    .filter(([k]) => !["chart", "sku", "draft", "note", "weekly_balances", "scheduled", "assumptions"].includes(k))
-    .slice(0, 12)
+    .filter(([k, v]) => !HIDDEN.has(k) && v !== null && v !== "" && !(Array.isArray(v) && v.length === 0))
+    .slice(0, 14)
     .map(([k, v]) => ({ label: KEY_LABELS[k] ?? k.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()), value: show(v) }));
 }
 
@@ -95,7 +125,7 @@ function Content({ question, calls, onClose, hid }: { question?: string; calls: 
       {calls.length === 0 && <p className="meta">{t.evidence.none}</p>}
       {calls.map((c, i) => (
         <div key={i}>
-          <h3>{t.evidence.lookup(i + 1, TOOL_LABELS[c.name] ?? c.name)}</h3>
+          <h3>{t.evidence.lookup(TOOL_LABELS[c.name] ?? "Figures")}</h3>
           <dl>
             {rowsOf(c.output).map((r) => (
               <div key={r.label} style={{ display: "contents" }}>
@@ -103,10 +133,6 @@ function Content({ question, calls, onClose, hid }: { question?: string; calls: 
               </div>
             ))}
           </dl>
-          <details>
-            <summary>{t.evidence.raw}</summary>
-            <pre>{JSON.stringify(c.output, (k, v) => (k === "chart" ? undefined : v), 2)}</pre>
-          </details>
         </div>
       ))}
       {(tch.items.length > 0 || tch.parties.length > 0) && (

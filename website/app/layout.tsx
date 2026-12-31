@@ -1,9 +1,8 @@
 import type { Metadata, Viewport } from "next";
 // DM Sans (variable, with optical sizes) for everything you read, from 14px labels to the
-// display headline; Cabin Sketch (hatched, dusty letters) only for chalk on the board.
+// display headline. The chalk letters on the board are Cabin Sketch, cut down to the characters
+// a page uses (app/fonts, declared in globals.css).
 import "@fontsource-variable/dm-sans/opsz.css";
-import "@fontsource/cabin-sketch/400.css";
-import "@fontsource/cabin-sketch/700.css";
 import "./globals.css";
 
 import { site } from "@/lib/strings";

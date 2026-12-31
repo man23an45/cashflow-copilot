@@ -214,3 +214,16 @@ def test_today_is_indias_day(monkeypatch):
 def test_event_kind():
     assert event_kind("Record ₹15,000 received from Sharma Stores", "") == "happened"
     assert event_kind("Sharma ne 5000 diye", "received ₹5000 from Sharma") == "happened"
+
+
+def test_correction_slip_is_in_hinglish_too():
+    from app.chat.hinglish_out import to_hinglish
+    b = _with(sample_book(), lambda b: L.prepare_cash_sale(b, item="sugar", qty=2, rate=2100))
+    p = ask("last entry cancel karo", b)[1]
+    out = [to_hinglish(x) for x in p.lines]
+    assert p.action == "correction" and all(a != b for a, b in zip(out, p.lines)), out
+
+
+def test_already_low_stock_is_said_as_it_is():
+    p = ask("Sold 3 tins of oil to Gupta at 1650 each")[1]
+    assert "⚠ Sunflower oil is already below its reorder level of 20" in p.lines

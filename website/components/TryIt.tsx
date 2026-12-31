@@ -46,13 +46,20 @@ type Bot = { role: "bot"; text: string; pending?: Pending; lang: Reply;
              state?: "open" | "saving" | "saved" | "cancelled" | "failed"; saved?: string; note?: string };
 type Msg = { role: "user"; text: string } | Bot | { role: "typing" };
 
+/** What the app itself said was wrong ("Not enough stock any more"): safe to show as it is. */
+class Said extends Error {}
+
 async function call<T>(path: string, body?: unknown): Promise<T> {
-  const res = await fetch(`/demo-api${path}`, body === undefined ? undefined : {
-    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body),
-  });
+  // never wait for ever: after 20 seconds the visitor gets their words back and can try again
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), 20_000);
+  const res = await fetch(`/demo-api${path}`, body === undefined ? { signal: ctl.signal } : {
+    method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body), signal: ctl.signal,
+  }).finally(() => clearTimeout(timer));
   if (!res.ok) {
     const detail = await res.json().then((j) => j?.detail).catch(() => null);
-    throw new Error(typeof detail === "string" ? detail : `HTTP ${res.status}`);
+    if (typeof detail === "string" && res.status < 500) throw new Said(detail);
+    throw new Error(`HTTP ${res.status}`);
   }
   return res.json() as Promise<T>;
 }
@@ -61,7 +68,11 @@ export function TryIt({ lang: site_lang = "hi" }: { lang?: Lang }) {
   const en = site(site_lang);
   const t = en.tryit, d = en.demo, p3 = en.phone3d;
   const [lang, setLang] = useState<Reply>(t.replyLang);
-  const [book, setBook] = useState<unknown>(null);
+  const [book, setBookState] = useState<unknown>(null);
+  // the newest copy of the book, and a queue: two quick Confirms must both end up in it
+  const bookNow = useRef<unknown>(null);
+  const lastSave = useRef<Promise<unknown>>(Promise.resolve());
+  const setBook = useCallback((b: unknown) => { bookNow.current = b; setBookState(b); }, []);
   const [statements, setStatements] = useState<{ name: string; text: string }[]>([]);
   const [offline, setOffline] = useState(false);
   const [msgs, setMsgs] = useState<Msg[]>([]);
@@ -80,7 +91,7 @@ export function TryIt({ lang: site_lang = "hi" }: { lang?: Lang }) {
       const [b, s] = await Promise.all([call("/ledger/sample"), call<{ name: string; text: string }>("/sample")]);
       setBook(JSON.parse(freshen(JSON.stringify(b)))); setStatements([{ name: s.name, text: freshen(s.text) }]);
     } catch { setOffline(true); }
-  }, []);
+  }, [setBook]);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => { const el = logRef.current; if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" }); }, [msgs]);
 
@@ -89,18 +100,18 @@ export function TryIt({ lang: site_lang = "hi" }: { lang?: Lang }) {
     if (!q || busy || !book) return;
     touched.current = true; setPicked(q);
     setBusy(true); setError("");
+    setInput((cur) => (cur.trim() === q ? "" : cur));      // a half-typed message is never wiped by an answer
     setMsgs((m) => [...m, { role: "user", text: q }, { role: "typing" }]);
     try {
-      const r = await call<{ reply: string; pending: Pending | null }>("/chat", { message: q, book, statements, free_only: true, lang });
+      const r = await call<{ reply: string; pending: Pending | null }>("/chat", { message: q, book: bookNow.current, statements, free_only: true, lang });
       const text = r.reply.split("\n").filter((l) => !CONFIRM.includes(l.trim())).join("\n");
       setMsgs((m) => [...m.filter((x) => x.role !== "typing"),
         { role: "bot", text, pending: r.pending ?? undefined, state: r.pending ? "open" : undefined, lang }]);
       if (!byItself) setAnnounce(r.pending ? d.slipOpen : text.split("\n")[0].replace(/\*\*/g, "").slice(0, 160));
-      setInput("");
     } catch {
       setMsgs((m) => m.filter((x) => x.role !== "typing").slice(0, -1));
       if (byItself) return;              // nobody asked: stay on the "pick a moment" screen
-      setInput(q);
+      setInput((cur) => cur || q);
       setError(d.error);
     } finally { setBusy(false); }
   }
@@ -111,8 +122,8 @@ export function TryIt({ lang: site_lang = "hi" }: { lang?: Lang }) {
   useEffect(() => {
     const el = panelRef.current;
     if (!el || !book || touched.current) return;
-    const io = new IntersectionObserver(([e]) => {
-      if (!e.isIntersecting) return;
+    const io = new IntersectionObserver((es) => {
+      if (!es[es.length - 1].isIntersecting) return;      // several can arrive at once: the last is now
       io.disconnect();
       if (!touched.current) void first.current(t.situations[0].ask, true);
     }, { threshold: 0.45 });
@@ -125,12 +136,33 @@ export function TryIt({ lang: site_lang = "hi" }: { lang?: Lang }) {
   }
   async function confirm(i: number, pending: Pending, l: Reply) {
     patch(i, { state: "saving" });
+    keepFocus(i);
     try {
-      const r = await call<{ book: unknown; entry: { id: string } }>("/ledger/confirm", { book, pending, lang: l });
-      setBook(r.book);
+      const mine = lastSave.current.then(async () => {
+        const res = await call<{ book: unknown; entry: { id: string } }>("/ledger/confirm", { book: bookNow.current, pending, lang: l });
+        setBook(res.book);
+        return res;
+      });
+      lastSave.current = mine.catch(() => undefined);
+      const r = await mine;
       patch(i, { state: "saved", saved: r.entry.id });
       setAnnounce(l === "hinglish" ? "Save ho gaya" : "Saved");
-    } catch (e) { patch(i, { state: "failed", note: (e as Error).message }); }
+    } catch (e) { patch(i, { state: "failed", note: e instanceof Said ? e.message : d.confirmFailed }); }
+  }
+  function cancel(i: number) { patch(i, { state: "cancelled" }); setAnnounce(d.cancelled); keepFocus(i); }
+  /** the pressed button goes away, so keep the keyboard on the slip it belonged to */
+  function keepFocus(i: number) {
+    requestAnimationFrame(() => logRef.current?.querySelector<HTMLElement>(`[data-slip="${i}"]`)?.focus({ preventScroll: true }));
+  }
+  /** a tapped card on a phone: bring the chat into view, so the answer and Confirm aren't below the screen */
+  function pick(q: string) {
+    if (busy || !book) return;
+    const el = panelRef.current;
+    if (el && el.getBoundingClientRect().bottom > window.innerHeight) {
+      const calm = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+      el.scrollIntoView({ block: el.offsetHeight > window.innerHeight ? "start" : "end", behavior: calm ? "auto" : "smooth" });
+    }
+    void ask(q);
   }
   function submit(e: FormEvent) { e.preventDefault(); void ask(input); }
 
@@ -149,7 +181,7 @@ export function TryIt({ lang: site_lang = "hi" }: { lang?: Lang }) {
         <ul className="try-grid">
           {t.situations.map((s) => (
             <li key={s.ask}>
-              <button type="button" className={`try-card cat-edge-${s.cat}${picked === s.ask ? " is-picked" : ""}`} disabled={busy || !book} onClick={() => void ask(s.ask)}>
+              <button type="button" className={`try-card cat-edge-${s.cat}${picked === s.ask ? " is-picked" : ""}`} aria-disabled={busy || !book} onClick={() => pick(s.ask)}>
                 <span className="try-when"><CatLabel cat={s.cat} lang={site_lang} /> · {s.when}</span>
                 <span className="try-label">{s.label}</span>
                 <span className="try-ask">“{s.ask}”</span>
@@ -159,6 +191,7 @@ export function TryIt({ lang: site_lang = "hi" }: { lang?: Lang }) {
         </ul>
 
         <div className="try-panel" ref={panelRef}>
+          <noscript><p className="try-noscript">{d.noScript} {APP_URL ? <a href={APP_URL}>{d.offlineAction}</a> : null}</p></noscript>
           <div className="try-panel-top">
             <p className="try-panel-title">{t.panel}</p>
             <fieldset className="try-lang">
@@ -187,7 +220,7 @@ export function TryIt({ lang: site_lang = "hi" }: { lang?: Lang }) {
               ) : m.role === "typing" ? (
                 <p key={i} className="app-typing" aria-label={d.sending}><span /><span /><span /></p>
               ) : m.pending ? (
-                <TrySlip key={i} m={m} d={d} p3={p3} onConfirm={() => void confirm(i, m.pending!, m.lang)} onCancel={() => patch(i, { state: "cancelled" })} />
+                <TrySlip key={i} index={i} m={m} d={d} p3={p3} onConfirm={() => void confirm(i, m.pending!, m.lang)} onCancel={() => cancel(i)} />
               ) : (
                 <div key={i} className="app-answer"><span className="sr-only">{d.bot}: </span><Rich lines={m.text.split("\n")} /></div>
               ))}
@@ -206,7 +239,7 @@ export function TryIt({ lang: site_lang = "hi" }: { lang?: Lang }) {
           <div className="try-foot">
             <p className="muted small">{d.footnote}</p>
             {msgs.length > 0 && <button type="button" className="text-link small" disabled={busy}
-                                        onClick={() => { touched.current = true; setPicked(""); setMsgs([]); void load(); }}>{d.reset}</button>}
+                                        onClick={() => { touched.current = true; setPicked(""); setMsgs([]); void load(); document.getElementById("try-input")?.focus({ preventScroll: true }); }}>{d.reset}</button>}
           </div>
         </div>
         </div>
@@ -215,17 +248,18 @@ export function TryIt({ lang: site_lang = "hi" }: { lang?: Lang }) {
   );
 }
 
-function TrySlip({ m, d, p3, onConfirm, onCancel }: { m: Bot; d: Site["demo"]; p3: Site["phone3d"]; onConfirm: () => void; onCancel: () => void }) {
+function TrySlip({ index, m, d, p3, onConfirm, onCancel }: { index: number; m: Bot; d: Site["demo"]; p3: Site["phone3d"]; onConfirm: () => void; onCancel: () => void }) {
   const pnd = m.pending!;
   const rows = slipRows(pnd.lines);
   const state = m.state ?? "open";
   const hi = m.lang === "hinglish";
   return (
-    <div className={`app-slip is-${state}`}>
+    <div className={`app-slip is-${state}`} data-slip={index} tabIndex={-1} role="group" aria-label={TITLES[m.lang][pnd.action] ?? "Entry"}>
       <div className="app-slip-head"><b>{TITLES[m.lang][pnd.action] ?? "Entry"}</b>{state === "open" && <span>{hi ? p3.open : d.slipOpen}</span>}</div>
       <dl>{rows.map((r, i) => "label" in r ? <div key={i}><dt>{r.label}</dt><dd>{r.value}</dd></div> : null)}</dl>
       {rows.filter((r) => "note" in r).map((r, i) => <p key={i} className="app-slip-check">{(r as { note: string }).note}</p>)}
-      {state === "open" && (
+      {state === "failed" && <p className="phone-error" role="alert">{m.note}</p>}
+      {(state === "open" || state === "failed") && (
         <>
           <p className="app-slip-check">{hi ? p3.check : "Check it. Nothing goes in your book until you press Confirm."}</p>
           <div className="app-slip-actions">
@@ -237,7 +271,6 @@ function TrySlip({ m, d, p3, onConfirm, onCancel }: { m: Bot; d: Site["demo"]; p
       {state === "saving" && <p className="app-slip-check" role="status">…</p>}
       {state === "saved" && m.saved && <p className="saved-note">✓ {hi ? "Save ho gaya" : "Saved"}</p>}
       {state === "cancelled" && <p className="app-slip-check">{d.cancelled}</p>}
-      {state === "failed" && <p className="phone-error" role="alert">{m.note}</p>}
     </div>
   );
 }

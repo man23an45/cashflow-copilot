@@ -126,6 +126,17 @@ export function useWorkspace(): Ctx {
   return c;
 }
 
+/** "statement.csv" for a second, different file becomes "statement (2).csv"; the same file keeps its name. */
+function freeName(name: string, text: string, taken: Map<string, string>): string {
+  if (!taken.has(name) || taken.get(name) === text) return name;
+  const dot = name.lastIndexOf(".");
+  const [stem, ext] = dot > 0 ? [name.slice(0, dot), name.slice(dot)] : [name, ""];
+  for (let n = 2; ; n++) {
+    const tryName = `${stem} (${n})${ext}`;
+    if (!taken.has(tryName) || taken.get(tryName) === text) return tryName;
+  }
+}
+
 export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
@@ -286,20 +297,28 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   // ---- book and statements ------------------------------------------------------
   const saveBook = useCallback((b: Book | null) => { setBook(b); if (!signedRef.current) write(BOOK_KEY, b); }, []);
 
+  const statementsRef = useRef<Statement[]>([]);
+  useEffect(() => { statementsRef.current = statements; }, [statements]);
   const onFiles = useCallback(async (files: FileList | null) => {
     if (!files) return;
     setUploading(true);
     setNotice(null);
+    const problems: string[] = [];
+    // banks reuse file names: a different file called the same is kept beside the first, never instead of it
+    const taken = new Map(statementsRef.current.map((x) => [x.name, x.text]));
     for (const file of Array.from(files)) {
       try {
         const st = await parseStatement(file);
+        st.name = freeName(st.name, st.text, taken);
+        taken.set(st.name, st.text);
         if (signedRef.current) await saveStatement(st.name, st.text);   // kept with the shop
         setStatements((l) => [...l.filter((x) => x.name !== st.name), st]);
         setAnnounce(`${st.name}: ${st.imported} transactions added.`);
       } catch (e) {
-        setNotice(`${file.name}: ${(e as Error).message}`);
+        problems.push(`${file.name}: ${(e as Error).message}`);
       }
     }
+    if (problems.length) setNotice(problems.join(" "));
     setUploading(false);
   }, []);
 
@@ -379,6 +398,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const bookRef = useRef<Book | null>(null);
   useEffect(() => { bookRef.current = book; }, [book]);
   const flushing = useRef(false);
+  // Saves go one after another, each on the book the one before it left behind: two Confirms
+  // pressed together must both end up in the book.
+  const lastSave = useRef<Promise<unknown>>(Promise.resolve());
+  const inTurn = useCallback(<T,>(save: () => Promise<T>): Promise<T> => {
+    const mine = lastSave.current.then(save, save);
+    lastSave.current = mine.catch(() => undefined);
+    return mine;
+  }, []);
   const [waitingCount, setWaitingCount] = useState(0);
   const outbox = () => read<Waiting[]>(OUTBOX_KEY, []);
   const keepOutbox = (w: Waiting[]) => { write(OUTBOX_KEY, w); setWaitingCount(w.filter((x) => x.shop === currentShop()).length); };
@@ -391,18 +418,20 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     try {
       for (;;) {
         const next = outbox().find((x) => x.shop === shop);
-        const current = bookRef.current;
-        if (!next || !current) break;
+        if (!next || !bookRef.current) break;
         try {
-          const res = await confirmEntry(current, next.pending);
-          bookRef.current = res.book;
-          saveBook(res.book);
+          const res = await inTurn(async () => {
+            const r = await confirmEntry(bookRef.current!, next.pending);
+            bookRef.current = r.book;
+            saveBook(r.book);
+            return r;
+          });
           setSlipById(next.pending.id, "saved", { savedId: res.entry?.id });
           setAnnounce(res.message);
         } catch (e) {
           if (e instanceof NetworkError) break;                       // still no signal: try again later
           const msg = (e as Error).message;
-          const dup = e instanceof ApiError && e.status === 409 && /already saved|duplicate|pehle hi save/i.test(msg);
+          const dup = e instanceof ApiError && e.status === 409 && /already saved|duplicate|pehle hi save|jaisi lagti hai/i.test(msg);
           setSlipById(next.pending.id, dup ? "duplicate" : "failed", { slipNote: msg });
           setAnnounce(msg);
         }
@@ -410,7 +439,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       }
     } finally { flushing.current = false; }
     refreshOverviewRef.current();
-  }, [saveBook, setSlipById]);
+  }, [saveBook, setSlipById, inTurn]);
 
   const refreshOverviewRef = useRef<() => void>(() => undefined);
   useEffect(() => { refreshOverviewRef.current = refreshOverview; }, [refreshOverview]);
@@ -429,8 +458,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     if (!book) return;
     setSlip(index, "saving");
     try {
-      const res = await confirmEntry(book, pending);
-      saveBook(res.book);
+      const res = await inTurn(async () => {
+        const r = await confirmEntry(bookRef.current ?? book, pending);
+        bookRef.current = r.book;
+        saveBook(r.book);
+        return r;
+      });
       setSlip(index, "saved", { savedId: res.entry?.id });
       setAnnounce(res.message);
     } catch (e) {
@@ -443,7 +476,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         setAnnounce(chatText(settings.replyLang).slip.waitingNote);
         return;
       }
-      if (e instanceof ApiError && e.status === 409 && /already saved|duplicate/i.test(msg)) {
+      if (e instanceof ApiError && e.status === 409 && /already saved|duplicate|pehle hi save|jaisi lagti hai/i.test(msg)) {
         setSlip(index, "duplicate", { slipNote: msg });
         setAnnounce(msg);
         return;
@@ -453,7 +486,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setMessages((m) => [...m, { role: "error", text: `${ct.notSaved} ${msg}` }]);
       setAnnounce(`${ct.notSaved} ${msg}`);
     }
-  }, [book, saveBook, setSlip, settings.replyLang]);
+  }, [book, saveBook, setSlip, settings.replyLang, inTurn]);
 
   const cancel = useCallback((index: number) => {
     setSlip(index, "cancelled");

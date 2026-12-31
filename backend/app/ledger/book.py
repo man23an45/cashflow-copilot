@@ -550,6 +550,12 @@ def _on(d: str | date | None) -> date:
     return day
 
 
+def _low_note(it: Item, now: Decimal) -> str:
+    level = _num(it.reorder_level)
+    return (f"⚠ {it.name} is already below its reorder level of {level}" if now < it.reorder_level
+            else f"⚠ This takes {it.name} below its reorder level of {level}")
+
+
 def _bill(q: Decimal, rate, total, data: dict, unit: str) -> str | None:
     """The bill line for goods with a price: a rate for each, or one total for the lot."""
     if rate not in (None, ""):
@@ -610,7 +616,7 @@ def prepare_sale(book: Book, item: str, qty, customer: str = "", unit: str | Non
              f"Date: {day:%d %b %Y}",
              f"Stock after saving: {_num(now)} → {_num(now - q)} {it.unit}"]
     if now - q < it.reorder_level:
-        lines.append(f"⚠ This takes {it.name} below its reorder level of {_num(it.reorder_level)}")
+        lines.append(_low_note(it, now))
     data = {"sku": it.sku, "qty": str(q), "party": cust.name if cust else "", "date": day.isoformat()}
     if (bill := _bill(q, rate, total, data, it.unit)):
         if not cust:
@@ -754,7 +760,7 @@ def prepare_cash_sale(book: Book, amount=None, item: str = "", qty=None, unit: s
                      + (f" ({_num(q)} × {inr(_amount(rate))})" if amount in (None, "") else ""))
         lines.append(f"Stock after saving: {_num(now)} → {_num(now - q)} {it.unit}")
         if now - q < it.reorder_level:
-            lines.append(f"⚠ This takes {it.name} below its reorder level of {_num(it.reorder_level)}")
+            lines.append(_low_note(it, now))
     else:
         if amount in (None, ""):
             raise LedgerError("How much was the sale? Please give the amount in rupees.")

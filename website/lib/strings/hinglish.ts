@@ -161,6 +161,8 @@ export const hinglish = {
     retry: "Phir se try kijiye",
     reset: "Shuru se",
     error: "Message nahi gaya. Aapne jo likha tha, wo box mein hi hai.",
+    confirmFailed: "Save nahi hua. Connection dekhiye aur phir se Confirm dabaiye.",
+    noScript: "Live demo ke liye JavaScript chahiye, jo is browser mein band hai.",
   },
   day: {
     title: "Dukaan ka ek din",
@@ -264,8 +266,8 @@ export const hinglish = {
     items: [
       { q: "Kya ye free hai?", a: "Ji haan, pilot ke dauraan poori tarah free. Paise wala plan aayega to hum pehle batayenge, aur aap chunenge tabhi shuru hoga." },
       { q: "Khatabook ya Vyapar chhodna padega?", a: "Ji nahi. Unki report upload kijiye, ya roz ka hisaab chat mein likhiye. Shuru mein aap chunte hain ki main khaata kahan rahega, taaki do alag khaate na banein. Cashflow Copilot un sawaalon ka jawab deta hai jo wo apps nahi dete: paisa kahan phansa hai, kisse lena hai, kya mangwana hai." },
-      { q: "Hindi ya Hinglish mein bol sakte hain?", a: "Ji haan. Likhiye, ya mic dabakar boliye: \"Gupta ne 5000 diye\", \"kitni cheeni bachi hai\". English mein bhi chalta hai." },
-      { q: "Galat entry ho gayi to?", a: "Bas likhiye \"last entry cancel karo\". Purani entry mitti nahi, uske saamne ek ulti entry lag jaati hai, taaki hisaab saaf rahe." },
+      { q: "Hindi ya Hinglish mein bol sakte hain?", a: "Ji haan. Likhiye, ya mic dabakar boliye: \"Gupta ne 5000 diye\", \"kitni cheeni bachi hai\". English mein bhi chalta hai. Jawab ki bhasha bhi aap chunte hain." },
+      { q: "Galat entry ho gayi to?", a: "Bas likhiye \"last entry cancel karo\". Purani entry mitayi nahi jaati, uske saamne ek ulti entry lag jaati hai, taaki hisaab saaf rahe." },
       { q: "Mera data kahan rehta hai, kaun dekh sakta hai?", a: "India mein, Mumbai mein. Sirf aap, aur jinhe aap bulate hain (staff ya accountant). Hum na data bechte hain, na ads dikhate hain. Settings mein account delete karenge to sab mit jaata hai." },
       { q: "Staff bhi use kar sakta hai?", a: "Ji haan. Settings se staff ko bulaiye, wo entry kar sakta hai. Accountant ko bulayenge to wo sirf dekh sakte hain." },
       { q: "Kaunsa phone chahiye?", a: "Koi bhi phone jismein browser ho. Koi app download nahi karni. Computer par bhi chalta hai." },
@@ -294,6 +296,8 @@ export const hinglish = {
     verifying: "Khul rahi hai…",
     changeEmail: "Doosra email",
     resend: "Naya code bhejiye",
+    resendIn: (s: number) => `Naya code bhejiye (${s}s mein)`,
+    resent: "Naya code bhej diya hai. Sabse naya email dekhiye.",
     done: "Ho gaya. Aapki dukaan khul rahi hai…",
     doneNoApp: "Aap sign in ho gaye. Is site par abhi app ka link set nahi hai.",
     closedTitle: "Sign-up jaldi khulega",
@@ -309,6 +313,7 @@ export const hinglish = {
       generic: "Maaf kijiye, ye nahi ho paaya. Ek baar phir try kijiye.",
     },
   },
+  notFound: { title: "Ye page yahan nahi hai", body: "Ho sakta hai link purana ho ya galat likha ho.", home: "Home page par jaiye" },
   footer: {
     line: "Cashflow Copilot chhoti dukaanon ko stock, udhaar aur roz ki bikri sambhalne mein madad karta hai, aur unke apne khaate se jawab deta hai.",
     contact: (email: string) => `Sawaal: ${email}`,

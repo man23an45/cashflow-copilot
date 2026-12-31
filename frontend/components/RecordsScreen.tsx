@@ -141,10 +141,10 @@ type Rec = { name: string; category: string; cadence: string; typical_amount: Mo
 function Cash({ r }: { r: Records }) {
   const w = useWorkspace();
   const c = r.cash as null | {
-    position: { balance: Money; as_of: string };
+    position: { balance?: Money; as_of?: string; accounts?: number; error?: string };
     summary: { period: { from: string; to: string }; money_in: Money; money_out: Money; net: Money };
     recurring: { items: Rec[] };
-    forecast: { chart: { date: string; balance: string }[]; min_balance_alert: Money | null; lowest_balance: Money; lowest_on: string };
+    forecast: { chart?: { date: string; balance: string }[]; min_balance_alert: Money | null; lowest_balance: Money; lowest_on: string };
     largest_out: { transactions: Tx[] }; largest_in: { transactions: Tx[] };
   };
   const isSample = w.statements.length === 1 && w.statements[0].name.startsWith("sample-statement");
@@ -180,17 +180,24 @@ function Cash({ r }: { r: Records }) {
       {c && (
         <>
           <div className="group">
-            <div className="section-head"><h3>{t.records.balance}</h3><span className="meta">{day(c.position.as_of)}</span></div>
-            <p className="big-fig" style={{ margin: 0 }}>{c.position.balance.display}</p>
+            <div className="section-head"><h3>{t.records.balance}</h3>
+              {c.position.as_of && <span className="meta">{day(c.position.as_of)}</span>}</div>
+            {/* a UPI list has no balance: say so, never make one up */}
+            {c.position.balance
+              ? <p className="big-fig" style={{ margin: 0 }}>{c.position.balance.display}</p>
+              : <p className="meta" style={{ margin: 0 }}>{c.position.error}</p>}
+            {(c.position.accounts ?? 1) > 1 && <p className="meta" style={{ margin: 0 }}>{t.records.accounts(c.position.accounts!)}</p>}
             <ul className="ledger" style={{ marginTop: "var(--space-2)" }}>
               <li><div className="ledger-row"><span>{t.records.moneyIn}<span className="sub">{day(c.summary.period.from)} – {day(c.summary.period.to)}</span></span><span className="fig">{c.summary.money_in.display}</span></div></li>
               <li><div className="ledger-row"><span>{t.records.moneyOut}</span><span className="fig">{c.summary.money_out.display}</span></div></li>
             </ul>
           </div>
-          <div className="group">
-            <h3>{t.records.forecast}</h3>
-            <ForecastChart points={c.forecast.chart} alert={c.forecast.min_balance_alert ? Number(c.forecast.min_balance_alert.value) : null} />
-          </div>
+          {c.forecast.chart && (
+            <div className="group">
+              <h3>{t.records.forecast}</h3>
+              <ForecastChart points={c.forecast.chart} alert={c.forecast.min_balance_alert ? Number(c.forecast.min_balance_alert.value) : null} />
+            </div>
+          )}
           <div className="group">
             <h3>{t.records.recurring}</h3>
             <ul className="ledger">

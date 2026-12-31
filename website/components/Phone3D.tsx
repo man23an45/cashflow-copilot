@@ -76,7 +76,7 @@ export function Phone3D({ lang = "hi" }: { lang?: Lang }) {
   useEffect(() => {
     const el = stage.current;
     if (!el) return;
-    const io = new IntersectionObserver(([e]) => setAway(!e.isIntersecting));
+    const io = new IntersectionObserver((es) => setAway(!es[es.length - 1].isIntersecting));
     io.observe(el);
     return () => io.disconnect();
   }, []);

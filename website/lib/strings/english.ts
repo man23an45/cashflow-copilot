@@ -155,6 +155,8 @@ export const english: Site = {
     retry: "Try again",
     reset: "Start over",
     error: "That didn't send. What you typed is still in the box.",
+    confirmFailed: "That didn't save. Check your connection and press Confirm again.",
+    noScript: "The live demo needs JavaScript, which is switched off in this browser.",
   },
   day: {
     title: "A day at the shop",
@@ -288,6 +290,8 @@ export const english: Site = {
     verifying: "Opening…",
     changeEmail: "Use another email",
     resend: "Send a new code",
+    resendIn: (s: number) => `Send a new code (in ${s}s)`,
+    resent: "We sent a new code. Use the latest email.",
     done: "Done. Your shop is opening…",
     doneNoApp: "You're signed in. The app link isn't set up on this site yet.",
     closedTitle: "Sign-up opens soon",
@@ -303,6 +307,7 @@ export const english: Site = {
       generic: "Sorry, that didn't work. Please try once more.",
     },
   },
+  notFound: { title: "This page isn't here", body: "The link may be old or mistyped.", home: "Go to the home page" },
   footer: {
     line: "Cashflow Copilot helps small shops keep their stock, udhaar and daily sales, and answers from their own book.",
     contact: (email: string) => `Questions: ${email}`,

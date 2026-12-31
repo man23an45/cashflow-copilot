@@ -81,6 +81,7 @@ export function Composer({ value, onChange, onSubmit, busy, disabled, onFiles, u
               ref={ref}
               rows={rows}
               value={value}
+              maxLength={2000}
               onChange={(e) => onChange(e.target.value)}
               onKeyDown={onKeyDown}
               placeholder={placeholder ?? t.composer.placeholder}

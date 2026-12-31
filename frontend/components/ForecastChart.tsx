@@ -12,15 +12,24 @@ type Point = { date: string; balance: string };
 const H = 200, PAD_L = 56, PAD_R = 12, PAD_T = 16, PAD_B = 28;
 
 function inr(n: number): string {
-  return "₹" + Math.round(n).toLocaleString("en-IN");
+  return (Math.round(n) < 0 ? "-₹" : "₹") + Math.abs(Math.round(n)).toLocaleString("en-IN");
 }
 
-function short(n: number): string {
-  const a = Math.abs(n);
-  if (a >= 1e7) return `₹${(n / 1e7).toFixed(1)}Cr`;
-  if (a >= 1e5) return `₹${(n / 1e5).toFixed(1)}L`;
-  if (a >= 1e3) return `₹${(n / 1e3).toFixed(0)}k`;
-  return `₹${n.toFixed(0)}`;
+/** Axis labels: `more` adds decimals when the plain ones would repeat (₹18k, ₹18k, ₹18k). */
+function short(n: number, more = 0): string {
+  const a = Math.abs(n), sign = n < 0 ? "-" : "";
+  if (a >= 1e7) return `${sign}₹${(a / 1e7).toFixed(1 + more)}Cr`;
+  if (a >= 1e5) return `${sign}₹${(a / 1e5).toFixed(1 + more)}L`;
+  if (a >= 1e3) return `${sign}₹${(a / 1e3).toFixed(more)}k`;
+  return `${sign}₹${a.toFixed(0)}`;
+}
+
+function tickLabels(ticks: number[]): string[] {
+  for (const more of [0, 1, 2]) {
+    const out = ticks.map((v) => short(v, more));
+    if (new Set(out).size === out.length) return out;
+  }
+  return ticks.map(inr);
 }
 
 function day(iso: string): string {
@@ -73,6 +82,7 @@ export function ForecastChart({ points, alert }: { points: Point[]; alert?: numb
   const hx = hover !== null ? x(hover) : 0;
   const tipLeft = hover !== null ? `${(hx / W) * 100}%` : "0";
 
+  const labels = tickLabels(ticks);
   return (
     <figure className="fchart">
       <figcaption>{t.chart.title}</figcaption>
@@ -82,7 +92,7 @@ export function ForecastChart({ points, alert }: { points: Point[]; alert?: numb
           {ticks.map((t, k) => (
             <g key={k}>
               <line x1={PAD_L} x2={W - PAD_R} y1={y(t)} y2={y(t)} className="grid" />
-              <text x={PAD_L - 8} y={y(t) + 4} textAnchor="end" className="axis">{short(t)}</text>
+              <text x={PAD_L - 8} y={y(t) + 4} textAnchor="end" className="axis">{labels[k]}</text>
             </g>
           ))}
           {[0, Math.floor(last / 2), last].map((i) => (

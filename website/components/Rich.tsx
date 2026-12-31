@@ -40,7 +40,7 @@ export function slipRows(lines: string[]): SlipRow[] {
     if (m) return [{ label: m[1] === "received from" ? "From" : "To", value: m[2] }, { label: "Amount", value }];
     const h = label.match(/^(.+) (se payment aaya|ko payment kiya)$/);          // Hinglish replies
     if (h) return [{ label: h[2].startsWith("se") ? "Kisse" : "Kisko", value: h[1] }, { label: "Rakam", value }];
-    if (label === "Maal aaya" || label === "Maal becha") return [{ label: "Item", value }];
+    if (["Maal aaya", "Maal becha", "Goods received", "Goods sold"].includes(label)) return [{ label: "Item", value }];
     return [{ label, value }];
   });
 }

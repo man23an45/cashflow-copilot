@@ -10,7 +10,7 @@ export function pageMetadata(lang: Lang): Metadata {
   return {
     metadataBase: new URL(SITE_URL),
     title: s.meta.title, description: s.meta.description,
-    alternates: { canonical: s.base, languages: { "hi-Latn": "/", en: "/en" } },
+    alternates: { canonical: s.base, languages: { "hi-Latn": "/", en: "/en", "x-default": "/" } },
     openGraph: { type: "website", siteName: s.brand.name, url: s.base, title: s.meta.title, description: s.meta.description,
                  locale: lang === "en" ? "en_IN" : "hi_IN", images: [picture] },
     twitter: { card: "summary_large_image", title: s.meta.title, description: s.meta.description, images: [picture.url] },

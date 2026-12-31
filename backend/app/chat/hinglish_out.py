@@ -162,6 +162,19 @@ MORE_RULES: list[tuple[str, Repl]] = [
      lambda m: "Main sirf wahi regular paise aage kar sakta hoon jo aapke bank statement mein dikhte hain"
                + (f": {m['n']}." if m["n"] else ", aur abhi aise koi nahi dikhe.") + f" Baaki logon ke liye rakam likhiye, jaise {m['x']}"),
     (r"What's the total for all of them\? For example (?P<x>\*\*.+?\*\*)", r"Sabka total kitna hai? Jaise \g<x>"),
+    # the correction slip
+    (r"Cancels: (?P<e>\S+) \((?P<x>.+)\)", r"Cancel hogi: \g<e> (\g<x>)"),
+    (r"Removes from your items: (?P<x>.+)", r"Aapke items se hatega: \g<x>"),
+    (r"Removes from your customers and suppliers: (?P<x>.+)", r"Aapke grahak aur supplier se hatega: \g<x>"),
+    (r"(?P<i>.+) stock after saving: (?P<x>.+)", r"Save karne ke baad \g<i> ka stock: \g<x>"),
+    (r"They owe you \((?P<n>.+)\) after saving: (?P<x>.+)", r"Save karne ke baad \g<n> se lene honge: \g<x>"),
+    (r"You owe them \((?P<n>.+)\) after saving: (?P<x>.+)", r"Save karne ke baad \g<n> ko dene honge: \g<x>"),
+    (r"Sales paid now \(all time\): (?P<x>.+)", r"Turant mili bikri (ab tak ki): \g<x>"),
+    (r"Expenses \(all time\): (?P<x>.+)", r"Kharche (ab tak ke): \g<x>"),
+    (r"Reason: (?P<x>.+)", r"Wajah: \g<x>"),
+    (r"(?P<e>\S+) stays in your records, marked as cancelled\. Nothing is deleted\.",
+     r"\g<e> aapke records mein cancel ke nishaan ke saath rahegi. Kuch mitaya nahi jaata."),
+    (r"⚠ (?P<i>.+) is already below its reorder level of (?P<r>\S+)", r"⚠ \g<i> pehle se reorder level \g<r> se neeche hai"),
     (r"There's no entry to cancel yet\.", "Abhi cancel karne ke liye koi entry nahi hai."),
     (r"I couldn't read any transactions in this file(?P<r> \(the dates or amounts aren't in a form I know\))?\. Please download the statement for a longer period, as CSV or Excel\.",
      lambda m: "Is file mein koi transaction nahi mili" + (" (tareekh ya rakam us roop mein nahi hai jo main padh sakta hoon)" if m["r"] else "")

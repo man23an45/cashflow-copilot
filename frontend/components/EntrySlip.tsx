@@ -46,7 +46,7 @@ export function EntrySlip({ pending, state = "open", note, onConfirm, onCancel, 
   const all = rows(pending.lines, lineTitle.slip.titles[pending.action] ?? "", lineTitle.rows);
   const table = all.filter((r) => "label" in r) as { label: string; value: string }[];
   const notes = all.filter((r) => !("label" in r)) as { warn: boolean; text: string }[];
-  const status = state === "duplicate" ? t.slip.status.saved : t.slip.status[state];
+  const status = t.slip.status[state];
 
   return (
     <section className={`slip is-${state}`} aria-labelledby={`${id}-title`}>

@@ -115,12 +115,12 @@ function Attention({ o }: { o: NonNullable<Overview["attention"]> }) {
   );
 }
 
-function Cash({ c }: { c: Overview["cash"] }) {
+function Cash({ c, noBalance }: { c: Overview["cash"]; noBalance: boolean }) {
   if (!c) {
     return (
       <section className="section" aria-labelledby="cash-h">
         <h2 id="cash-h">{t.today.cash}</h2>
-        <ul className="ledger"><li><Link className="ledger-row" href="/records/cash">{t.today.addStatement} <span aria-hidden="true">→</span></Link></li></ul>
+        <ul className="ledger"><li><Link className="ledger-row" href="/records/cash">{noBalance ? t.today.noBalance : t.today.addStatement} <span aria-hidden="true">→</span></Link></li></ul>
       </section>
     );
   }
@@ -386,7 +386,7 @@ function TodayContent() {
           {o?.counts && (o.counts.items === 0 || o.counts.parties === 0) && <Setup counts={o.counts} />}
           {o?.attention && <Attention o={o.attention} />}
           {o?.today && <SoFar d={o.today} />}
-          {o && <Cash c={o.cash} />}
+          {o && <Cash c={o.cash} noBalance={o.has_statements} />}
           {o?.has_book && <Recent entries={o.recent_entries} />}
           {business.includes("(sample)") && <p className="meta" style={{ margin: 0 }}>{t.today.sample}</p>}
         </div>

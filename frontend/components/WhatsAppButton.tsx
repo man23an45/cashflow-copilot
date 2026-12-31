@@ -10,12 +10,14 @@ export function whatsappLink(text: string, phone?: string | null): string {
   return `https://wa.me/${to}?text=${encodeURIComponent(text)}`;
 }
 
-export function WhatsAppButton({ text, phone, party }: { text: string; phone?: string | null; party?: string }) {
+export function WhatsAppButton({ text, phone, party, words = t.chat }: {
+  text: string; phone?: string | null; party?: string; words?: Pick<typeof t.chat, "whatsapp" | "whatsappTo">;
+}) {
   const direct = Boolean((phone ?? "").replace(/\D/g, "").length >= 10);
   return (
     <a className="btn btn-primary btn-sm" href={whatsappLink(text, phone)} target="_blank" rel="noopener noreferrer"
-       aria-label={direct && party ? t.chat.whatsappTo(party) : t.chat.whatsapp}>
-      {t.chat.whatsapp}
+       aria-label={direct && party ? words.whatsappTo(party) : words.whatsapp}>
+      {words.whatsapp}
     </a>
   );
 }

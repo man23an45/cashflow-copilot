@@ -195,10 +195,11 @@ export function ChatScreen() {
                         </button>
                       )}
                       {draft && <WhatsAppButton text={draft.output.draft as string} phone={draft.output.phone as string | undefined}
-                                                party={draft.output.party as string | undefined} />}
+                                                party={draft.output.party as string | undefined} words={t.chat} />}
                       {draft && <ShareButton text={draft.output.draft as string} label={t.chat.shareReminder} />}
-                      {draft ? <CopyButton text={draft.output.draft as string} label={t.chat.copyReminder} />
-                             : <CopyButton text={plainText(text) || (m.pending?.lines.join("\n") ?? "")} />}
+                      {draft ? <CopyButton text={draft.output.draft as string} label={t.chat.copyReminder} copied={t.chat.copied} failed={t.chat.copyFailed} />
+                             : <CopyButton text={plainText(text) || (m.pending?.lines.join("\n") ?? "")} label={t.chat.copy}
+                                           copied={t.chat.copied} failed={t.chat.copyFailed} />}
                       {(m.outcome === "not_understood" || m.outcome === "out_of_scope") && m.question
                         && w.account.status === "signed" && <HelpItLearn question={m.question} lang={lang} />}
                       {m.mode === "free" && provider !== "rules" && <span className="meta">{t.mode.instant}</span>}
