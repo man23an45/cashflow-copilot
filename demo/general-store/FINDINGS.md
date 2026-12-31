@@ -5,7 +5,8 @@ Status: **fixed** (with a test), **open** (known, not fixed), **by choice** (lef
 
 ## Totals in the live shop "demo shop 1"
 
-Every run must leave these as they are, or write the new ones here with the reason.
+These are the totals after the last day typed into the live shop. They move with each day in `days/`;
+`rehearse.py` prints what they must be. A day's `"live"` field says whether it was typed in: `no`, `partly`, `yes`.
 
 | | |
 |---|---|
@@ -13,6 +14,12 @@ Every run must leave these as they are, or write the new ones here with the reas
 | To collect | ₹1,20,653.25 |
 | To pay suppliers | ₹89,717.60 |
 | Bank balance (statement to 31 Dec 2026) | ₹2,46,130.60 |
+
+## 1 Jan 2027, building the daily simulation (made-up days played in memory only)
+
+| What | Status |
+|---|---|
+| "Sold 3.5 kg of Poha to Flat 105" was refused because a customer is called "Poha Point" | fixed |
 
 ## Run 1: 1 Jan 2027, setting the shop up
 

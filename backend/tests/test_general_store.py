@@ -100,3 +100,16 @@ def test_paying_suppliers_has_its_own_line():
     assert say("NEFT MAHAVIR WHOLESALE") == say("UPI FRESH DAIRY AGENCY") == say("DIWALI STOCK PURCHASE") == "Stock & suppliers"
     assert say("SHARMA TRAVEL AGENCY") == "Travel & transport"
     assert say("NEFT PATEL TRADERS", "500") == "Customer receipts"
+
+
+def test_goods_that_share_a_customers_first_name():
+    from app.ledger.book import parties_in_text
+    b = _book()
+    b.items.append(Item(sku="P", name="Poha", unit="kg", reorder_level=0))
+    b.parties.append(Party(name="Poha Point", kind="customer"))
+    who = lambda t: [p.name for p in parties_in_text(b, t)]  # noqa: E731
+    assert who("Sold 3.5 kg of Poha to Flat 302 on credit at 64 each") == ["Flat 302"]
+    assert who("Flat 302 ko 2 kg poha udhaar diya 64 wala") == ["Flat 302"]
+    assert who("Sold 2 kg poha for cash at 64 each") == [] == who("Sold 2 kg of Poha for cash at 64 each")
+    assert who("Sold 4 kg of Poha to Poha Point on credit at 64 each") == ["Poha Point"]
+    assert who("Poha paid 500") == ["Poha Point"]

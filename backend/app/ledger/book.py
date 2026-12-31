@@ -358,6 +358,9 @@ _BUSINESS = (r"traders?|stores?|sweets?|kirana|electricals?|electronics|agenc(?:
 _JOINED = r"\s*&\s*\w|\s+(?:and|aur|n)\s+(?:sons?|co|company|brothers|bros|daughters?)\b"
 
 
+_COUNTED = re.compile(r"\d\s*(?:[a-z]+\s+)?(?:of\s+)?$")          # "2 kg ", "3 packs of ", "4 "
+
+
 def party_mentions(book: Book, text: str) -> list[tuple[int, int, list[Party]]]:
     """Each place a party is named: (start, end, who it could mean). Full names win over first names."""
     t = text.lower()
@@ -370,11 +373,14 @@ def party_mentions(book: Book, text: str) -> list[tuple[int, int, list[Party]]]:
     out: dict[tuple[int, int], list[Party]] = {}
     for a, b, p in full:
         out.setdefault((a, b), []).append(p)
+    goods = {re.split(r"[^\w]+", i.name.lower().strip())[0] for i in book.items}
     for p in book.parties:
         words = p.name.lower().split()
         for m in re.finditer(rf"(?<!\w){re.escape(words[0])}(?!\w)", t):
             if any(m.start() < y and x < m.end() for x, y, _ in full):
                 continue
+            if words[0] in goods and len(words) > 1 and (full or _COUNTED.search(t[:m.start()])):
+                continue                          # "3 kg of Poha to Flat 105": the goods, not Poha Point
             if re.match(_JOINED, t[m.end():]) and not re.search(r"&|\band\b", p.name.lower()):
                 continue                          # "Gupta & Sons" is not Gupta Kirana either
             nxt = re.match(rf"\s+({_BUSINESS})\b", t[m.end():])

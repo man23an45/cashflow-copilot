@@ -1,6 +1,10 @@
 """Plays the demo shop through the app's own API, in memory, and checks every step against what entries.json expects.
 
-    python demo/general-store/rehearse.py [-v]
+    python demo/general-store/rehearse.py [-v] [--save]
+
+Plays entries.json (typed on 1 Jan 2027), then every day in days/ in order, each with the clock set to the day it was
+typed on. After each day it also asks the app that day's sales and expenses and checks the answer.
+--save writes book.json (the book) and state.json (stock and dues counted by hand) for the other scripts.
 
 Totals are worked out here from entries.json and the CSV files, not with the app's code. Nothing is stored anywhere.
 """
@@ -19,9 +23,20 @@ sys.path.insert(0, str(HERE.parents[1] / "backend"))
 os.environ.setdefault("LEDGER_SECRET", "rehearsal-only-rehearsal-only-rehearsal")
 from fastapi.testclient import TestClient  # noqa: E402
 
+from app import clock  # noqa: E402
 from app.api.main import create_app  # noqa: E402
 
-TODAY = datetime.now(timezone(timedelta(hours=5, minutes=30))).date().isoformat()
+TODAY = "2027-01-01"          # the day entries.json was typed into the live shop
+
+
+class Clock(datetime):
+    """The app reads today's date through app.clock: here it is the day being played."""
+    @classmethod
+    def now(cls, tz=None):
+        return datetime.fromisoformat(TODAY + "T12:00:00").replace(tzinfo=timezone(timedelta(hours=5, minutes=30)))
+
+
+clock.datetime = Clock
 api = TestClient(create_app())
 bad: list[str] = []
 
@@ -46,7 +61,7 @@ for f in ("items.csv", "people.csv"):
 stock = {r["Item"]: D(r["Stock"]) for r in rows("items.csv")}
 due = {r["Name"]: D(r["Old dues"]) for r in rows("people.csv")}
 kind = {r["Name"]: r["Type"] for r in rows("people.csv")}
-spent, sold = defaultdict(D), D(0)
+spent, sold = defaultdict(D), defaultdict(D)       # by day
 done: dict[str, tuple] = {}
 
 
@@ -59,9 +74,44 @@ def apply(x, sign=1):
         due[x["party"]] += amt
     if a in ("payment_in", "payment_out", "sales_return", "purchase_return"):
         due[x["party"]] -= amt
+    day = TODAY if x.get("date") == "today" else x.get("date")
+    if a in ("sell_goods", "cash_sale"):
+        sold[day] += amt
+    if a == "expense":
+        spent[day] += amt
 
 
-for n, e in enumerate(json.loads((HERE / "entries.json").read_text()), 1):
+def rupees(v):
+    """12345.5 -> ₹12,345.50, with Indian commas."""
+    whole, paise = f"{v:.2f}".split(".")
+    head, tail = whole[:-3], whole[-3:]
+    while len(head) > 2:
+        head, tail = head[:-2], head[-2:] + "," + tail
+    return f"₹{head + ',' if head else ''}{tail}.{paise}"
+
+
+def check_day(day):
+    """The app's own answer for the day must be the figures added up here."""
+    d = datetime.fromisoformat(day)
+    for word, ask, total in (("Sales", "sell", sold[day]), ("Expenses", "spend", spent[day])):
+        say = f"How much did I {ask} on {d.day} {d:%b %Y}?"
+        text = post("/api/chat", {"message": say, "book": book, "statements": [], "free_only": True}).get("reply", "")
+        line = next((x for x in text.splitlines() if x.startswith(word + " ") and "after returns" not in x), "")
+        if total and rupees(total) not in line:
+            bad.append(f"{day} {word}: by hand {rupees(total)}, app said: {text[:160]!r}")
+    print(f"{day}: sales {rupees(sold[day])}, expenses {rupees(spent[day])}")
+
+
+typed = [("2027-01-01", None, e) for e in json.loads((HERE / "entries.json").read_text())]
+for f in sorted((HERE / "days").glob("*.json")):
+    one = json.loads(f.read_text())
+    typed += [(one["typed_on"], one["date"], e) for e in one["messages"]]
+
+last = None
+for n, (TODAY, day, e) in enumerate(typed, 1):
+    if last and day != last:
+        check_day(last)
+    last = day
     x = e["expect"]
     r = post("/api/chat", {"message": e["say"], "book": book, "statements": [], "lang": e["lang"], "free_only": True})
     p = r.get("pending")
@@ -105,11 +155,9 @@ for n, e in enumerate(json.loads((HERE / "entries.json").read_text()), 1):
     else:
         apply(x)
         done[x.get("tag", "")] = x
-        if x["action"] == "expense":
-            spent[x["date"][:7]] += D(x["amount"])
-        if x["action"] in ("sell_goods", "cash_sale"):
-            sold += D(x["amount"])
 
+if last:
+    check_day(last)
 rec = post("/api/records", {"book": book, "statements": [], "min_balance": None})
 for s in rec["stock"]:
     if D(s["quantity"].replace(",", "")) != stock[s["item"]]:
@@ -126,4 +174,6 @@ if (D(rec["dues"]["to_collect"]["value"]), D(rec["dues"]["to_pay"]["value"])) !=
 print("\n".join(["", f"{len(bad)} differences:", *bad]) if bad else "Everything matches.")
 if "--save" in sys.argv:
     (HERE / "book.json").write_text(json.dumps(book, ensure_ascii=False))
+    units = {i["name"]: (i["unit"], i["reorder_level"]) for i in book["items"]}
+    (HERE / "state.json").write_text(json.dumps({"stock": stock, "due": due, "kind": kind, "units": units}, default=str, ensure_ascii=False))
 sys.exit(bool(bad))
