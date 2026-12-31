@@ -103,7 +103,11 @@ function settle(messages: Message[], book: Book | null): Message[] {
     return m.pendingState === "saving" || m.pendingState === "saved" || m.pendingState === "waiting" ? { ...m, pendingState: "open" } : m;
   });
 }
+export const OFFLINE_NOTICE = "Can't reach the server right now.";
 /** A failure that says nothing about the entry itself: the same Confirm can be tried again. */
+/** "You saved the same thing a few minutes ago": told by the server's field, whatever language its words are in. */
+const isRepeat = (e: unknown): e is ApiError => e instanceof ApiError && e.status === 409
+  && (!!e.duplicateOf || /already saved|duplicate|pehle hi save|jaisi/i.test(e.message));
 const passing = (e: unknown) => e instanceof ApiError && (e.status >= 500 || [401, 408, 425, 429].includes(e.status));
 
 type Ctx = {
@@ -189,6 +193,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [statements, setStatements] = useState<Statement[]>([]);
   const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState("");
+  const inputRef = useRef("");
+  useEffect(() => { inputRef.current = input; }, [input]);
   const [busy, setBusy] = useState(false);
   const [uploading, setUploading] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -215,7 +221,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   // Removals (New chat, Remove statements) reach the server when their Undo closes. Each one remembers the shop it
   // was pressed in, and runs early if something new is about to be added there, so it can never take that with it.
   const removals = useRef(new Map<"chat" | "statements", { timer: ReturnType<typeof setTimeout>; run: () => Promise<void> }>());
-  const undoOf = useRef<"chat" | "statements" | "book" | null>(null);
+  const undoOf = useRef<"chat" | "statements" | "book" | "draft" | null>(null);
   const runRemoval = useCallback(async (which?: "chat" | "statements") => {
     for (const key of which ? [which] : (["chat", "statements"] as const)) {
       const r = removals.current.get(key);
@@ -228,9 +234,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, []);
   const removeLater = useCallback((key: "chat" | "statements", run: () => Promise<unknown>, failed: () => void) => {
     const go = async () => { await run().catch(failed); };
-    const timer = setTimeout(() => { removals.current.delete(key); void go(); }, 10_500);
-    removals.current.set(key, { timer, run: go });
-    return () => { clearTimeout(timer); removals.current.delete(key); };
+    // while its Undo is still on screen (a pointer or the keyboard can hold it there) nothing is removed yet
+    const due = () => {
+      if (undoOf.current === key) { mine.timer = setTimeout(due, 1000); return; }
+      removals.current.delete(key); void go();
+    };
+    const mine = { timer: setTimeout(due, 10_500), run: go };
+    removals.current.set(key, mine);
+    return () => { clearTimeout(mine.timer); removals.current.delete(key); };
   }, []);
   /** leaving a shop (or the guest view): nothing of it may follow into the next one */
   const clearScreen = useCallback(() => {
@@ -341,7 +352,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     setInput(read<string>(DRAFT_KEY, "", "session"));
     setSettings((s) => ({ ...s, ...read<Partial<Settings>>(SETTINGS_KEY, {}) }));
     health().then((h) => { setProvider(h.provider); setHybrid(!!h.hybrid); })
-      .catch(() => setNotice("Can't reach the server right now."));
+      .catch(() => setNotice(OFFLINE_NOTICE));
     if (!accountsEnabled) { loadGuest(); return; }
     const sb = getSupabase();
     // a sign-in that ran out mid-use: renew it once and carry on; only then ask to sign in again
@@ -457,8 +468,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         problems.push(`${file.name}: ${(e as Error).message}`);
       }
     }
-    if (problems.length) setNotice(problems.join(" "));
-    if (added.length) { setDone(added.join(" ")); setAnnounce(added.join(" ")); }
+    // a problem is said in full where it can be read; the short "added" line never covers it
+    if (problems.length) { setDone(null); setNotice([...problems, ...added].join(" ")); }
+    else if (added.length) { setDone(added.join(" ")); setAnnounce(added.join(" ")); }
     setUploading(false);
   }, [runRemoval]);
 
@@ -471,7 +483,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       const st = await parseStatement(new File([s.text], s.name, { type: "text/csv" }));
       if (signedRef.current) await saveStatement(st.name, st.text);
       setStatements([st]);
-      setAnnounce(`Sample statement added: ${st.imported} transactions.`);
+      const line = `Sample statement added: ${st.imported} transactions.`;
+      setDone(line); setAnnounce(line);
     } catch (e) {
       setNotice((e as Error).message);
     }
@@ -497,8 +510,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     const at = signedHere();
     const cancel = signedRef.current && at ? removeLater("chat", () => clearChat(at), () => undefined) : () => {};
     undoOf.current = "chat";
-    setUndo({ message: t.chat.newConversation, undo: () => { cancel(); setMessages(settle(before, bookRef.current)); } });
-  }, [messages, removeLater]);
+    setUndo({ message: chatText(settings.replyLang).chat.newConversation, undo: () => {
+      cancel();
+      const back = settle(before, bookRef.current), last = back.at(-1);
+      // a question whose answer was still on its way comes back with Retry
+      setMessages(last?.role === "user" ? [...back, { role: "error", text: chatText(settings.replyLang).chat.couldNotAnswer, retry: last.text }] : back);
+    } });
+  }, [messages, removeLater, settings.replyLang]);
 
   const resetBook = useCallback(async () => {
     const before = book;
@@ -580,7 +598,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         } catch (e) {
           if (e instanceof NetworkError || passing(e)) break;         // still no signal, or the server is busy: keep it, try later
           const msg = (e as Error).message;
-          const dup = e instanceof ApiError && e.status === 409 && /already saved|duplicate|pehle hi save|jaisi lagti hai/i.test(msg);
+          const dup = isRepeat(e);
           setSlipById(next.pending.id, dup ? "duplicate" : "failed", { slipNote: msg, againOf: dup ? (e as ApiError).duplicateOf : undefined });
           setAnnounce(msg);
         }
@@ -615,6 +633,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       });
       setSlipById(pending.id, "saved", { savedId: res.entry?.id });
       setAnnounce(res.message);
+      if (!window.matchMedia("(prefers-reduced-motion: reduce)").matches) navigator.vibrate?.(12);   // one light tick in the hand, only after a real save
     } catch (e) {
       const msg = (e as Error).message;
       if (e instanceof NetworkError) {
@@ -633,7 +652,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         setAnnounce(chatText(settings.replyLang).slip.saved);
         return;
       }
-      if (e instanceof ApiError && e.status === 409 && /already saved|duplicate|pehle hi save|jaisi lagti hai/i.test(msg)) {
+      if (isRepeat(e)) {
         setSlipById(pending.id, "duplicate", { slipNote: msg, againOf: e.duplicateOf });
         setAnnounce(msg);
         return;
@@ -653,12 +672,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   const cancel = useCallback((index: number) => {
     setSlip(index, "cancelled");
+    const was = messagesRef.current[index];
+    const words = chatText(settings.replyLang);
     if (signedRef.current) {
       const m = messagesRef.current[index];
       if (m?.role === "assistant" && m.pending)
         write(CANCELLED_KEY, [...list<string>(read<unknown>(CANCELLED_KEY, [])), m.pending.id].slice(-200));
     }
-    setAnnounce(chatText(settings.replyLang).chat.cancelled);
+    setAnnounce(was?.role === "assistant" && was.pending?.action === "correction" ? words.slip.keptNote : words.chat.cancelled);
   }, [setSlip, settings.replyLang]);
 
   const goToChat = useCallback(() => {
@@ -667,10 +688,15 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   /** Put a question in the composer (not sent) and open Chat. */
   const prefill = useCallback((q: string) => {
+    const typed = inputRef.current;
+    if (typed.trim() && typed.trim() !== q.trim()) {      // something was half typed: one tap brings it back
+      undoOf.current = "draft";
+      setUndo({ message: chatText(settings.replyLang).chat.draftReplaced, undo: () => setInput(typed) });
+    }
     setInput(q);
     setFocusComposer((n) => n + 1);
     goToChat();
-  }, [goToChat]);
+  }, [goToChat, settings.replyLang]);
 
   const viaRef = useRef<"typed" | "voice">("typed");
   const markVoice = useCallback(() => { viaRef.current = "voice"; }, []);
@@ -710,7 +736,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     } catch (e) {
       // the question stays in the conversation with Retry, so nothing typed is lost
       if (mine !== chatNo.current) return;
-      const msg = `${ct.couldNotAnswer} ${(e as Error).message}`;
+      const msg = `${ct.couldNotAnswer} ${e instanceof NetworkError ? ct.offline : (e as Error).message}`;
       setMessages((m) => [...m, { role: "error", text: msg, retry: q }]);
       setAnnounce(msg);
     } finally {

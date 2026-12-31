@@ -8,6 +8,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
+import { chatText } from "@/lib/strings/hi";
 import { DoneToast, UndoToast } from "@/components/UndoToast";
 import { useWarmTabs } from "@/lib/shopData";
 import { t } from "@/lib/strings/en";
@@ -34,7 +35,7 @@ function NavPanel({ onNavigate, className, closeSlot }: { onNavigate?: () => voi
     <aside className={`nav-panel ${className ?? ""}`} aria-label={t.app.name}>
       {closeSlot}
       <div className="nav-brand">
-        <p className="name">{t.app.name}</p>
+        <p className="name brand-row"><span className="brand-coin" aria-hidden="true">₹</span>{t.app.name}</p>
         {book && <p className="meta">{book.business}</p>}
       </div>
       <nav aria-label={t.nav.label}>
@@ -78,7 +79,7 @@ function QuickNav({ onMenu }: { onMenu: () => void }) {
   const lit = aim ? NAV.findIndex((n) => n.href === aim) : at;
   return (
     <div className="quick-nav" style={{ "--at": lit } as CSSProperties}>
-      <button type="button" className="quick-menu" aria-label={t.nav.menu} aria-haspopup="dialog" onClick={onMenu}>
+      <button type="button" className="quick-menu" aria-label={t.nav.menu} title={t.nav.menu} aria-haspopup="dialog" onClick={onMenu}>
         <Menu aria-hidden="true" />
       </button>
       <nav aria-label={t.nav.quick}>
@@ -104,7 +105,7 @@ function QuickNav({ onMenu }: { onMenu: () => void }) {
 
 export function AppShell({ children }: { children: ReactNode }) {
   const path = usePathname();
-  const { lowCount, announce, undo, closeUndo, done, closeDone } = useWorkspace();
+  const { lowCount, announce, undo, closeUndo, done, closeDone, settings } = useWorkspace();
   const drawerRef = useRef<HTMLDialogElement>(null);
   const menuRef = useRef<HTMLButtonElement>(null);
   useVisibleHeight();
@@ -133,8 +134,8 @@ export function AppShell({ children }: { children: ReactNode }) {
               onClick={(e) => { if (e.target === drawerRef.current) closeDrawer(); }}>
         <NavPanel onNavigate={() => drawerRef.current?.close()}
                   closeSlot={(
-                    <button type="button" className="btn btn-secondary btn-sm drawer-close" onClick={closeDrawer}>
-                      <X aria-hidden="true" width={18} height={18} /> {t.nav.close}
+                    <button type="button" className="icon-round drawer-close" onClick={closeDrawer} aria-label={t.nav.close} title={t.nav.close}>
+                      <X aria-hidden="true" />
                     </button>
                   )} />
       </dialog>
@@ -143,7 +144,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <QuickNav onMenu={openDrawer} />
 
       <div className="sr-only" role="status" aria-live="polite">{announce}</div>
-      <UndoToast item={undo} onClose={closeUndo} />
+      <UndoToast item={undo} onClose={closeUndo} label={chatText(settings.replyLang).undo} />
       {!undo && <DoneToast text={done} onClose={closeDone} />}
     </div>
   );

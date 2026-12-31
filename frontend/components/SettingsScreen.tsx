@@ -8,7 +8,7 @@ import { DELETED_KEY, DeleteAccount } from "@/components/DeleteAccount";
 import { BooksSetup } from "@/components/BooksSetup";
 import { FeedbackBox } from "@/components/FeedbackBox";
 import Link from "next/link";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 
 import { accountsEnabled } from "@/lib/supabase";
 
@@ -35,6 +35,7 @@ function UpiField() {
     try {
       await w.setBooks({ software: w.book?.setup?.software ?? "none", mode: w.book?.setup?.mode ?? "copilot", upi_id: clean || null });
       setMsg(clean ? s.saved : s.removed);
+      stay("upi");
     } catch (e) { setErr((e as Error).message); }
   }
 
@@ -54,6 +55,38 @@ function UpiField() {
     </form>
   );
 }
+
+/** One group of settings: its name on the left of a wide screen, above it on a phone. */
+function Group({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+  return (
+    <section className="settings-group" aria-labelledby={id}>
+      <h2 id={id}>{title}</h2>
+      <div className="settings-fields">{children}</div>
+    </section>
+  );
+}
+
+/** A short either/or choice as a pair of pills (real radios inside, so keys and screen readers work as usual). */
+function Pills<V extends string>({ name, legend, value, options, help, onPick }: {
+  name: string; legend: string; value: V; options: (readonly [V, string])[]; help?: string; onPick: (v: V) => void;
+}) {
+  return (
+    <fieldset className="field choice-pills">
+      <legend>{legend}</legend>
+      {options.map(([v, label]) => (
+        <label key={v} className="radio">
+          <input type="radio" name={name} value={v} checked={value === v} onChange={() => onPick(v)}
+                 aria-describedby={help ? `${name}-help` : undefined} />
+          {label}
+        </label>
+      ))}
+      {help && <span id={`${name}-help`} className="meta">{help}</span>}
+    </fieldset>
+  );
+}
+
+/** Save switches itself off once it has worked: a computer's keyboard goes back to the field (a phone's would pop up). */
+const stay = (id: string) => { if (window.matchMedia("(pointer: fine)").matches) document.getElementById(id)?.focus(); };
 
 export function SettingsScreen() {
   const w = useWorkspace();
@@ -94,8 +127,7 @@ export function SettingsScreen() {
 
           {w.account.status === "loading" && <p className="meta" role="status">{t.today.loading}</p>}
           {w.account.status !== "loading" && (w.account.status === "signed" || accountsEnabled) && (
-            <section className="field" aria-labelledby="acct-h">
-              <h2 id="acct-h" style={{ margin: 0, fontSize: "var(--text-section)" }}>{t.account.title}</h2>
+            <Group id="acct-h" title={t.settings.groups.account}><div className="field">
               {w.account.status === "signed" ? (
                 <>
                   <span>{t.account.signedInAs(w.account.email)}</span>
@@ -120,18 +152,13 @@ export function SettingsScreen() {
                   <div className="field-row"><Link className="btn btn-secondary" href="/signin">{t.account.signIn}</Link></div>
                 </>
               )}
-            </section>
+            </div></Group>
           )}
 
-          <PeopleSettings />
-
-          {w.account.status !== "loading" && (
-            <section className="field" aria-label="Where you keep your books"><BooksSetup level={2} /></section>
-          )}
-
+          <Group id="grp-shop" title={t.settings.groups.shop}>
           {(w.account.status === "guest" || (w.account.status === "signed" && w.account.role === "owner")) && (
           <form className="field" onSubmit={(e) => { e.preventDefault(); setNameError("");
-            w.setBusinessName(name).then(() => setSavedName(true)).catch((err: Error) => setNameError(err.message)); }}>
+            w.setBusinessName(name).then(() => { setSavedName(true); stay("biz"); }).catch((err: Error) => setNameError(err.message)); }}>
             <label htmlFor="biz">{t.settings.business}</label>
             <div className="field-row">
               <input id="biz" type="text" value={name} maxLength={80} aria-describedby="biz-help"
@@ -145,42 +172,19 @@ export function SettingsScreen() {
           )}
 
           {w.canChangeBooks && w.book && <UpiField />}
+          </Group>
 
-          <fieldset className="field">
-            <legend>{t.settings.theme}</legend>
-            {themes.map(([v, label]) => (
-              <label key={v} className="radio">
-                <input type="radio" name="theme" value={v} checked={w.settings.theme === v} onChange={() => w.updateSettings({ theme: v })} />
-                {label}
-              </label>
-            ))}
-          </fieldset>
+          <PeopleSettings />
 
-          <fieldset className="field">
-            <legend>Reply language</legend>
-            {([["en", "English"], ["hinglish", "Hinglish"]] as const).map(([v, label]) => (
-              <label key={v} className="radio">
-                <input type="radio" name="reply" value={v} checked={(w.settings.replyLang ?? "en") === v}
-                       onChange={() => w.updateSettings({ replyLang: v })} aria-describedby="reply-help" />
-                {label}
-              </label>
-            ))}
-            <span id="reply-help" className="meta">The bot&apos;s answers and entry slips in Chat, in simple, respectful Hinglish
-              (&ldquo;aap&rdquo;). Figures stay exactly the same. Your book, exports and the CA&apos;s files stay in English.</span>
-          </fieldset>
+          <Group id="grp-look" title={t.settings.groups.look}>
+            <Pills name="reply" legend={t.settings.replyLang} value={w.settings.replyLang ?? "en"} help={t.settings.replyHelp}
+                   options={[["en", "English"], ["hinglish", "Hinglish"]]} onPick={(v) => w.updateSettings({ replyLang: v })} />
+            <Pills name="voice" legend={t.voice.setting} value={w.settings.voiceLang ?? "en-IN"} help={t.voice.help}
+                   options={[["en-IN", t.voice.english], ["hi-IN", t.voice.hindi]]} onPick={(v) => w.updateSettings({ voiceLang: v })} />
+            <Pills name="theme" legend={t.settings.theme} value={w.settings.theme} options={themes} onPick={(v) => w.updateSettings({ theme: v })} />
+          </Group>
 
-          <fieldset className="field">
-            <legend>{t.voice.setting}</legend>
-            {([["en-IN", t.voice.english], ["hi-IN", t.voice.hindi]] as const).map(([v, label]) => (
-              <label key={v} className="radio">
-                <input type="radio" name="voice" value={v} checked={(w.settings.voiceLang ?? "en-IN") === v}
-                       onChange={() => w.updateSettings({ voiceLang: v })} aria-describedby="voice-help" />
-                {label}
-              </label>
-            ))}
-            <span id="voice-help" className="meta">{t.voice.help}</span>
-          </fieldset>
-
+          <Group id="grp-alerts" title={t.settings.groups.alerts}>
           <form id="alert" className="field" onSubmit={(e) => {
             e.preventDefault();
             const clean = alert.replace(/[,₹\s]/g, "");
@@ -188,27 +192,34 @@ export function SettingsScreen() {
             if (n !== null && (!/^\d{1,11}(\.\d{1,2})?$/.test(clean) || !Number.isFinite(n))) { setAlertError(t.settings.alertBad); return; }
             w.updateSettings({ minBalance: n });
             setSavedAlert(true);
+            stay("alert-in");
           }}>
             <label htmlFor="alert-in">{t.settings.alert} (₹)</label>
             <div className="field-row">
               <input id="alert-in" type="text" inputMode="numeric" value={alert} placeholder={t.settings.alertPlaceholder}
                      aria-describedby="alert-help alert-err" aria-invalid={alertError ? true : undefined}
                      onChange={(e) => { setAlert(e.target.value); setSavedAlert(false); setAlertError(""); }} />
-              <button type="submit" className="btn btn-secondary">{t.settings.save}</button>
+              <button type="submit" className="btn btn-secondary" disabled={alert.replace(/[,₹\s]/g, "") === (w.settings.minBalance === null ? "" : String(w.settings.minBalance))}>{t.settings.save}</button>
             </div>
             <span id="alert-help" className="meta">{t.settings.alertHelp}</span>
             <span id="alert-err" className="status-error" role="alert">{alertError}</span>
             <span className="meta" role="status">{savedAlert ? t.settings.saved : ""}</span>
           </form>
+          </Group>
 
+          {w.account.status !== "loading" && (
+            <Group id="grp-books" title={t.settings.groups.books}><BooksSetup /></Group>
+          )}
+
+          <Group id="grp-data" title={t.settings.groups.data}>
           <div className="field">
-            <span style={{ fontWeight: "var(--weight-strong)" }}>{t.settings.ai}</span>
+            <span className="field-name">{t.settings.ai}</span>
             {w.badge && <span className={`badge${w.provider === "rules" ? "" : " ai"}`}>{w.badge}</span>}
             <span className="meta">{t.settings.aiHelp}</span>
           </div>
 
           <div className="field">
-            <span style={{ fontWeight: "var(--weight-strong)" }}>{t.settings.data}</span>
+            <span className="field-name">{t.settings.data}</span>
             <span className="meta">{w.account.status === "signed" ? t.footer.signed : t.footer.device}</span>
             <div className="field-row">
               <button type="button" className="btn btn-secondary" onClick={exportData} disabled={!w.book}>{t.settings.export}</button>
@@ -219,12 +230,13 @@ export function SettingsScreen() {
           </div>
 
           <div className="field">
-            <span style={{ fontWeight: "var(--weight-strong)" }}>{t.settings.help}</span>
+            <span className="field-name">{t.settings.help}</span>
             <span className="meta">{t.settings.helpText} <a href={`mailto:${SUPPORT_EMAIL}`}>{SUPPORT_EMAIL}</a></span>
             <span className="meta"><Link href="/privacy">{t.settings.privacy}</Link> · <Link href="/terms">{t.settings.terms}</Link></span>
           </div>
 
           <FeedbackBox />
+          </Group>
         </div>
       </main>
     </div>

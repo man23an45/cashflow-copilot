@@ -342,6 +342,9 @@ _BUSINESS = (r"traders?|stores?|sweets?|kirana|electricals?|electronics|agenc(?:
              r"supermart|provisions?|general|trading|wholesalers?|foods?|medicals?|hardware|bakery|dairy|co|company|"
              r"sons|textiles?|garments?|agro|industries|bhandar|emporium|supermarket")
 
+# "Gupta & Sons", "Patel and Co": one business, not Gupta or Patel. "Sharma and Gupta" stays two people.
+_JOINED = r"\s*&\s*\w|\s+(?:and|aur|n)\s+(?:sons?|co|company|brothers|bros|daughters?)\b"
+
 
 def party_mentions(book: Book, text: str) -> list[tuple[int, int, list[Party]]]:
     """Each place a party is named: (start, end, who it could mean). Full names win over first names."""
@@ -360,6 +363,8 @@ def party_mentions(book: Book, text: str) -> list[tuple[int, int, list[Party]]]:
         for m in re.finditer(rf"(?<!\w){re.escape(words[0])}(?!\w)", t):
             if any(m.start() < y and x < m.end() for x, y, _ in full):
                 continue
+            if re.match(_JOINED, t[m.end():]) and not re.search(r"&|\band\b", p.name.lower()):
+                continue                          # "Gupta & Sons" is not Gupta Kirana either
             nxt = re.match(rf"\s+({_BUSINESS})\b", t[m.end():])
             if nxt and nxt.group(1) not in words and SequenceMatcher(None, " ".join(words), words[0] + " " + nxt.group(1)).ratio() < 0.88:
                 continue                          # "Gupta Traders" is not Gupta Kirana

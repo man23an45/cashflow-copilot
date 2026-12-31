@@ -8,15 +8,21 @@ import Link from "next/link";
 import { useEffect, useState } from "react";
 
 import { Gate } from "@/components/AccountGate";
+import { Amount } from "@/components/Amount";
 import { BooksSetup, booksAlreadyChosen, markBooksAsked } from "@/components/BooksSetup";
 import { Composer } from "@/components/Composer";
 import { MorningBrief } from "@/components/MorningBrief";
+import { SkeletonRows } from "@/components/SkeletonRows";
+import { Suggestions } from "@/components/Suggestions";
 import type { Overview } from "@/lib/api";
 import { t } from "@/lib/strings/en";
+import { chatText } from "@/lib/strings/hi";
+import { CHECK_JOBS, lines, RECORD_JOBS } from "@/lib/suggest";
+import { daysSince } from "@/lib/dates";
 import { useWorkspace } from "@/lib/workspace";
 
-const day = (iso: string) => new Date(iso + (iso.length === 10 ? "T00:00:00" : "")).toLocaleDateString("en-IN", { day: "numeric", month: "short" });
-const when = (iso: string) => new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+const day = (iso: string) => new Date(iso + (iso.length === 10 ? "T00:00:00" : "")).toLocaleDateString("en-IN", { day: "numeric", month: "short" }).replace("Sept", "Sep");
+const when = (iso: string) => new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }).replace("Sept", "Sep");
 
 /** Sparkline path: scales the backend's daily balances into the box (display only). */
 function spark(points: { balance: string }[], w = 320, h = 56) {
@@ -73,18 +79,18 @@ function Attention({ o }: { o: NonNullable<Overview["attention"]> }) {
                     {d.to_collect_overdue_count ? t.today.overdue(d.to_collect_overdue.display, d.to_collect_overdue_count, "invoice") : t.today.noneOverdue}
                   </span>
                 </span>
-                <span className="fig">{d.to_collect.display}</span>
+                <span className="fig"><Amount>{d.to_collect.display}</Amount></span>
               </button>
             </li>
             <li>
-              <div className="ledger-row">
+              <Link className="ledger-row" href="/records/parties">
                 <span>{t.today.toPay}
                   <span className={`sub${d.to_pay_overdue_count ? " low" : ""}`}>
                     {d.to_pay_overdue_count ? t.today.overdue(d.to_pay_overdue.display, d.to_pay_overdue_count, "bill") : t.today.noneOverdue}
                   </span>
                 </span>
-                <span className="fig">{d.to_pay.display}</span>
-              </div>
+                <span className="fig"><Amount>{d.to_pay.display}</Amount></span>
+              </Link>
             </li>
           </ul>
           <Link href="/records/parties" className="btn-link" style={{ alignSelf: "flex-start" }}>{t.today.seeUnpaid}</Link>
@@ -121,25 +127,27 @@ function Cash({ c, noBalance }: { c: Overview["cash"]; noBalance: boolean }) {
     return (
       <section className="section" aria-labelledby="cash-h">
         <h2 id="cash-h">{t.today.cash}</h2>
-        <ul className="ledger"><li><Link className="ledger-row" href="/records/cash">{noBalance ? t.today.noBalance : t.today.addStatement} <span aria-hidden="true">→</span></Link></li></ul>
+        <ul className="ledger"><li><Link className="ledger-row" href="/records/cash">{noBalance ? t.today.noBalance : t.today.addStatement}</Link></li></ul>
       </section>
     );
   }
   const s = spark(c.chart);
+  const old = daysSince(c.balance_on);
+  const span = old > 7 ? `${t.records.after30(day(c.balance_on))}:` : t.today.next30;
   return (
     <section className="section" aria-labelledby="cash-h">
       <h2 id="cash-h">{t.today.cash}</h2>
       <div className="section-head">
         <span className="secondary">{t.today.balanceOn(day(c.balance_on))}</span>
-        <span className="big-fig">{c.balance.display}</span>
+        <span className="big-fig"><Amount>{c.balance.display}</Amount></span>
       </div>
-      <svg className="spark" viewBox={`-6 0 ${s.w + 12} ${s.h}`} preserveAspectRatio="none" role="img"
-           aria-label={`${t.today.next30} ${t.today.lowest} ${c.lowest_balance.display} ${t.today.around} ${day(c.lowest_on)}, ${c.end_balance.display}`}>
+      <div className="spark-box"><svg className="spark" viewBox={`0 0 ${s.w} ${s.h}`} preserveAspectRatio="none" role="img"
+           aria-label={`${span} ${t.today.lowest} ${c.lowest_balance.display} ${t.today.around} ${day(c.lowest_on)}, ${c.end_balance.display}`}>
         <path d={s.d} />
-        <circle cx={s.low[0]} cy={s.low[1]} r="4" />
       </svg>
+      <span className="spark-low" aria-hidden="true" style={{ left: `${(s.low[0] / s.w) * 100}%`, top: `${(s.low[1] / s.h) * 100}%` }} /></div>
       <p style={{ margin: 0 }}>
-        {t.today.next30} {t.today.lowest} <strong className="num">{c.lowest_balance.display}</strong> {t.today.around} {day(c.lowest_on)},{" "}
+        {span} {t.today.lowest} <strong className="num">{c.lowest_balance.display}</strong> {t.today.around} {day(c.lowest_on)},{" "}
         {t.today.then} <span className="num">{c.end_balance.display}</span>.
       </p>
       {c.goes_negative && <p className="status-error" style={{ margin: 0 }}>{t.today.goesNegative}</p>}
@@ -147,8 +155,7 @@ function Cash({ c, noBalance }: { c: Overview["cash"]; noBalance: boolean }) {
         <p className="status-warning" style={{ margin: 0 }}>{t.today.belowAlert(c.min_balance_alert.display, day(c.first_breach_on))}</p>
       )}
       <p className="meta" style={{ margin: 0 }}>
-        {t.today.estimate} · <Link href="/records/cash">{t.records.cash}</Link>
-        {!c.min_balance_alert && <> · <Link href="/settings#alert">{t.today.setAlert}</Link></>}
+        {t.today.estimate} · <Link href="/records/cash">{t.records.cash}</Link>{!c.min_balance_alert && <> ·{" "}<Link href="/settings#alert">{t.today.setAlert}</Link></>}
       </p>
     </section>
   );
@@ -174,20 +181,20 @@ function SoFar({ d }: { d: NonNullable<Overview["today"]> }) {
           <li>
             <button type="button" className="ledger-row" onClick={() => prefill(t.ask.salesToday)}>
               <span>{t.today.sales}<span className="sub">{t.today.paidNow(d.sales_paid_now.display)} · {t.today.onCredit(d.sales_on_credit.display)}</span></span>
-              <span className="fig">{d.sales_total.display}</span>
+              <span className="fig"><Amount>{d.sales_total.display}</Amount></span>
             </button>
           </li>
           <li>
             <button type="button" className="ledger-row" onClick={() => prefill(t.ask.expensesToday)}>
               <span>{t.today.expenses}</span>
-              <span className="fig">{d.expenses_total.display}</span>
+              <span className="fig"><Amount>{d.expenses_total.display}</Amount></span>
             </button>
           </li>
           {!!d.counts.returns && d.returned_total && d.sales_after_returns && (
             <li>
               <button type="button" className="ledger-row" onClick={() => prefill(t.ask.salesToday)}>
                 <span>{t.today.returned}<span className="sub">{t.today.afterReturns(d.sales_after_returns.display)}</span></span>
-                <span className="fig">{d.returned_total.display}</span>
+                <span className="fig"><Amount>{d.returned_total.display}</Amount></span>
               </button>
             </li>
           )}
@@ -195,7 +202,7 @@ function SoFar({ d }: { d: NonNullable<Overview["today"]> }) {
             <li>
               <button type="button" className="ledger-row" onClick={() => prefill(t.ask.expensesToday)}>
                 <span>{t.today.takenHome}<span className="sub">{t.today.notExpense}</span></span>
-                <span className="fig">{d.taken_home.display}</span>
+                <span className="fig"><Amount>{d.taken_home.display}</Amount></span>
               </button>
             </li>
           )}
@@ -299,8 +306,9 @@ function TodayContent() {
   const w = useWorkspace();
   const o = w.overview;
   const business = o?.business ?? w.book?.business ?? "";
-  const today = new Date().toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
+  const today = new Date().toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric" }).replace("Sept", "Sep");
 
+  const words = chatText(w.settings.replyLang).composer;
   const mirror = w.book?.setup?.mode === "mirror";     // the shop's other app is the main book: nothing is recorded here
 
   return (
@@ -309,35 +317,17 @@ function TodayContent() {
         <div className="page-inner">
           <section className="section" aria-labelledby="today-h">
             <div>
-              <p className="meta" style={{ margin: 0 }}>{today}</p>
+              <p className="brace-label"><i aria-hidden="true">{"{"}</i>{today}<i aria-hidden="true">{"}"}</i></p>
               <h1 id="today-h" className="page-title">{business ? t.today.namaste(business) : t.today.title}</h1>
             </div>
             <div className="today-composer">
               <Composer id="today-question" value={w.input} onChange={w.setInput} onSubmit={() => void w.ask(w.input)}
-                        busy={w.busy} rows={2} onFiles={(f) => void w.onFiles(f)} uploading={w.uploading} />
+                        busy={w.busy} rows={2} placeholder={words.placeholder} hint={words.hint} onFiles={(f) => void w.onFiles(f)} uploading={w.uploading} />
             </div>
             {w.notice && <p className="status-error" role="alert" style={{ margin: 0 }}>{w.notice}</p>}
-            {!(o?.counts && (o.counts.items === 0 || o.counts.parties === 0)) && <div className="prompt-groups">
-              <div className="prompt-group">
-                <h2 id="t-check">{t.today.check}</h2>
-                <ul className="suggestions" aria-labelledby="t-check">
-                  {t.suggestions.check.slice(0, 2).map((q) => (
-                    <li key={q}><button type="button" className="chip" disabled={!w.ready || w.busy} onClick={() => void w.ask(q, "suggestion")}>{q}</button></li>
-                  ))}
-                </ul>
-              </div>
-              <div className="prompt-group">
-                <h2 id="t-record">{t.today.record}</h2>
-                <ul className="suggestions" aria-labelledby="t-record">
-                  {t.suggestions.record.map((q) => (
-                    <li key={q}><button type="button" className="chip" disabled={!w.ready || w.busy} onClick={() => void w.ask(q, "suggestion")}>{q}</button></li>
-                  ))}
-                </ul>
-              </div>
-            </div>}
           </section>
 
-          {!o && !w.overviewError && <p className="meta" role="status">{t.today.loading}</p>}
+          {!o && !w.overviewError && <SkeletonRows label={t.today.loading} />}
           {w.overviewError && !o && (
             <p className="status-error" role="alert">
               {t.today.error} <button type="button" className="btn btn-secondary btn-sm" onClick={w.refreshOverview}>{t.today.retry}</button>
@@ -351,6 +341,13 @@ function TodayContent() {
           {o && <Cash c={o.cash} noBalance={o.has_statements} />}
           {o?.has_book && !(mirror && o.recent_entries.length === 0) && <Recent entries={o.recent_entries} />}
           {business.includes("(sample)") && <p className="meta" style={{ margin: 0 }}>{t.today.sample}</p>}
+          {o && !(o.counts && (o.counts.items === 0 || o.counts.parties === 0)) && (
+            <section className="section" aria-labelledby="ideas-h">
+              <h2 id="ideas-h">{t.today.ideas}</h2>
+              <Suggestions labelledby="ideas-h" disabled={!w.ready || w.busy} onAsk={(q) => void w.ask(q, "suggestion")}
+                           items={[...lines(t.suggestions.check, CHECK_JOBS, w.book).slice(0, 2), ...lines(t.suggestions.record, RECORD_JOBS, w.book)]} />
+            </section>
+          )}
         </div>
       </main>
     </div>

@@ -60,10 +60,10 @@ export function SignInScreen() {
     return (
       <main className="signin" aria-labelledby="signin-h">
         <div className="signin-sheet">
-          <p className="signin-name">{t.app.name}</p>
+          <p className="signin-name brand-row"><span className="brand-coin" aria-hidden="true">₹</span>{t.app.name}</p>
           <h1 id="signin-h">{t.auth.title}</h1>
           <p className="secondary" role="status">{t.auth.notReady}</p>
-          <Link href="/" className="btn-link">{t.auth.guest}</Link>
+          <Link href="/" className="btn btn-secondary">{t.auth.guest}</Link>
         </div>
       </main>
     );
@@ -73,7 +73,7 @@ export function SignInScreen() {
     return (
       <main className="signin" aria-labelledby="signin-h">
         <div className="signin-sheet">
-          <p className="signin-name">{t.app.name}</p>
+          <p className="signin-name brand-row"><span className="brand-coin" aria-hidden="true">₹</span>{t.app.name}</p>
           <h1 id="signin-h">{t.auth.opening}</h1>
           <p className="secondary" role="status">{t.auth.openingHelp}</p>
         </div>
@@ -116,7 +116,7 @@ export function SignInScreen() {
   return (
     <main className="signin" aria-labelledby="signin-h">
       <div className="signin-sheet">
-        <p className="signin-name">{t.app.name}</p>
+        <p className="signin-name brand-row"><span className="brand-coin" aria-hidden="true">₹</span>{t.app.name}</p>
         <h1 id="signin-h">{t.auth.title}</h1>
         <p className="secondary">{t.auth.line}</p>
         <hr className="signin-rule" />

@@ -4,6 +4,7 @@ import { t } from "@/lib/strings/en";
 // Opens the phone's share sheet (WhatsApp, SMS, email…) with a reminder draft.
 // The owner picks the app and presses send there; Cashflow Copilot never sends
 // anything itself. Shown only where the browser supports sharing.
+import { Share2 } from "lucide-react";
 import { useEffect, useState } from "react";
 
 export function ShareButton({ text, label = t.common.share }: { text: string; label?: string }) {
@@ -24,7 +25,7 @@ export function ShareButton({ text, label = t.common.share }: { text: string; la
 
   return (
     <>
-      <button type="button" className="btn btn-quiet" onClick={() => void share()}>{label}</button>
+      <button type="button" className="btn btn-quiet btn-sm" onClick={() => void share()}><Share2 aria-hidden="true" />{label}</button>
       <span className="sr-only" aria-live="polite">{status}</span>
       {status && <span className="meta" aria-hidden="true">{status}</span>}
     </>

@@ -1,4 +1,6 @@
 "use client";
+import { MessageCircle } from "lucide-react";
+
 import { t } from "@/lib/strings/en";
 
 /** wa.me link with the drafted text. With a saved 10-digit number it opens that
@@ -17,7 +19,7 @@ export function WhatsAppButton({ text, phone, party, words = t.chat }: {
   return (
     <a className="btn btn-primary btn-sm" href={whatsappLink(text, phone)} target="_blank" rel="noopener noreferrer"
        aria-label={direct && party ? words.whatsappTo(party) : words.whatsapp}>
-      {words.whatsapp}
+      <MessageCircle aria-hidden="true" />{words.whatsapp}
     </a>
   );
 }

@@ -27,7 +27,7 @@ export function FeedbackBox() {
 
   return (
     <form className="field" onSubmit={send} aria-labelledby="fb-h">
-      <span id="fb-h" style={{ fontWeight: "var(--weight-strong)" }}>{t.settings.feedback.title}</span>
+      <span id="fb-h" className="field-name">{t.settings.feedback.title}</span>
       <label htmlFor="fb-text" className="meta">{t.settings.feedback.help}</label>
       <textarea id="fb-text" rows={3} maxLength={2000} value={text}
                 onChange={(e) => { setText(e.target.value); if (state !== "sending") setState("idle"); }} />

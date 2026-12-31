@@ -121,7 +121,8 @@ PLAIN_NUMBER = re.compile(r"(?<![\w.])(\d[\d,]*(?:\.\d+)?)")
 
 
 # ---- the name the owner used, known to us or not ------------------------------------------
-_WORD = r"[A-Za-z][\w&.'-]*"
+_JOIN = "\ue000"                                   # holds "Gupta & Sons" together as one word while names are read
+_WORD = rf"[A-Za-z][\w&.'{_JOIN}-]*"
 _ENDS_NAME = re.compile(r"^(?:at|for|by|on|in|with|and|aur|yesterday|today|each|per|rate|rs|inr|cash|upi|card|bank|cheque|check|neft|"
                         r"rtgs|imps|gpay|phonepe|paytm|online|old|dues|balance|before|paid|received|against|total|only|as|via|hai|hain|"
                         r"ne|ko|se|ka|ke|ki|wala|wali|this|last|full|credit|udhaar|worth|of|from|to|bill|invoice|advance|owe|owes|have|still|today|now|need|cost|it|this|that)$", re.IGNORECASE)
@@ -150,9 +151,11 @@ def _said_name(raw: str) -> str:
 def _unknown_name(book, question: str) -> str | None:
     """The party the owner named, if it isn't one we know (so a look-alike isn't used instead)."""
     from app.ledger import book as L
+    whole = re.sub(r"(?<=[\w.]) *& *(?=\w)", f"{_JOIN}&{_JOIN}", question)
+    whole = re.sub(r"(?<=[\w.]) (and|aur|n) (?=(?:sons?|co|company|brothers|bros|daughters?)\b)", rf"{_JOIN}\1{_JOIN}", whole, flags=re.IGNORECASE)
     for rx in (_OBJECT, _SUBJECT, _VERB_OBJECT):
-        for m in rx.finditer(question):
-            name = _said_name(m.group(1))
+        for m in rx.finditer(whole):
+            name = _said_name(m.group(1)).replace(_JOIN, " ")
             if len(name) < 2:
                 continue
             if not re.search(rf"\b(?:{L._BUSINESS})$", name, re.IGNORECASE) and (
@@ -462,6 +465,10 @@ def _ledger_reply(provider, question: str, original: str, calls: list[dict[str, 
             return Reply(head + f", not {inr(num)}. I haven't changed anything. If a sale or payment is missing, "
                          f"tell me what happened (for example **Received ₹5,000 from {known.name}**). If it's money "
                          f"from before you started, say **Add {inr(num)} old dues for {known.name}**.", calls)
+        if items and any(m.group(2) and Decimal(m.group(1).replace(",", "")) == num for m in QTY.finditer(question)):
+            # "Sharma ko 2 bori cheeni di, ab kitna baaki": the 2 is bags, not ₹2 of old dues
+            return Reply("That's goods and a balance in one message. Please tell me one at a time, so each one is saved "
+                         "correctly. Nothing has been recorded yet.", calls, confident=False)
         return _slip({"action": "opening_due", "party": known.name if known else name, "amount": float(num),
                       "direction": direction, "date": when})
 

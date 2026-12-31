@@ -7,20 +7,30 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
+import { FileUp } from "lucide-react";
+
+import { Amount } from "@/components/Amount";
 import { ForecastChart } from "@/components/ForecastChart";
 import { type Money, type Records } from "@/lib/api";
 import { useShopData } from "@/lib/shopData";
 import { t } from "@/lib/strings/en";
 import { ImportSheet } from "@/components/ImportSheet";
 import { ExportGuides } from "@/components/ExportGuides";
+import { SkeletonRows } from "@/components/SkeletonRows";
 import { ExportForCA, PartiesImport } from "@/components/BooksTools";
 import { useWorkspace } from "@/lib/workspace";
 
+import { hi } from "@/lib/strings/hi";
+import { daysSince } from "@/lib/dates";
 import { type Section } from "@/lib/sections";
 export const SECTION_LABEL: Record<Section, string> = { stock: t.records.stock, parties: t.records.parties, entries: t.records.entries, cash: t.records.cash };
 
-const day = (iso: string) => new Date(iso + (iso.length === 10 ? "T00:00:00" : "")).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
-const when = (iso: string) => new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", year: "numeric", hour: "2-digit", minute: "2-digit" });
+const day = (iso: string) => new Date(iso + (iso.length === 10 ? "T00:00:00" : "")).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }).replace("Sept", "Sep");
+/** This year's dates don't need the year said on every row. */
+const shortDay = (iso: string) => new Date(`${iso.slice(0, 10)}T00:00:00`).toLocaleDateString("en-IN",
+  { day: "numeric", month: "short", ...(iso.startsWith(String(new Date().getFullYear())) ? {} : { year: "numeric" }) }).replace("Sept", "Sep");
+const clock = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
+const localDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
 function useHighlight(key: string) {
   const sp = useSearchParams();
@@ -33,19 +43,21 @@ function useHighlight(key: string) {
 function Stock({ r }: { r: Records }) {
   const { prefill } = useWorkspace();
   const { want, ref } = useHighlight("item");
+  const low = new Map(useWorkspace().overview?.attention?.low_stock.map((x) => [x.item, x.usual_supplier]));
+  const words = useRowWords();
   return (
     <ul className="ledger">
-      {r.stock.map((s) => {
+      {[...r.stock.filter((s) => s.below_reorder_level), ...r.stock.filter((s) => !s.below_reorder_level)].map((s) => {
         const last = s.last_movement;
         const hit = want === s.item;
         return (
           <li key={s.sku} ref={hit ? ref : undefined}>
-            <button type="button" className={`ledger-row${hit ? " highlight" : ""}`} onClick={() => prefill(t.ask.item(s.item))}>
+            <button type="button" className={`ledger-row${hit ? " highlight" : ""}`} onClick={() => prefill(words.item(s.item))}>
               <span>{s.item}{s.unit_note ? <span className="meta"> ({s.unit_note})</span> : null}
                 <span className="sub">
-                  {t.records.reorder} {s.reorder_level} {s.unit}
-                  {last ? ` · ${day(last.date)}: ${last.quantity} ${last.type}${last.type === "returned by" ? ` ${last.party || t.records.aCustomer}` : last.type === "returned to" ? ` ${last.party}`
-                    : last.party ? ` · ${last.party}` : ""}` : ""}
+                  {t.records.reorder} {s.reorder_level}
+                  {low.get(s.item) ? ` · ${t.records.usually(low.get(s.item)!)}` : last && <> · {last.quantity} {last.type === "returned by" || last.type === "returned to" ? "returned" : last.type} {shortDay(last.date)}
+                    {last.party && <span className="wide-only">{` · ${last.party}`}</span>}</>}
                 </span>
               </span>
               <span className={`fig${s.below_reorder_level ? " low" : ""}`}>
@@ -59,8 +71,15 @@ function Stock({ r }: { r: Records }) {
   );
 }
 
+/** A row fills the box with a question in the language the owner chats in. */
+function useRowWords() {
+  return useWorkspace().settings.replyLang === "hinglish"
+    ? { item: (n: string) => `${n} kitna bacha hai?`, party: hi.suggestions.miss.owes } : { item: t.ask.item, party: t.ask.party };
+}
+
 function Parties({ r }: { r: Records }) {
   const { prefill } = useWorkspace();
+  const words = useRowWords();
   const { want, ref } = useHighlight("party");
   const group = (kind: "customer" | "supplier", title: string, word: string) => (
     <div className="group">
@@ -69,26 +88,29 @@ function Parties({ r }: { r: Records }) {
         {r.parties.filter((p) => p.kind === kind).map((p) => {
           const due = Number(p.balance.value) > 0;
           const hit = want === p.party;
+          const one = p.open_invoices.length === 1 ? p.open_invoices[0] : null;      // one bill says it all on the row itself
           return (
             <li key={p.party} ref={hit ? ref : undefined}>
-              <button type="button" className={`ledger-row${hit ? " highlight" : ""}`} onClick={() => prefill(p.kind === "supplier" ? t.ask.supplier(p.party) : t.ask.party(p.party))}>
+              <button type="button" className={`ledger-row${hit ? " highlight" : ""}`} onClick={() => prefill(p.kind === "supplier" ? t.ask.supplier(p.party) : words.party(p.party))}>
                 <span>{p.party}
                   <span className={`sub${p.days_overdue > 0 ? " low" : ""}`}>
+                    {one && <span className="sub-bill">{p.days_overdue > 0 ? one.invoice : t.records.bill(one.invoice, shortDay(one.due))} · </span>}
                     {due ? (p.days_overdue > 0 ? t.today.daysOverdue(p.days_overdue) : word) : t.records.settled}
                   </span>
                 </span>
-                <span className="fig">{p.balance.display}</span>
+                <span className="fig"><Amount>{p.balance.display}</Amount></span>
               </button>
-              {p.open_invoices.length > 0 && (
+              {p.open_invoices.length > 1 && (
                 <div className="table-frame">
                   <table className="invoice-table">
+                    <colgroup><col className="col-bill" /><col /><col className="col-amount" /></colgroup>
                     <thead><tr><th>{t.records.invoice}</th><th>{t.records.due}</th><th className="num">{t.records.outstanding}</th></tr></thead>
                     <tbody>
                       {p.open_invoices.map((i) => (
                         <tr key={i.invoice}>
                           <td>{i.invoice}</td>
-                          <td className={i.days_overdue > 0 ? "overdue" : ""}>{day(i.due)}{i.days_overdue > 0 ? ` · ${t.today.daysOverdue(i.days_overdue)}` : ""}</td>
-                          <td className="num">{i.outstanding.display}</td>
+                          <td className={i.days_overdue > 0 ? "overdue" : ""}>{shortDay(i.due)}{i.days_overdue > 0 ? ` · ${t.records.late(i.days_overdue)}` : ""}</td>
+                          <td className="num"><Amount>{i.outstanding.display}</Amount></td>
                         </tr>
                       ))}
                     </tbody>
@@ -104,9 +126,9 @@ function Parties({ r }: { r: Records }) {
   return (
     <>
       {r.dues && (
-        <ul className="ledger">
-          <li><div className="ledger-row"><span>{t.today.toCollect}</span><span className="fig">{r.dues.to_collect.display}</span></div></li>
-          <li><div className="ledger-row"><span>{t.today.toPay}</span><span className="fig">{r.dues.to_pay.display}</span></div></li>
+        <ul className="ledger ledger-sums">
+          <li><div className="ledger-row"><span>{t.today.toCollect}</span><span className="fig"><Amount>{r.dues.to_collect.display}</Amount></span></div></li>
+          <li><div className="ledger-row"><span>{t.today.toPay}</span><span className="fig"><Amount>{r.dues.to_pay.display}</Amount></span></div></li>
         </ul>
       )}
       {group("customer", t.records.customers, t.records.owesYou)}
@@ -115,24 +137,60 @@ function Parties({ r }: { r: Records }) {
   );
 }
 
+const cancelAsk = t.records.askCancel;
+/** One entry: what, who, when. The rest of its slip is behind the row, with the way to cancel it. */
+function Entry({ e, open }: { e: Records["entries"][number]; open: boolean }) {
+  const { ask, canSave, busy } = useWorkspace();
+  const [title, ...rest] = e.summary.split("; ");
+  const who = rest.find((x) => /^(To|From): /.test(x));
+  const more = rest.filter((x) => x !== who && !/^Date: |^Cancels: |stays in your records/.test(x));
+  const can = canSave && !e.reversed_by && !["correction", "import_rows"].includes(e.action);
+  return (
+    <details className="entry" open={open || undefined}>
+      <summary className={`ledger-row${open ? " highlight" : ""}`}>
+        <span><span className={e.reversed_by ? "is-cancelled" : undefined}>{title}</span>
+          <span className="sub">{[e.reversed_by ? t.common.cancelledBy(e.reversed_by) : null, who?.replace(": ", " "), clock(e.at)].filter(Boolean).join(" · ")}</span></span>
+        <span className="entry-id">{e.id}</span>
+      </summary>
+      <div className="entry-more">
+        {more.length > 0 && <ul>{more.map((x) => <li key={x}>{x}</li>)}</ul>}
+        {can && <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => void ask(cancelAsk(e.id), "suggestion")}>{t.records.cancelEntry}</button>}
+      </div>
+    </details>
+  );
+}
+
 function Entries({ r }: { r: Records }) {
   const { want, ref } = useHighlight("entry");
+  const [find, setFind] = useState("");
   if (!r.entries.length) return <div className="empty-state"><p>{t.records.noEntries}</p></div>;
+  const q = find.trim().toLowerCase();
+  const shown = q ? r.entries.filter((e) => `${e.id} ${e.summary}`.toLowerCase().includes(q)) : r.entries;
+  const now = new Date(), today = localDay(now), before = localDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
+  const days: { key: string; rows: Records["entries"] }[] = [];
+  for (const e of shown) {
+    const key = localDay(new Date(e.at));
+    if (days.at(-1)?.key === key) days.at(-1)!.rows.push(e); else days.push({ key, rows: [e] });
+  }
   return (
-    <ul className="ledger">
-      {r.entries.map((e) => {
-        const hit = want === e.id;
-        return (
-          <li key={e.id} ref={hit ? ref : undefined}>
-            <div className={`ledger-row${hit ? " highlight" : ""}`}>
-              <span><span className={e.reversed_by ? "is-cancelled" : undefined}>{e.summary.split(";")[0]}</span><span className="sub">{e.reversed_by ? `${t.common.cancelledBy(e.reversed_by)} · ` : ""}{e.summary.split(";").slice(1).join(" ·")}</span>
-                <span className="sub">{when(e.at)}</span></span>
-              <span className="fig">{e.id}</span>
-            </div>
-          </li>
-        );
-      })}
-    </ul>
+    <>
+      {r.entries.length > 10 && (
+        <div className="field">
+          <label htmlFor="find-entry">{t.records.findEntry}</label>
+          <input id="find-entry" type="search" value={find} placeholder={t.records.findHelp} onChange={(e) => setFind(e.target.value)} />
+          <span className="sr-only" role="status">{q ? t.records.found(shown.length) : ""}</span>
+        </div>
+      )}
+      {q && !shown.length && <p className="secondary">{t.records.noMatch}</p>}
+      {days.map((d) => (
+        <div className="group" key={d.key}>
+          <h3>{d.key === today ? t.records.today : d.key === before ? t.records.yesterday : day(d.key)}</h3>
+          <ul className="ledger">
+            {d.rows.map((e) => <li key={e.id} ref={want === e.id ? ref : undefined}><Entry e={e} open={want === e.id} /></li>)}
+          </ul>
+        </div>
+      ))}
+    </>
   );
 }
 
@@ -143,14 +201,18 @@ function Cash({ r }: { r: Records }) {
   const w = useWorkspace();
   const c = r.cash as null | {
     position: { balance?: Money; as_of?: string; accounts?: number; error?: string };
-    summary: { period: { from: string; to: string }; money_in: Money; money_out: Money; net: Money };
+    summary: { period: { from: string; to: string }; money_in: Money; money_out: Money; net: Money; by_category?: Record<string, Money> };
     recurring: { items: Rec[] };
     forecast: { chart?: { date: string; balance: string }[]; min_balance_alert: Money | null; lowest_balance: Money; lowest_on: string };
     largest_out: { transactions: Tx[] }; largest_in: { transactions: Tx[] };
   };
+  const [allRegular, setAllRegular] = useState(false);
   const isSample = w.statements.length === 1 && w.statements[0].name.startsWith("sample-statement");
-  return (
-    <>
+  const from = c?.position.as_of;
+  const old = from ? daysSince(from) : 0;
+  const spent = Object.entries(c?.summary.by_category ?? {}).filter(([, v]) => Number(v.value) < 0).slice(0, 5);   // the backend sends the largest first
+  const regular = c?.recurring.items ?? [];
+  const upload = (
       <div className="group">
         <h3>{t.records.statements}</h3>
         <p className="meta" style={{ margin: "0 0 var(--space-2)" }}>{t.records.statementsHelp}</p>
@@ -158,12 +220,11 @@ function Cash({ r }: { r: Records }) {
           <label className="upload" aria-busy={w.uploading}>
             <input type="file" accept=".csv,.xlsx,.pdf,text/csv,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" multiple className="sr-only" disabled={w.uploading}
                    onChange={(e) => { void w.onFiles(e.target.files); e.target.value = ""; }} />
-            {w.uploading ? t.composer.importing : t.records.upload}
+            <FileUp aria-hidden="true" />{w.uploading ? t.composer.importing : t.records.upload}
           </label>
           {!w.statements.length && <button type="button" className="btn-link" disabled={w.uploading} onClick={() => void w.useSample()}>{t.records.useSample}</button>}
         </div>}
         <ExportGuides target="statement" />
-        {w.notice && <p className="status-error" role="alert">{w.notice}</p>}
         {w.statements.length > 0 && (
           <ul className="ledger" style={{ marginTop: "var(--space-2)" }}>
             {w.statements.map((s) => (
@@ -176,7 +237,11 @@ function Cash({ r }: { r: Records }) {
         {isSample && <p className="meta">{t.records.sampleNote}</p>}
         {w.canSave && w.statements.length > 0 && <button type="button" className="btn-link" onClick={w.removeStatements}>{t.records.remove}</button>}
       </div>
-
+  );
+  return (
+    <>
+      {w.notice && <p className="status-error" role="alert">{w.notice}</p>}
+      {!c && upload}
       {!c && <div className="empty-state"><p>{t.records.noStatements}</p></div>}
       {c && (
         <>
@@ -185,41 +250,54 @@ function Cash({ r }: { r: Records }) {
               {c.position.as_of && <span className="meta">{day(c.position.as_of)}</span>}</div>
             {/* a UPI list has no balance: say so, never make one up */}
             {c.position.balance
-              ? <p className="big-fig" style={{ margin: 0 }}>{c.position.balance.display}</p>
+              ? <p className="big-fig" style={{ margin: 0 }}><Amount>{c.position.balance.display}</Amount></p>
               : <p className="meta" style={{ margin: 0 }}>{c.position.error}</p>}
             {(c.position.accounts ?? 1) > 1 && <p className="meta" style={{ margin: 0 }}>{t.records.accounts(c.position.accounts!)}</p>}
-            <ul className="ledger" style={{ marginTop: "var(--space-2)" }}>
-              <li><div className="ledger-row"><span>{t.records.moneyIn}<span className="sub">{day(c.summary.period.from)} – {day(c.summary.period.to)}</span></span><span className="fig">{c.summary.money_in.display}</span></div></li>
-              <li><div className="ledger-row"><span>{t.records.moneyOut}</span><span className="fig">{c.summary.money_out.display}</span></div></li>
+            <ul className="ledger ledger-sums" style={{ marginTop: "var(--space-2)" }}>
+              <li><div className="ledger-row"><span>{t.records.moneyIn}<span className="sub">{day(c.summary.period.from)} – {day(c.summary.period.to)}</span></span><span className="fig"><Amount>{c.summary.money_in.display}</Amount></span></div></li>
+              <li><div className="ledger-row"><span>{t.records.moneyOut}</span><span className="fig"><Amount>{c.summary.money_out.display}</Amount></span></div></li>
             </ul>
           </div>
+          {spent.length > 0 && (
+            <div className="group">
+              <h3>{t.records.whereWent}</h3>
+              <ul className="ledger ledger-sums">
+                {spent.map(([name, v]) => (
+                  <li key={name}><div className="ledger-row"><span>{name}</span><span className="fig"><Amount>{v.display.replace(/^[-−]/, "")}</Amount></span></div></li>
+                ))}
+              </ul>
+            </div>
+          )}
           {c.forecast.chart && (
             <div className="group">
-              <h3>{t.records.forecast}</h3>
+              <h3>{old > 7 ? t.records.after30(day(from!)) : t.records.forecast}</h3>
+              {old > 7 && <p className="status-warning" style={{ margin: 0 }}>{t.records.oldStatement(old)}</p>}
               <ForecastChart points={c.forecast.chart} alert={c.forecast.min_balance_alert ? Number(c.forecast.min_balance_alert.value) : null} />
             </div>
           )}
-          <div className="group">
+          {regular.length > 0 && <div className="group">
             <h3>{t.records.recurring}</h3>
             <ul className="ledger">
-              {c.recurring.items.map((it) => (
+              {(allRegular ? regular : regular.slice(0, 5)).map((it) => (
                 <li key={it.name}><button type="button" className="ledger-row" onClick={() => w.prefill(t.records.whatIfLate(it.name))}>
                   <span>{it.name}<span className="sub">{it.cadence} · {t.records.next(day(it.next_due))}</span></span>
-                  <span className="fig">{it.typical_amount.display}</span></button></li>
+                  <span className="fig"><Amount>{it.typical_amount.display}</Amount></span></button></li>
               ))}
             </ul>
-          </div>
+            {!allRegular && regular.length > 5 && <button type="button" className="btn-link" style={{ alignSelf: "flex-start" }} onClick={() => setAllRegular(true)}>{t.records.showAll(regular.length)}</button>}
+          </div>}
           {(["largest_out", "largest_in"] as const).map((k) => (
             <div className="group" key={k}>
               <h3>{k === "largest_out" ? t.records.largestOut : t.records.largestIn}</h3>
-              <ul className="ledger">
+              <ul className="ledger ledger-sums">
                 {c[k].transactions.map((x, i) => (
                   <li key={i}><div className="ledger-row"><span>{x.description}<span className="sub">{day(x.date)} · {x.category}</span></span>
-                    <span className="fig">{x.amount.display}</span></div></li>
+                    <span className="fig"><Amount>{x.amount.display}</Amount></span></div></li>
                 ))}
               </ul>
             </div>
           ))}
+          {upload}
         </>
       )}
     </>
@@ -233,7 +311,7 @@ export function RecordsScreen({ section }: { section: Section }) {
   return (
     <section className="section" aria-labelledby="sec-h">
       <h2 id="sec-h" className="sr-only">{SECTION_LABEL[section]}</h2>
-      {!data && !error && <p className="meta" role="status">{t.records.loading}</p>}
+      {!data && !error && <SkeletonRows label={t.records.loading} rows={6} />}
       {error && <p className="status-error" role="alert">{t.records.error}{" "}
         <button type="button" className="btn btn-secondary btn-sm" onClick={retry}>{t.today.retry}</button></p>}
       {data && section === "stock" && <><Stock r={data} /><ImportSheet kind="items" /></>}

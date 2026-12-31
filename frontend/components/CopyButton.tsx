@@ -2,6 +2,7 @@
 import { t } from "@/lib/strings/en";
 
 // Copies plain text and confirms with a visible (and announced) "Copied".
+import { Check, Copy } from "lucide-react";
 import { useState } from "react";
 
 export function CopyButton({ text, label = t.common.copy, copied = t.common.copied, failed = t.common.copyFailed }: {
@@ -30,7 +31,8 @@ export function CopyButton({ text, label = t.common.copy, copied = t.common.copi
   }
 
   return (
-    <button type="button" className="btn btn-quiet" onClick={() => void copy()}>
+    <button type="button" className="btn btn-quiet btn-sm" onClick={() => void copy()}>
+      {state === "copied" ? <Check aria-hidden="true" /> : <Copy aria-hidden="true" />}
       <span aria-live="polite">
         {state === "copied" ? copied : state === "failed" ? failed : label}
       </span>

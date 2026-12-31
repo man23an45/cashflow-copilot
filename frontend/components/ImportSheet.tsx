@@ -4,6 +4,7 @@
 // checked first and every row is shown with what will happen to it; nothing is
 // saved here. "Review and confirm" hands one slip to Chat, where it is confirmed
 // like any other entry, and it can be undone later as one correction.
+import { FileUp } from "lucide-react";
 import { useRef, useState } from "react";
 
 import { ExportGuides } from "@/components/ExportGuides";
@@ -56,7 +57,7 @@ export function ImportSheet({ kind, move = false, title, help }:
       <label className={`btn btn-secondary btn-sm file-btn${busy ? " busy" : ""}`} aria-busy={busy}>
         <input ref={input} type="file" accept=".csv,.xlsx,.pdf,text/csv,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                className="sr-only" disabled={busy} onChange={(e) => void pick(e.target.files)} />
-        {busy ? s.checking : s.choose}
+        <FileUp aria-hidden="true" />{busy ? s.checking : s.choose}
       </label>
       <ExportGuides target={kind === "items" ? "items" : "parties"} />
       {error && <p className="status-error" role="alert">{error}</p>}

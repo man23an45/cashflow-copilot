@@ -52,8 +52,9 @@ export function PeopleSettings() {
   }
 
   return (
-    <section className="field" aria-labelledby="people-h" style={{ gap: "var(--space-3)" }}>
-      <h2 id="people-h" style={{ margin: 0, fontSize: "var(--text-section)" }}>{s.title}</h2>
+    <section className="settings-group" aria-labelledby="people-h">
+      <h2 id="people-h">{s.title}</h2>
+      <div className="settings-fields">
       <p className="meta">{s.help}</p>
       {data && (
         <ul className="ledger">
@@ -117,6 +118,7 @@ export function PeopleSettings() {
         </div>
       )}
       {error && <p className="status-error" role="alert">{error}</p>}
+      </div>
     </section>
   );
 }

@@ -83,7 +83,7 @@ export function BooksSetup({ compact = false, onSaved, level = 3 }: { compact?: 
         </fieldset>
       )}
       <div className="field-row">
-        <button type="submit" className="btn btn-primary btn-sm" disabled={(!changed && !onSaved) || state === "saving"} aria-busy={state === "saving"}>
+        <button type="submit" className={`btn ${onSaved ? "btn-primary" : "btn-secondary"}`} disabled={(!changed && !onSaved) || state === "saving"} aria-busy={state === "saving"}>
           {state === "saving" ? "Saving…" : onSaved ? "Save and continue" : "Save"}
         </button>
         <span className="meta" role="status">{state === "saved" ? "Saved." : ""}</span>

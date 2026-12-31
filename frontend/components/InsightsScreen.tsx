@@ -3,25 +3,29 @@
 // Insights: patterns in the shop's own records (Notion #45). Every figure comes from
 // /api/insights (tested Python), never from the model. Each line can be asked about
 // in Chat, which shows the figures behind the answer.
+import { Amount } from "@/components/Amount";
+import { SkeletonRows } from "@/components/SkeletonRows";
 import { useShopData } from "@/lib/shopData";
 import { t } from "@/lib/strings/en";
 import { useWorkspace } from "@/lib/workspace";
 
 const s = t.insights;
-const day = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" }).replace(",", "");
+const day = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" }).replace(",", "").replace("Sept", "Sep");
 
 export function InsightsScreen() {
   const w = useWorkspace();
   const { data, error, retry } = useShopData("insights");
 
+  const quiet = !!data?.days?.length && data.days.every((d) => Number(d.sales.value) === 0 && Number(d.expenses.value) === 0);
+
   const Row = ({ label, sub, fig, ask }: { label: string; sub?: string; fig?: string; ask?: string }) => (
     <li>
       {ask ? (
         <button type="button" className="ledger-row" onClick={() => w.prefill(ask)}>
-          <span>{label}{sub ? <span className="sub">{sub}</span> : null}</span>{fig ? <span className="fig">{fig}</span> : null}
+          <span>{label}{sub ? <span className="sub">{sub}</span> : null}</span>{fig ? <span className="fig"><Amount>{fig}</Amount></span> : null}
         </button>
       ) : (
-        <div className="ledger-row"><span>{label}{sub ? <span className="sub">{sub}</span> : null}</span>{fig ? <span className="fig">{fig}</span> : null}</div>
+        <div className="ledger-row"><span>{label}{sub ? <span className="sub">{sub}</span> : null}</span>{fig ? <span className="fig"><Amount>{fig}</Amount></span> : null}</div>
       )}
     </li>
   );
@@ -34,7 +38,7 @@ export function InsightsScreen() {
             <h1 id="ins-h" className="page-title">{s.title}</h1>
             <p className="secondary">{s.lede}</p>
           </div>
-          {!data && !error && <p className="meta" role="status">{s.loading}</p>}
+          {!data && !error && <SkeletonRows label={s.loading} rows={6} />}
           {error && <p className="status-error" role="alert">{s.error}{" "}
             <button type="button" className="btn btn-secondary btn-sm" onClick={retry}>{t.today.retry}</button></p>}
           {data && !data.has_book && <div className="empty-state"><p>{s.noBook}</p></div>}
@@ -50,14 +54,20 @@ export function InsightsScreen() {
               </section>
               <section className="section" aria-labelledby="ins-days">
                 <h2 id="ins-days">{s.days}</h2>
-                <div className="table-wrap" tabIndex={0} role="group" aria-labelledby="ins-days">
+                {quiet ? (
+                  <div className="empty-state">
+                    <p>{s.quiet}</p>
+                    <p className="secondary">{s.quietHelp}</p>
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => w.prefill(t.ask.recordSales)}>{s.recordSales}</button>
+                  </div>
+                ) : <div className="table-wrap" tabIndex={0} role="group" aria-labelledby="ins-days">
                   <table className="import-table">
                     <thead><tr><th scope="col">Day</th><th scope="col" className="num">{s.sold}</th><th scope="col" className="num">{s.spent}</th></tr></thead>
                     <tbody>{data.days.map((d) => (
-                      <tr key={d.date}><td>{day(d.date)}</td><td className="num">{d.sales.display}</td><td className="num">{d.expenses.display}</td></tr>
+                      <tr key={d.date}><td>{day(d.date)}</td><td className="num"><Amount>{d.sales.display}</Amount></td><td className="num"><Amount>{d.expenses.display}</Amount></td></tr>
                     ))}</tbody>
                   </table>
-                </div>
+                </div>}
               </section>
               <section className="section" aria-labelledby="ins-soon">
                 <h2 id="ins-soon">{s.soon}</h2>

@@ -238,7 +238,7 @@ MORE_RULES: list[tuple[str, Repl]] = [
      "Ye naam pehle joda aur cancel kiya gaya tha. Ise phir se use karne ke liye database mein chhota update (migration 0012) chahiye. Save nahi hua. Filhaal thoda alag naam likhiye."),
     (r"Please give the quantity with at most 3 decimals\.", "Kripya quantity mein point ke baad zyada se zyada 3 ank likhiye."),
     # the correction slip
-    (r"Cancels: (?P<e>\S+) \((?P<x>.+)\)", r"Cancel hogi: \g<e> (\g<x>)"),
+    (r"Cancels: (?P<e>\S+) \((?P<x>.+)\)", lambda m: f"Cancel hogi: {m['e']} ({translate_line(m['x'])})"),
     (r"Removes from your items: (?P<x>.+)", r"Aapke items se hatega: \g<x>"),
     (r"Removes from your customers and suppliers: (?P<x>.+)", r"Aapke grahak aur supplier se hatega: \g<x>"),
     (r"(?P<i>.+) stock after saving: (?P<x>.+)", r"Save karne ke baad \g<i> ka stock: \g<x>"),
@@ -256,6 +256,7 @@ MORE_RULES: list[tuple[str, Repl]] = [
                + ". Kripya lambe samay ka statement CSV ya Excel mein download kijiye."),
 ]
 _PERIOD = {"today": "Aaj", "yesterday": "Kal", "this week": "Is hafte", "last week": "Pichhle hafte", "this month": "Is mahine", "last month": "Pichhle mahine"}
+_PERIODS = "|".join(_PERIOD)
 
 # (pattern for one whole line, after any "- " bullet) → Hinglish. Order matters: specific first.
 RULES: list[tuple[str, Repl]] = [
@@ -335,6 +336,17 @@ RULES: list[tuple[str, Repl]] = [
     (rf"(?P<n>[^*:]+): (?P<a>{A}) on (?P<i>\S+), due (?P<d>{D})", r"\g<n>: \g<a>, \g<i> par, dene ki tareekh \g<d>"),
     (rf"You owe suppliers \*\*(?P<a>{A})\*\*:", r"Aapko suppliers ko **\g<a>** dene hain:"),
     (rf"You owe suppliers (?P<a>{A})\.", r"Aapko suppliers ko \g<a> dene hain."),
+    (r"That's goods and a balance in one message\. Please tell me one at a time, so each one is saved correctly\. Nothing has been recorded yet\.",
+     "Ismein maal bhi hai aur baaki bhi. Kripya ek-ek karke bataiye, taaki sab sahi save ho. Abhi kuch darj nahi hua."),
+    (rf"You owe \*\*(?P<n>.+?)\*\* \*\*(?P<a>{A})\*\*:", r"**\g<n>** ko aapko **\g<a>** dene hain:"),
+    (r"\*\*(?P<n>.+?)\*\* has nothing outstanding\.", r"**\g<n>** ka kuch baaki nahi hai."),
+    # ---- the shop's own sales and expenses ----
+    (rf"Sales (?P<p>{_PERIODS}): \*\*(?P<a>{A})\*\*", lambda m: f"{_PERIOD[m['p']]} ki bikri: **{m['a']}**"),
+    (rf"Expenses (?P<p>{_PERIODS}): \*\*(?P<a>{A})\*\*", lambda m: f"{_PERIOD[m['p']]} ka kharcha: **{m['a']}**"),
+    (r"Paid on the spot: (?P<a>.+)", r"Turant mile: \g<a>"),
+    (r"On credit \(invoices\): (?P<a>.+)", r"Udhaar par (bill): \g<a>"),
+    (r"These are from entries saved in your book; bank-statement spending is separate\.",
+     "Ye aapke khaate mein save hui entries se hai; bank statement ka kharcha alag hai."),
     (rf"Follow up with these customers today \((?P<a>{A}) in total\):",
      r"Aaj in grahakon se paise maangiye (kul \g<a>):"),
     (rf"\*\*(?P<n>.+?)\*\*: (?P<a>{A}) on (?P<i>\S+) \({DAYS} overdue\)", r"**\g<n>**: \g<a>, \g<i> par (\g<k> din der)"),
@@ -501,6 +513,7 @@ RULES: list[tuple[str, Repl]] = [
      "Kaunsa samay: aaj, kal, is hafte, pichhle hafte, is mahine ya pichhle mahine?"),
     (r"Which item\? (?P<r>.+)", r"Kaunsa item? \g<r>"),
     (r"Did you mean (?P<r>.+)\?", r"Kya aapka matlab \g<r> hai?"),
+    (r"I couldn't find an item called “(?P<t>.+?)”\. Items I know: (?P<r>.+?)\.", r"“\g<t>” naam ka koi item nahi mila. Mere paas ye hain: \g<r>."),
     (r"I couldn't find an item called “(?P<t>.+?)”\. (?P<r>.+)", r"“\g<t>” naam ka koi item nahi mila. \g<r>"),
     (r"I couldn't find a (?P<w>customer|supplier) called “(?P<t>.+?)”\. I know: (?P<r>.+)",
      lambda m: f"“{m['t']}” naam ka koi {'grahak' if m['w'] == 'customer' else 'supplier'} nahi mila. Mere paas ye hain: {m['r']}"),

@@ -8,6 +8,7 @@ import { X } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useRef } from "react";
 
+import { Amount } from "@/components/Amount";
 import type { ToolCall } from "@/lib/api";
 import { t } from "@/lib/strings/en";
 
@@ -28,7 +29,7 @@ export const TOOL_LABELS: Record<string, string> = {
   draft_reminder: "Reminder draft",
   get_activity_log: "Saved entries",
   get_sales_and_expenses: "Sales and expenses",
-  prepare_entry: "Entry checked (not saved)",
+  prepare_entry: "Entry checked",
 };
 
 const KEY_LABELS: Record<string, string> = {
@@ -68,13 +69,32 @@ function line(v: unknown): string {
   return [text ?? name, count, amount !== undefined ? show(amount) : null, o.invoice].filter(Boolean).map(String).join(" · ");
 }
 
-type Row = { label: string; value: string };
+type Entry = { name: string; fig: string; sub: string };
+type Row = { label: string; value: string; list?: Entry[]; more?: number };
+
+/** A list of people, goods or bills as rows (name, figure, small print). Any other shape stays as text. */
+function entriesOf(v: unknown): Entry[] | null {
+  if (!Array.isArray(v) || v.length === 0) return null;
+  const out = v.slice(0, MAX_LINES).map((x): Entry | null => {
+    if (!x || typeof x !== "object" || isMoney(x)) return null;
+    const o = x as Record<string, unknown>;
+    const name = o.item ?? o.party ?? o.name ?? o.category ?? o.description;
+    const amount = o.outstanding ?? o.balance ?? o.typical_amount ?? o.amount ?? o.owes_you ?? o.you_owe;
+    const count = o.quantity !== undefined && o.unit !== undefined ? `${o.quantity} ${o.unit}` : null;
+    const fig = isMoney(amount) ? amount.display : count;
+    if (typeof name !== "string" || !fig) return null;
+    const late = typeof o.days_overdue === "number" && o.days_overdue > 0 ? t.today.daysOverdue(o.days_overdue) : null;
+    const bill = o.invoice ?? (Array.isArray(o.invoices) ? o.invoices.filter((i) => typeof i === "string").join(", ") : null);
+    return { name, fig, sub: [bill, late, isMoney(amount) ? count : null].filter(Boolean).map(String).join(" · ") };
+  });
+  return out.every(Boolean) ? (out as Entry[]) : null;
+}
 const isMoney = (v: unknown): v is { display: string } => !!v && typeof v === "object" && "display" in (v as object);
 
 const ISO = /^\d{4}-\d{2}-\d{2}$/;
 function show(v: unknown): string {
   if (typeof v === "string" && ISO.test(v)) {
-    return new Date(`${v}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+    return new Date(`${v}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }).replace("Sept", "Sep");
   }
   if (v === null || v === undefined || v === "") return "—";
   if (typeof v === "boolean") return v ? "Yes" : "No";
@@ -91,7 +111,7 @@ function show(v: unknown): string {
     }
     if ("from" in o && "to" in o) return `${show(o.from)} to ${show(o.to)}`;
     if ("date" in o && "type" in o) {
-      const d = new Date(`${o.date}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+      const d = new Date(`${o.date}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }).replace("Sept", "Sep");
       return [d, `${o.quantity ?? ""} ${o.type}`.trim(), o.party].filter(Boolean).join(" · ");
     }
     return Object.values(o).map(show).join(" · ");
@@ -103,7 +123,8 @@ function rowsOf(output: Record<string, unknown>): Row[] {
   return Object.entries(output)
     .filter(([k, v]) => !HIDDEN.has(k) && v !== null && v !== "" && !(Array.isArray(v) && v.length === 0))
     .slice(0, 14)
-    .map(([k, v]) => ({ label: KEY_LABELS[k] ?? k.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()), value: show(v) }));
+    .map(([k, v]) => ({ label: KEY_LABELS[k] ?? k.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase()), value: show(v),
+      list: entriesOf(v) ?? undefined, more: Array.isArray(v) && v.length > MAX_LINES ? v.length - MAX_LINES : undefined }));
 }
 
 /** Items and parties named in the outputs, for "Records it touched". */
@@ -131,8 +152,8 @@ function Content({ question, calls, onClose, onLeave, hid }: {
     <>
       <div className="evidence-head">
         <h2 id={hid}>{t.evidence.title}</h2>
-        <button type="button" className="btn btn-quiet" onClick={onClose} aria-label={t.evidence.close}>
-          <X aria-hidden="true" width={18} height={18} />
+        <button type="button" className="icon-round" onClick={onClose} aria-label={t.evidence.close} title={t.evidence.close}>
+          <X aria-hidden="true" />
         </button>
       </div>
       {question && <p className="meta" style={{ margin: 0 }}>{t.evidence.for(question)}</p>}
@@ -142,8 +163,12 @@ function Content({ question, calls, onClose, onLeave, hid }: {
           <h3>{t.evidence.lookup(TOOL_LABELS[c.name] ?? "Figures")}</h3>
           <dl>
             {rowsOf(c.output).map((r) => (
-              <div key={r.label} style={{ display: "contents" }}>
-                <dt>{r.label}</dt><dd>{r.value}</dd>
+              <div key={r.label} className={r.list ? "ev-list" : "ev-row"}>
+                <dt>{r.label}</dt>
+                {!r.list ? <dd className={r.value.includes("\n") ? "ev-lines" : undefined}><Amount>{r.value}</Amount></dd> : r.list.map((e, k) => (
+                  <dd key={k}><span>{e.name}{e.sub && <span className="sub">{e.sub}</span>}</span><span className="fig"><Amount>{e.fig}</Amount></span></dd>
+                ))}
+                {r.list && r.more && <dd className="meta">{t.evidence.more(r.more)}</dd>}
               </div>
             ))}
           </dl>
@@ -155,11 +180,11 @@ function Content({ question, calls, onClose, onLeave, hid }: {
           <ul className="ledger">
             {tch.items.map((it) => (
               <li key={`i-${it}`}><Link className="ledger-row" onClick={leave} href={`/records/stock?item=${encodeURIComponent(it)}`}>
-                {t.evidence.inStock(it)} <span aria-hidden="true">→</span></Link></li>
+                {t.evidence.inStock(it)}</Link></li>
             ))}
             {tch.parties.map((p) => (
               <li key={`p-${p}`}><Link className="ledger-row" onClick={leave} href={`/records/parties?party=${encodeURIComponent(p)}`}>
-                {t.evidence.inParties(p)} <span aria-hidden="true">→</span></Link></li>
+                {t.evidence.inParties(p)}</Link></li>
             ))}
           </ul>
         </div>
@@ -185,8 +210,7 @@ export function EvidencePanel({ open, question, calls, onClose, onLeave }: {
   if (!open) return <dialog ref={dialogRef} className="evidence-dialog" />;
   return (
     <>
-      <aside className="evidence desktop" aria-labelledby="evidence-title"
-             onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}>
+      <aside className="evidence desktop" aria-labelledby="evidence-title">
         <Content question={question} calls={calls} onClose={onClose} onLeave={onLeave} hid="evidence-title" />
       </aside>
       <dialog ref={dialogRef} className="evidence-dialog" aria-labelledby="evidence-title-d"

@@ -24,16 +24,17 @@ function short(n: number, more = 0): string {
   return `${sign}₹${a.toFixed(0)}`;
 }
 
-function tickLabels(ticks: number[]): string[] {
+/** The axis's words, and how many extra decimals they needed: the labels on the line use the same. */
+function tickLabels(ticks: number[]): { labels: string[]; more: number } {
   for (const more of [0, 1, 2]) {
-    const out = ticks.map((v) => short(v, more));
-    if (new Set(out).size === out.length) return out;
+    const labels = ticks.map((v) => short(v, more));
+    if (new Set(labels).size === labels.length) return { labels, more };
   }
-  return ticks.map(inr);
+  return { labels: ticks.map(inr), more: 2 };
 }
 
 function day(iso: string): string {
-  return new Date(iso + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" });
+  return new Date(iso + "T00:00:00").toLocaleDateString("en-IN", { day: "numeric", month: "short" }).replace("Sept", "Sep");
 }
 
 export function ForecastChart({ points, alert }: { points: Point[]; alert?: number | null }) {
@@ -54,13 +55,17 @@ export function ForecastChart({ points, alert }: { points: Point[]; alert?: numb
     const vals = points.map((p) => Number(p.balance));
     let lo = Math.min(...vals, alert ?? Infinity);
     let hi = Math.max(...vals, alert ?? -Infinity);
-    const pad = (hi - lo) * 0.12 || hi * 0.1 || 1;
-    lo -= pad;
-    hi += pad;
+    // round steps (1, 2 or 5 of something), so the axis reads ₹4L, ₹6L, ₹8L and not ₹4.7L, ₹5.5L
+    const rough = ((hi - lo) || Math.abs(hi) * 0.2 || 1) / 3;
+    const ten = 10 ** Math.floor(Math.log10(rough));
+    const step = [1, 2, 2.5, 5, 10].map((m) => m * ten).find((s) => s >= rough) ?? 10 * ten;
+    lo = Math.floor(lo / step) * step;
+    hi = Math.ceil(hi / step) * step;
+    if (hi === lo) hi = lo + step;
     const x = (i: number) => PAD_L + (i / Math.max(points.length - 1, 1)) * (W - PAD_L - PAD_R);
     const y = (v: number) => PAD_T + (1 - (v - lo) / (hi - lo)) * (H - PAD_T - PAD_B);
     const path = vals.map((v, i) => `${i ? "L" : "M"}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join("");
-    const ticks = [0, 1, 2, 3].map((k) => lo + ((hi - lo) * k) / 3);
+    const ticks = Array.from({ length: Math.round((hi - lo) / step) + 1 }, (_, k) => lo + k * step);
     let lowIdx = 0;
     vals.forEach((v, i) => { if (v < vals[lowIdx]) lowIdx = i; });
     return { vals, x, y, path, ticks, lowIdx };
@@ -79,14 +84,28 @@ export function ForecastChart({ points, alert }: { points: Point[]; alert?: numb
     setHover(Math.max(0, Math.min(last, i)));
   }
 
-  const hx = hover !== null ? x(hover) : 0;
-  const tipLeft = hover !== null ? `${(hx / W) * 100}%` : "0";
+  /** The keyboard walks along the line; the same figures are in the table below. */
+  function onKey(e: React.KeyboardEvent) {
+    const by = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+    if (!by) { if (e.key === "Escape" && hover !== null) { e.preventDefault(); e.stopPropagation(); setHover(null); } return; }
+    e.preventDefault();
+    setHover((h) => Math.max(0, Math.min(last, (h ?? (by > 0 ? -1 : last + 1)) + by)));
+  }
+  const lowY = y(vals[lowIdx]), lowUnder = lowY + 24 < H - PAD_B;      // no room under the point: its label goes above
+  const lowX = Math.max(PAD_L + 30, Math.min(W - PAD_R - 30, x(lowIdx)));
 
-  const labels = tickLabels(ticks);
+  const hx = hover !== null ? x(hover) : 0;
+  const tipRight = hx > W / 2;                                          // the tip stays on the empty side of the line
+
+  const { labels, more } = tickLabels(ticks);
+  const label = (v: number) => short(v, Math.abs(v) < 1e5 ? Math.max(more, 1) : more);      // ₹34.3k, not a second ₹34k beside the axis
+  // the balance falls to its last day: the label goes over the line, not on it
+  const lowLast = lowIdx === last;
+  const overLine = Math.max(PAD_T + 4, Math.min(...vals.map((v, i) => (x(i) > x(last) - 90 ? y(v) : Infinity))) - 10);
   return (
     <figure className="fchart">
       <figcaption>{t.chart.title}</figcaption>
-      <div className="fchart-plot" ref={boxRef}>
+      <div className="fchart-plot" ref={boxRef} tabIndex={0} role="group" aria-label={t.chart.keys} onKeyDown={onKey} onBlur={() => setHover(null)}>
         <svg ref={svgRef} viewBox={`0 0 ${W} ${H}`} width={W} height={H} role="img"
              aria-label={`Projected balance from ${inr(vals[0])} to ${inr(vals[last])}, lowest ${inr(vals[lowIdx])} on ${day(points[lowIdx].date)}`}>
           {ticks.map((t, k) => (
@@ -103,19 +122,19 @@ export function ForecastChart({ points, alert }: { points: Point[]; alert?: numb
             <g>
               <line x1={PAD_L} x2={W - PAD_R} y1={y(alert)} y2={y(alert)} className="alert-line" />
               <text x={W - PAD_R} y={y(alert) - 6} textAnchor="end" className="alert-label">
-                ⚠ alert {short(alert)}
+                ⚠ alert {short(alert, more)}
               </text>
             </g>
           )}
           <path d={path} className="line" />
           <circle cx={x(lowIdx)} cy={y(vals[lowIdx])} r={4} className="dot" />
-          <text x={x(lowIdx)} y={y(vals[lowIdx]) + 18} textAnchor="middle" className="label">
-            low {short(vals[lowIdx])}
+          <text x={lowLast ? x(last) : lowX} y={lowUnder ? lowY + 18 : lowLast ? overLine : lowY - 10} textAnchor={lowLast ? "end" : "middle"} className="label">
+            low {label(vals[lowIdx])}
           </text>
           <circle cx={x(last)} cy={y(vals[last])} r={4} className="dot" />
-          <text x={x(last) - 6} y={y(vals[last]) - 10} textAnchor="end" className="label">
-            {short(vals[last])}
-          </text>
+          {lowIdx !== last && <text x={x(last) - 6} y={y(vals[last]) - 10} textAnchor="end" className="label">
+            {label(vals[last])}
+          </text>}
           {hover !== null && (
             <g pointerEvents="none">
               <line x1={hx} x2={hx} y1={PAD_T} y2={H - PAD_B} className="crosshair" />
@@ -126,7 +145,7 @@ export function ForecastChart({ points, alert }: { points: Point[]; alert?: numb
                 fill="transparent" onPointerMove={onMove} onPointerLeave={() => setHover(null)} />
         </svg>
         {hover !== null && (
-          <div className="fchart-tip" style={{ left: tipLeft }}>
+          <div className={`fchart-tip${tipRight ? " is-left" : ""}`} role="status" style={{ left: `${(hx / W) * 100}%` }}>
             <strong>{inr(vals[hover])}</strong>
             <span>{day(points[hover].date)}</span>
           </div>

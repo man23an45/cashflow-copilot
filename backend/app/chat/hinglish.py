@@ -111,7 +111,13 @@ RULES: list[tuple[str, str]] = [
     (r"^\s*(?:is|iss)\s+mahine\s+(?:ka|ki)\s+(?:hisaab|hisab|summary|report)\b.*$", "summary of this month"),
     (r"^\s*what if\s+(?:main|mai|hum)\s+(.+?)\s+band\s+kar\s+(?:doon|dun|du|dein|de)\b.*$", r"what if I stop \1?"),
 
+    (r"^\s*(?:mera\s+|saara\s+|sara\s+)?(?:paisa|paise)\s+(?:kahan|kaha|kidhar)\s+(?:gaya|gaye|ja\s+rah[aei]|jaata|jata|jaate|kharch\w*)\b[^\d]*$", "Where did my money go?"),
+    (r"^\s*(?:kya\s+)?(?:cash|paisa|paise)\s+(?:kam|khatam)\s+(?:pad\s+(?:sakta|sakte|jaayega|jayega|jaega)|padega|padenge|ho\s+(?:sakta|sakte|jaayega|jayega|jaega)|hoga|honge)\b[^\d]*$", "Will I run short in the next 30 days?"),
+    (r"^\s*(?:aaj|aj)\s+(?:ka\s+)?(?:kitna|kitne)\s+(?:kharcha|kharche|kharch)\b[^\d]*$|^\s*(?:aaj|aj)\s+ka\s+(?:kharcha|kharch)\s+kitna\b[^\d]*$", "What were my expenses today?"),
+
     # ---- how much is owed, in everyday words ----
+    (r"^\s*(?:sab|sabka|sabhi|total|kul)\s+(?:(?:ka|ki|ke)\s+)?(?:ab\s+|abhi\s+)?kitn[aei]\s+(?:paisa\s+|paise\s+)?(?:baaki|baki|udhaar|udhar)\b[^\d]*$", "Who owes me money?"),
+    (r"^(\s*\S.*?\s+(?:ka|ki|ke))\s+(?:ab|abhi)\s+(kitn[aei]\s+(?:paisa\s+|paise\s+)?(?:baaki|baki|udhaar|udhar)\b[^\d]*)$", r"\1 \2"),
     (r"^\s*(?!mujhe|hume|humko|kis|supplier)(.+?)\s+ko\s+kitna\s+(?:paisa\s+|paise\s+)?(?:dena|baaki|baki)\b(?:\s+hai)?.*$", r"How much do I owe \1?"),
     (r"^\s*kal\s+(?:kitn[aei]|ki)\s+(?:becha|bikri|sale|bika)\b(?!.*\d).*$|^\s*kal ki (?:bikri|sale) kitni\b(?!.*\d).*$", "How much did I sell yesterday?"),
     (r"^\s*(?:is|iss)\s+(?:mahine|month)\s+(?:ka|ki|ke|kitna)\s+(?:kharcha|kharche|kharch)\b(?!.*\d).*$", "What were my expenses this month?"),

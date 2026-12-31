@@ -23,9 +23,10 @@ type Props = {
   id?: string;
   rows?: number;
   placeholder?: string;
+  hint?: string;
 };
 
-export function Composer({ value, onChange, onSubmit, busy, disabled, onFiles, uploading, focusKey, id = "question", rows = 1, placeholder }: Props) {
+export function Composer({ value, onChange, onSubmit, busy, disabled, onFiles, uploading, focusKey, id = "question", rows = 1, placeholder, hint }: Props) {
   const { settings, markVoice } = useWorkspace();
   const voiceLang = settings.voiceLang ?? "en-IN";
   const ref = useRef<HTMLTextAreaElement>(null);
@@ -96,7 +97,7 @@ export function Composer({ value, onChange, onSubmit, busy, disabled, onFiles, u
               <span className="sr-only">{busy ? t.composer.sending : t.composer.send}</span>
             </button>
           </div>
-          <p id={`${id}-hint`} className="composer-hint meta">{t.composer.hint}</p>
+          <p id={`${id}-hint`} className="composer-hint meta">{hint ?? t.composer.hint}</p>
         </div>
       </form>
     </ViewTransition>

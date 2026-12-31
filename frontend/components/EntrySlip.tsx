@@ -5,6 +5,7 @@
 // book until the owner presses Confirm; then a quiet green "✓ Saved" closes it,
 // the same as on the website. No fake success: it only appears after the save
 // succeeded. The entry's number is in Records → Entries log.
+import { Check, Loader2 } from "lucide-react";
 import { useEffect, useRef } from "react";
 
 import type { Pending } from "@/lib/api";
@@ -34,16 +35,28 @@ function rows(lines: string[], title: string, w: ReturnType<typeof chatText>["ro
   });
 }
 
-export function EntrySlip({ pending, state = "open", note, onConfirm, onAgain, onCancel, index, canSave = true, lang }: {
+/** The money line of a slip, split for reading only: the amount large, how it was worked out under it.
+ *  Nothing is worked out here; a line in any other shape is shown exactly as it came. */
+function moneyParts(value: string): { big: string; small: string } | null {
+  if (value.includes("→")) return null;
+  const sum = value.match(/^(.+) = (₹[\d,]+\.\d\d)(?: \((.+)\))?$/);
+  if (sum) return { big: sum[2], small: [sum[1], sum[3]].filter(Boolean).join(" · ") };
+  const plain = value.match(/^(₹[\d,]+\.\d\d)(?:,? ([^()]+?))?(?: \((.+)\))?$/);
+  return plain ? { big: plain[1], small: [plain[2], plain[3]].filter(Boolean).join(" · ") } : null;
+}
+
+export function EntrySlip({ pending, state = "open", note, onConfirm, onAgain, onCancel, onChange, after, index, canSave = true, lang }: {
   pending: Pending; state?: SlipState; note?: string; index: number; canSave?: boolean; lang?: ReplyLang;
   onConfirm: () => void; onAgain?: () => void; onCancel: () => void;
+  onChange?: () => void;                              // put the owner's own words back in the box instead of saving this
+  after?: { label: string; onClick: () => void };     // the way back once it is saved
 }) {
   const id = `slip-${index}`;
   // the pressed button goes away: keep the keyboard and the screen reader on this slip
   const box = useRef<HTMLElement>(null);
   // the second question makes the slip taller: bring its buttons above the composer
   const askingAgain = state === "duplicate" && !!onAgain;
-  useEffect(() => { if (askingAgain) box.current?.scrollIntoView({ block: "nearest" }); }, [askingAgain]);
+  useEffect(() => { if (askingAgain) box.current?.querySelector(".confirm-bar")?.scrollIntoView({ block: "nearest" }); }, [askingAgain]);
   const press = (fn: () => void) => () => { fn(); requestAnimationFrame(() => box.current?.focus({ preventScroll: true })); };
   const words = chatText(lang);
   const t = { ...en, slip: words.slip };
@@ -54,42 +67,60 @@ export function EntrySlip({ pending, state = "open", note, onConfirm, onAgain, o
   const all = rows(pending.lines, lineTitle.slip.titles[pending.action] ?? "", lineTitle.rows);
   const table = all.filter((r) => "label" in r) as { label: string; value: string }[];
   const notes = all.filter((r) => !("label" in r)) as { warn: boolean; text: string }[];
-  const status = state === "duplicate" && onAgain ? t.slip.status.open : t.slip.status[state];
+  const moneyAt = table.findIndex((r) => moneyParts(r.value));      // the first money line is what the entry is worth
+  // cancelling an entry: "Cancel" alone could mean either thing, so both buttons say what happens to the entry
+  const undoing = pending.action === "correction";
+  const noPrice = pending.action === "sell_goods" && !!pending.data?.party && moneyAt < 0;
+  const status = undoing && state === "cancelled" ? t.slip.kept : state === "duplicate" && onAgain ? t.slip.status.open : t.slip.status[state];
 
   return (
-    <section ref={box} tabIndex={-1} className={`slip is-${state}`} aria-label={`${title} ${Math.floor(index / 2) + 1}`}>
+    <section ref={box} tabIndex={-1} className={`slip is-${state}${askingAgain ? " is-asking" : ""}`} aria-label={`${title} ${Math.floor(index / 2) + 1}`}>
       <div className="slip-head">
         <h2 id={`${id}-title`}>{title}</h2>
-        {state !== "saved" && <span className="slip-status">{status}</span>}
+        {state !== "saved" && state !== "saving" && <span className="slip-status">{status}</span>}
       </div>
       <dl className="slip-rows">
-        {table.map((r) => (
-          <div key={r.label} style={{ display: "contents" }}>
-            <dt>{r.label}</dt>
-            <dd>{r.value}</dd>
-          </div>
-        ))}
+        {table.map((r, i) => {
+          const money = i === moneyAt ? moneyParts(r.value) : null;
+          return (
+            <div key={r.label} className={`slip-row${money ? " is-total" : ""}`}>
+              <dt>{r.label}</dt>
+              <dd>{money ? <>{money.big}{money.small && <span className="slip-how"> {money.small}</span>}</> : r.value}</dd>
+            </div>
+          );
+        })}
       </dl>
       {notes.map((n) => (
         <p key={n.text} className={n.warn ? "slip-warn" : "slip-note meta"}>{n.warn ? `${t.slip.warning}${n.text}` : n.text}</p>
       ))}
 
+      {noPrice && (state === "open" || state === "duplicate") && (
+        <p className="slip-warn">{t.slip.noPrice}{state === "open" && canSave && onChange && <>{" "}
+          <button type="button" className="btn-link slip-link" onClick={onChange}>{t.slip.addPrice}</button></>}</p>
+      )}
+
       {state === "open" && !canSave && <p className="slip-note status-warning">{t.account.readOnly}</p>}
-      {state === "open" && canSave && (
+      {(state === "open" || state === "saving") && canSave && (
         <>
-          {note ? <p className="slip-note status-error" role="alert">{note}</p> : <p className="slip-note meta">{t.slip.check}</p>}
+          {note ? <p className="slip-note status-error" role="alert">{note}</p> : <p className="slip-note meta">{undoing ? t.slip.checkCancel : t.slip.check}{state === "open" && onChange && !undoing && !noPrice && <>{" "}
+            <button type="button" className="btn-link slip-link" onClick={onChange}>{t.slip.change}</button></>}</p>}
           <div className="confirm-bar">
-            <button type="button" className="btn btn-primary btn-sm" onClick={press(onConfirm)}>{t.slip.confirm}</button>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={press(onCancel)}>{t.slip.cancel}</button>
+            {/* while it saves the buttons stay put (nothing jumps) but can't be pressed again */}
+            <button type="button" className="btn btn-primary btn-sm" disabled={state === "saving"} aria-busy={state === "saving"} onClick={press(onConfirm)}>
+              {state === "saving" ? <><Loader2 aria-hidden="true" className="spin" />{t.slip.status.saving}</> : undoing ? t.slip.cancelEntry : t.slip.confirm}</button>
+            <button type="button" className="btn btn-secondary btn-sm" disabled={state === "saving"} onClick={press(onCancel)}>{undoing ? t.slip.keepEntry : t.slip.cancel}</button>
           </div>
         </>
       )}
-      {state === "saving" && <p className="slip-note meta" role="status">{t.slip.saving}</p>}
+      {state === "saving" && <p className="sr-only" role="status">{t.slip.saving}</p>}
       {state === "waiting" && <p className="slip-note status-warning" role="status">{t.slip.waitingNote}</p>}
       {state === "saved" && (
-        <p className="saved-note"><span aria-hidden="true">✓ </span>{t.slip.saved}</p>
+        <div className="saved-line">
+          <p className="saved-note"><Check aria-hidden="true" /><span><span className="sr-only">✓ </span>{t.slip.saved}</span></p>
+          {after && canSave && <button type="button" className="btn-link slip-link" onClick={after.onClick}>{after.label}</button>}
+        </div>
       )}
-      {state === "cancelled" && <p className="slip-note meta">{t.slip.cancelledNote}</p>}
+      {state === "cancelled" && <p className="slip-note meta">{undoing ? t.slip.keptNote : t.slip.cancelledNote}</p>}
       {state === "duplicate" && <p className="slip-note status-warning">{note}</p>}
       {/* The same entry twice in a few minutes: it can be right, so ask once more. "No" sits where Confirm was,
           so a hurried double tap never saves the second one. */}
