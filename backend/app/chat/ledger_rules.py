@@ -660,7 +660,7 @@ def _ledger_reply(provider, question: str, original: str, calls: list[dict[str, 
     profit_q = near and re.search(r"\b(profit|munafa|kamai|earn(ed|ing)?s?)\b", t)
     if profit_q:
         sales_q = exp_q = True
-    if (is_question or profit_q or not has_figure) and money is None and (sales_q or exp_q) and not items \
+    if (is_question or profit_q or not has_figure) and not hypo and money is None and (sales_q or exp_q) and not items \
             and not (parties or unknown):
         period = ("yesterday" if re.search(r"yesterday|\bkal\b", t) else
                   "last_week" if re.search(r"last week|pichhle hafte|pichle hafte", t) else

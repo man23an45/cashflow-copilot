@@ -235,3 +235,8 @@ def test_the_app_is_told_which_entry_matched():
     assert r.status_code == 409 and r.json()["duplicate_of"] == one["entry"]["id"] and "sach mein do baar" in r.json()["detail"]
     r = c.post("/api/ledger/confirm", json={"book": one["book"], "pending": p, "again": one["entry"]["id"]})
     assert r.status_code == 200 and len(r.json()["book"]["cash_sales"]) == 2
+
+
+def test_a_plan_in_a_new_shop_is_not_answered_with_todays_sales():
+    text, p = ask(L.Book(business="New"), "Should I sell 10 bags of sugar tomorrow?")
+    assert p is None and "Nothing recorded today" not in text
