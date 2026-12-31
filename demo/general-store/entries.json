@@ -1,0 +1,1059 @@
+[
+ {
+  "say": "Received 10 bags of Rice sona masoori from Mahavir Wholesale at 1090 each on 3 Dec 2026",
+  "lang": "en",
+  "expect": {
+   "action": "receive_goods",
+   "item": "Rice sona masoori",
+   "qty": "10",
+   "party": "Mahavir Wholesale",
+   "amount": "10900",
+   "date": "2026-12-03"
+  }
+ },
+ {
+  "say": "Mahavir Wholesale se 50 kg Toor dal (loose) aaya 128 ke hisaab se 3 dec 2026 ko",
+  "lang": "hinglish",
+  "expect": {
+   "action": "receive_goods",
+   "item": "Toor dal (loose)",
+   "qty": "50",
+   "party": "Mahavir Wholesale",
+   "amount": "6400",
+   "date": "2026-12-03"
+  }
+ },
+ {
+  "say": "Received 24 bottles of Mustard oil 1 L from Shree Ganesh Oil Depot at 208 each on 6 Dec 2026",
+  "lang": "en",
+  "expect": {
+   "action": "receive_goods",
+   "item": "Mustard oil 1 L",
+   "qty": "24",
+   "party": "Shree Ganesh Oil Depot",
+   "amount": "4992",
+   "date": "2026-12-06"
+  }
+ },
+ {
+  "say": "City FMCG Distributors se 96 packs Instant noodles 70 g aaye 12.10 wale 8 dec 2026 ko",
+  "lang": "hinglish",
+  "expect": {
+   "action": "receive_goods",
+   "item": "Instant noodles 70 g",
+   "qty": "96",
+   "party": "City FMCG Distributors",
+   "amount": "1161.60",
+   "date": "2026-12-08"
+  }
+ },
+ {
+  "say": "Received 30 packs of Turmeric powder 100 g from Annapurna Masala Co at 26 each on 10 Dec 2026",
+  "lang": "en",
+  "expect": {
+   "action": "receive_goods",
+   "item": "Turmeric powder 100 g",
+   "qty": "30",
+   "party": "Annapurna Masala Co",
+   "amount": "780",
+   "date": "2026-12-10"
+  }
+ },
+ {
+  "say": "Received 48 bottles of Cold drink 750 ml from National Beverages for 1632 on 12 Dec 2026",
+  "lang": "en",
+  "expect": {
+   "action": "receive_goods",
+   "item": "Cold drink 750 ml",
+   "qty": "48",
+   "party": "National Beverages",
+   "amount": "1632",
+   "date": "2026-12-12"
+  }
+ },
+ {
+  "say": "Fresh Dairy Agency se 60 packs Milk 500 ml aaye 27 wale 28 dec 2026 ko",
+  "lang": "hinglish",
+  "expect": {
+   "action": "receive_goods",
+   "item": "Milk 500 ml",
+   "qty": "60",
+   "party": "Fresh Dairy Agency",
+   "amount": "1620",
+   "date": "2026-12-28"
+  }
+ },
+ {
+  "say": "Received 10 trays of Eggs from Fresh Dairy Agency at 172 each on 20 Dec 2026",
+  "lang": "en",
+  "expect": {
+   "action": "receive_goods",
+   "item": "Eggs",
+   "qty": "10",
+   "party": "Fresh Dairy Agency",
+   "amount": "1720",
+   "date": "2026-12-20"
+  }
+ },
+ {
+  "say": "Received 24 pieces of Notebook 200 pages from Raj Stationery & Novelties at 38 each on 15 Dec 2026",
+  "lang": "en",
+  "expect": {
+   "action": "receive_goods",
+   "item": "Notebook 200 pages",
+   "qty": "24",
+   "party": "Raj Stationery & Novelties",
+   "amount": "912",
+   "date": "2026-12-15"
+  }
+ },
+ {
+  "say": "Received 5 boxes of Toffees from City FMCG Distributors on 18 Dec 2026",
+  "lang": "en",
+  "expect": {
+   "action": "receive_goods",
+   "item": "Toffees",
+   "qty": "5",
+   "party": "City FMCG Distributors",
+   "amount": null,
+   "date": "2026-12-18"
+  }
+ },
+ {
+  "say": "Sold 3 bags of Rice sona masoori to Khan Caterers on credit at 1210 each on 4 Dec 2026",
+  "lang": "en",
+  "expect": {
+   "action": "sell_goods",
+   "item": "Rice sona masoori",
+   "qty": "3",
+   "party": "Khan Caterers",
+   "amount": "3630",
+   "date": "2026-12-04"
+  }
+ },
+ {
+  "say": "Khan Caterers ko 2 tin Sunflower oil 15 L tin udhaar diya 2790 wala 4 dec 2026 ko",
+  "lang": "hinglish",
+  "expect": {
+   "action": "sell_goods",
+   "item": "Sunflower oil 15 L tin",
+   "qty": "2",
+   "party": "Khan Caterers",
+   "amount": "5580",
+   "date": "2026-12-04"
+  }
+ },
+ {
+  "say": "Lakshmi Mess ko 20 kg Toor dal (loose) udhaar diya 137 wali 5 dec 2026 ko",
+  "lang": "hinglish",
+  "expect": {
+   "action": "sell_goods",
+   "item": "Toor dal (loose)",
+   "qty": "20",
+   "party": "Lakshmi Mess",
+   "amount": "2740",
+   "date": "2026-12-05"
+  }
+ },
+ {
+  "say": "Sold 15 kg of Sugar (loose) to Gupta Tea Stall on credit at 61 each on 7 Dec 2026",
+  "lang": "en",
+  "expect": {
+   "action": "sell_goods",
+   "item": "Sugar (loose)",
+   "qty": "15",
+   "party": "Gupta Tea Stall",
+   "amount": "915",
+   "date": "2026-12-07"
+  }
+ },
+ {
+  "say": "Gupta & Sons ko 25 kg cheeni loose udhaar di 60 wali 7 dec 2026 ko",
+  "lang": "hinglish",
+  "expect": {
+   "action": "sell_goods",
+   "item": "Sugar (loose)",
+   "qty": "25",
+   "party": "Gupta & Sons",
+   "amount": "1500",
+   "date": "2026-12-07"
+  }
+ },
+ {
+  "say": "Sold 12 packs of Glucose biscuits to Model School Canteen on credit at 10 each on 9 Dec 2026",
+  "lang": "en",
+  "expect": {
+   "action": "sell_goods",
+   "item": "Glucose biscuits",
+   "qty": "12",
+   "party": "Model School Canteen",
+   "amount": "120",
+   "date": "2026-12-09"
+  }
+ },
+ {
+  "say": "Sold 1.25 kg of Kabuli chana to Sunita Didi on credit at 130 each on 11 Dec 2026",
+  "lang": "en",
+  "expect": {
+   "action": "sell_goods",
+   "item": "Kabuli chana",
+   "qty": "1.25",
+   "party": "Sunita Didi",
+   "amount": "162.50",
+   "date": "2026-12-11"
+  }
+ },
+ {
+  "say": "Sharma Sweets ko 40 kg Sugar (loose) udhaar di 59.50 wali 13 dec 2026 ko",
+  "lang": "hinglish",
+  "expect": {
+   "action": "sell_goods",
+   "item": "Sugar (loose)",
+   "qty": "40",
+   "party": "Sharma Sweets",
+   "amount": "2380",
+   "date": "2026-12-13"
+  }
+ },
+ {
+  "say": "Sold 6 jars of Ghee 500 ml to Sharma Sweets on credit at 320 each on 13 Dec 2026",
+  "lang": "en",
+  "expect": {
+   "action": "sell_goods",
+   "item": "Ghee 500 ml",
+   "qty": "6",
+   "party": "Sharma Sweets",
+   "amount": "1920",
+   "date": "2026-12-13"
+  }
+ },
+ {
+  "say": "D'Souza Bakery ko 10 kg Maida udhaar diya 46 wala 14 dec 2026 ko",
+  "lang": "hinglish",
+  "expect": {
+   "action": "sell_goods",
+   "item": "Maida",
+   "qty": "10",
+   "party": "D'Souza Bakery",
+   "amount": "460",
+   "date": "2026-12-14"
+  }
+ },
+ {
+  "say": "Sold 4 kg of Poha to Poha Point on credit at 64 each on 16 Dec 2026",
+  "lang": "en",
+  "expect": {
+   "action": "sell_goods",
+   "item": "Poha",
+   "qty": "4",
+   "party": "Poha Point",
+   "amount": "256",
+   "date": "2026-12-16"
+  }
+ },
+ {
+  "say": "Sri Sai PG ko 6 packs Wheat atta 5 kg udhaar diya 195 wala 17 dec 2026 ko",
+  "lang": "hinglish",
+  "expect": {
+   "action": "sell_goods",
+   "item": "Wheat atta 5 kg",
+   "qty": "6",
+   "party": "Sri Sai PG",
+   "amount": "1170",
+   "date": "2026-12-17"
+  }
+ },
+ {
+  "say": "Sold 2 pieces of Notebook 200 pages to Flat 302 on credit at 50 each on 19 Dec 2026",
+  "lang": "en",
+  "expect": {
+   "action": "sell_goods",
+   "item": "Notebook 200 pages",
+   "qty": "2",
+   "party": "Flat 302",
+   "amount": "100",
+   "date": "2026-12-19"
+  }
+ },
+ {
+  "say": "Balaji Tiffin Centre ko 5 bottle Mustard oil 1 L udhaar diya 225 wala 21 dec 2026 ko",
+  "lang": "hinglish",
+  "expect": {
+   "action": "sell_goods",
+   "item": "Mustard oil 1 L",
+   "qty": "5",
+   "party": "Balaji Tiffin Centre",
+   "amount": "1125",
+   "date": "2026-12-21"
+  }
+ },
+ {
+  "say": "Sold 3 cans of Drinking water 20 L to Dr. Nair Clinic on credit at 60 each on 22 Dec 2026",
+  "lang": "en",
+  "expect": {
+   "action": "sell_goods",
+   "item": "Drinking water 20 L",
+   "qty": "3",
+   "party": "Dr. Nair Clinic",
+   "amount": "180",
+   "date": "2026-12-22"
+  }
+ },
+ {
+  "say": "Meena ko 1 pack Baby diapers (M) udhaar diya 140 ka 23 dec 2026 ko",
+  "lang": "hinglish",
+  "expect": {
+   "action": "sell_goods",
+   "item": "Baby diapers (M)",
+   "qty": "1",
+   "party": "Meena",
+   "amount": "140",
+   "date": "2026-12-23"
+  }
+ },
+ {
+  "say": "Sold 10 pieces of Bathing soap 100 g to Priya Beauty Parlour on credit for 380 on 24 Dec 2026",
+  "lang": "en",
+  "expect": {
+   "action": "sell_goods",
+   "item": "Bathing soap 100 g",
+   "qty": "10",
+   "party": "Priya Beauty Parlour",
+   "amount": "380",
+   "date": "2026-12-24"
+  }
+ },
+ {
+  "say": "Kavita Madam ko 2 tray ande udhaar diye 198 wale 29 dec 2026 ko",
+  "lang": "hinglish",
+  "expect": {
+   "action": "sell_goods",
+   "item": "Eggs",
+   "qty": "2",
+   "party": "Kavita Madam",
+   "amount": "396",
+   "date": "2026-12-29"
+  }
+ },
+ {
+  "say": "Imran Bhai ko 500 g jeera udhaar",
+  "lang": "hinglish",
+  "expect": {
+   "refuse": true,
+   "why": "500 g of a pack item with no clear count: must ask, never guess"
+  }
+ },
+ {
+  "say": "Counter sales ₹6840 by cash on 22 Dec 2026",
+  "lang": "en",
+  "expect": {
+   "action": "cash_sale",
+   "amount": "6840",
+   "method": "cash",
+   "date": "2026-12-22"
+  }
+ },
+ {
+  "say": "Counter sales ₹7215.50 by cash on 23 Dec 2026",
+  "lang": "en",
+  "expect": {
+   "action": "cash_sale",
+   "amount": "7215.50",
+   "method": "cash",
+   "date": "2026-12-23"
+  }
+ },
+ {
+  "say": "Counter sales ₹9460 by cash on 24 Dec 2026",
+  "lang": "en",
+  "expect": {
+   "action": "cash_sale",
+   "amount": "9460",
+   "method": "cash",
+   "date": "2026-12-24"
+  }
+ },
+ {
+  "say": "Counter sales ₹5120 by upi on 25 Dec 2026",
+  "lang": "en",
+  "expect": {
+   "action": "cash_sale",
+   "amount": "5120",
+   "method": "upi",
+   "date": "2026-12-25"
+  }
+ },
+ {
+  "say": "Counter sales ₹8330 by cash on 26 Dec 2026",
+  "lang": "en",
+  "expect": {
+   "action": "cash_sale",
+   "amount": "8330",
+   "method": "cash",
+   "date": "2026-12-26"
+  }
+ },
+ {
+  "say": "Counter sales ₹10275 by cash on 27 Dec 2026",
+  "lang": "en",
+  "expect": {
+   "action": "cash_sale",
+   "amount": "10275",
+   "method": "cash",
+   "date": "2026-12-27"
+  }
+ },
+ {
+  "say": "Counter sales ₹6990 by upi on 28 Dec 2026",
+  "lang": "en",
+  "expect": {
+   "action": "cash_sale",
+   "amount": "6990",
+   "method": "upi",
+   "date": "2026-12-28"
+  }
+ },
+ {
+  "say": "Counter sales ₹7405 by cash on 29 Dec 2026",
+  "lang": "en",
+  "expect": {
+   "action": "cash_sale",
+   "amount": "7405",
+   "method": "cash",
+   "date": "2026-12-29"
+  }
+ },
+ {
+  "say": "Counter sales ₹8120 by cash on 30 Dec 2026",
+  "lang": "en",
+  "expect": {
+   "action": "cash_sale",
+   "amount": "8120",
+   "method": "cash",
+   "date": "2026-12-30"
+  }
+ },
+ {
+  "say": "31 dec 2026 ko 11200 ki bikri hui UPI se",
+  "lang": "hinglish",
+  "expect": {
+   "action": "cash_sale",
+   "amount": "11200",
+   "method": "upi",
+   "date": "2026-12-31"
+  }
+ },
+ {
+  "say": "aaj 4300 ki bikri hui",
+  "lang": "hinglish",
+  "expect": {
+   "action": "cash_sale",
+   "amount": "4300",
+   "method": "cash",
+   "date": "today"
+  }
+ },
+ {
+  "say": "Sold 2 kg of Rajma for cash at 145 each",
+  "lang": "en",
+  "expect": {
+   "action": "cash_sale",
+   "item": "Rajma",
+   "qty": "2",
+   "amount": "290",
+   "method": "cash",
+   "date": "today"
+  }
+ },
+ {
+  "say": "4 packet milk becha cash mein 29 wala",
+  "lang": "hinglish",
+  "expect": {
+   "action": "cash_sale",
+   "item": "Milk 500 ml",
+   "qty": "4",
+   "amount": "116",
+   "method": "cash",
+   "date": "today"
+  }
+ },
+ {
+  "say": "Khan Caterers paid 10000 by UPI on 10 Dec 2026",
+  "lang": "en",
+  "expect": {
+   "action": "payment_in",
+   "party": "Khan Caterers",
+   "amount": "10000",
+   "date": "2026-12-10"
+  }
+ },
+ {
+  "say": "Lakshmi Mess ne 5000 diye 15 dec 2026 ko",
+  "lang": "hinglish",
+  "expect": {
+   "action": "payment_in",
+   "party": "Lakshmi Mess",
+   "amount": "5000",
+   "date": "2026-12-15"
+  }
+ },
+ {
+  "say": "Gupta & Sons paid 9750 on 18 Dec 2026",
+  "lang": "en",
+  "expect": {
+   "action": "payment_in",
+   "party": "Gupta & Sons",
+   "amount": "9750",
+   "date": "2026-12-18"
+  }
+ },
+ {
+  "say": "Ramesh Kumar ne 1200 diye cash 20 dec 2026 ko",
+  "lang": "hinglish",
+  "expect": {
+   "action": "payment_in",
+   "party": "Ramesh Kumar",
+   "amount": "1200",
+   "date": "2026-12-20"
+  }
+ },
+ {
+  "say": "Ramesh paid 500",
+  "lang": "en",
+  "expect": {
+   "refuse": true,
+   "why": "two people called Ramesh: must ask which"
+  }
+ },
+ {
+  "say": "Sharma ji ne 1000 diye",
+  "lang": "hinglish",
+  "expect": {
+   "action": "payment_in",
+   "party": "Sharma ji",
+   "amount": "1000",
+   "date": "today"
+  }
+ },
+ {
+  "say": "Received ₹85 from Joseph Uncle",
+  "lang": "en",
+  "expect": {
+   "action": "payment_in",
+   "party": "Joseph Uncle",
+   "amount": "85",
+   "date": "today"
+  }
+ },
+ {
+  "say": "Joseph Uncle paid 500",
+  "lang": "en",
+  "expect": {
+   "refuse": true,
+   "why": "he owes nothing now: no bill to apply it to"
+  }
+ },
+ {
+  "say": "Old Quarter No. 7 paid 4999.99 on 27 Dec 2026",
+  "lang": "en",
+  "expect": {
+   "action": "payment_in",
+   "party": "Old Quarter No. 7",
+   "amount": "4999.99",
+   "date": "2026-12-27"
+  }
+ },
+ {
+  "say": "Flat 302 paid 860 by gpay",
+  "lang": "en",
+  "expect": {
+   "action": "payment_in",
+   "party": "Flat 302",
+   "amount": "860",
+   "date": "today"
+  }
+ },
+ {
+  "say": "Sri Sai PG ne 1 lakh diye",
+  "lang": "hinglish",
+  "expect": {
+   "refuse": true,
+   "why": "far more than they owe"
+  }
+ },
+ {
+  "say": "Paid Mahavir Wholesale 25000 on 12 Dec 2026",
+  "lang": "en",
+  "expect": {
+   "action": "payment_out",
+   "party": "Mahavir Wholesale",
+   "amount": "25000",
+   "date": "2026-12-12"
+  }
+ },
+ {
+  "say": "City FMCG Distributors ko 15000 diye UPI se 19 dec 2026 ko",
+  "lang": "hinglish",
+  "expect": {
+   "action": "payment_out",
+   "party": "City FMCG Distributors",
+   "amount": "15000",
+   "date": "2026-12-19"
+  }
+ },
+ {
+  "say": "Paid 2140 to Fresh Dairy Agency on 21 Dec 2026",
+  "lang": "en",
+  "expect": {
+   "action": "payment_out",
+   "party": "Fresh Dairy Agency",
+   "amount": "2140",
+   "date": "2026-12-21"
+  }
+ },
+ {
+  "say": "Om Pooja Bhandar ko 890 diye",
+  "lang": "hinglish",
+  "expect": {
+   "action": "payment_out",
+   "party": "Om Pooja Bhandar",
+   "amount": "890",
+   "date": "today"
+  }
+ },
+ {
+  "say": "Paid shop rent 14000 on 2 Dec 2026",
+  "lang": "en",
+  "expect": {
+   "action": "expense",
+   "amount": "14000",
+   "category": "Rent",
+   "date": "2026-12-02"
+  }
+ },
+ {
+  "say": "light bill 3260 bhara 9 dec 2026 ko",
+  "lang": "hinglish",
+  "expect": {
+   "action": "expense",
+   "amount": "3260",
+   "category": "Electricity & utilities",
+   "date": "2026-12-09"
+  }
+ },
+ {
+  "say": "Paid helper salary 9000 on 31 Dec 2026",
+  "lang": "en",
+  "expect": {
+   "action": "expense",
+   "amount": "9000",
+   "category": "Salaries & wages",
+   "date": "2026-12-31"
+  }
+ },
+ {
+  "say": "chai nashta 140",
+  "lang": "hinglish",
+  "expect": {
+   "action": "expense",
+   "amount": "140",
+   "date": "today"
+  }
+ },
+ {
+  "say": "auto bhada 350 diya 14 dec 2026 ko",
+  "lang": "hinglish",
+  "expect": {
+   "action": "expense",
+   "amount": "350",
+   "date": "2026-12-14"
+  }
+ },
+ {
+  "say": "mobile recharge 299 kiya",
+  "lang": "hinglish",
+  "expect": {
+   "action": "expense",
+   "amount": "299",
+   "category": "Phone & internet",
+   "date": "today"
+  }
+ },
+ {
+  "say": "Paid 620 for carry bags on 16 Dec 2026",
+  "lang": "en",
+  "expect": {
+   "action": "expense",
+   "amount": "620",
+   "date": "2026-12-16"
+  }
+ },
+ {
+  "say": "Sunita Didi returned 0.25 kg of Kabuli chana at 130 each",
+  "lang": "en",
+  "expect": {
+   "action": "sales_return",
+   "item": "Kabuli chana",
+   "qty": "0.25",
+   "party": "Sunita Didi",
+   "amount": "32.50",
+   "date": "today"
+  }
+ },
+ {
+  "say": "Sharma Sweets ne 1 jar Ghee 500 ml wapas kiya 320 wala",
+  "lang": "hinglish",
+  "expect": {
+   "action": "sales_return",
+   "item": "Ghee 500 ml",
+   "qty": "1",
+   "party": "Sharma Sweets",
+   "amount": "320",
+   "date": "today"
+  }
+ },
+ {
+  "say": "Returned 4 packs of Turmeric powder 100 g to Annapurna Masala Co at 26 each",
+  "lang": "en",
+  "expect": {
+   "action": "purchase_return",
+   "item": "Turmeric powder 100 g",
+   "qty": "4",
+   "party": "Annapurna Masala Co",
+   "amount": "104",
+   "date": "today"
+  }
+ },
+ {
+  "say": "6 pieces of Bread (large) expired",
+  "lang": "en",
+  "expect": {
+   "action": "stock_loss",
+   "item": "Bread (large)",
+   "qty": "6",
+   "date": "today"
+  }
+ },
+ {
+  "say": "2 bottle phenyl toot gayi",
+  "lang": "hinglish",
+  "expect": {
+   "action": "stock_loss",
+   "item": "Phenyl 1 L",
+   "qty": "2",
+   "date": "today"
+  }
+ },
+ {
+  "say": "1 box toffee chori ho gaya",
+  "lang": "hinglish",
+  "expect": {
+   "action": "stock_loss",
+   "item": "Toffees",
+   "qty": "1",
+   "date": "today"
+  }
+ },
+ {
+  "say": "2 kg sugar loose ghar ke liye liya",
+  "lang": "hinglish",
+  "expect": {
+   "action": "own_use",
+   "item": "Sugar (loose)",
+   "qty": "2",
+   "date": "today"
+  }
+ },
+ {
+  "say": "galle se 1500 ghar ke liye liye",
+  "lang": "hinglish",
+  "expect": {
+   "action": "own_use",
+   "amount": "1500",
+   "date": "today"
+  }
+ },
+ {
+  "say": "Add item Holi colour 100 g, packs, 0 in stock, reorder at 10",
+  "lang": "en",
+  "expect": {
+   "action": "add_item",
+   "item": "Holi colour 100 g",
+   "qty": "0"
+  }
+ },
+ {
+  "say": "Naya grahak Farida Aunty",
+  "lang": "hinglish",
+  "expect": {
+   "action": "add_party",
+   "party": "Farida Aunty"
+  }
+ },
+ {
+  "say": "Farida Aunty ko 2 kg Moong dal udhaar di 115 wali",
+  "lang": "hinglish",
+  "expect": {
+   "action": "sell_goods",
+   "item": "Moong dal",
+   "qty": "2",
+   "party": "Farida Aunty",
+   "amount": "230",
+   "date": "today"
+  }
+ },
+ {
+  "say": "Sold 30 packs of Candles to Green Park Society on credit at 32 each",
+  "lang": "en",
+  "expect": {
+   "refuse": true,
+   "why": "only 20 in stock"
+  }
+ },
+ {
+  "say": "Sold 12 packs of Candles to Green Park Society on credit at 32 each",
+  "lang": "en",
+  "expect": {
+   "action": "sell_goods",
+   "item": "Candles",
+   "qty": "12",
+   "party": "Green Park Society",
+   "amount": "384",
+   "date": "today",
+   "tag": "wrong"
+  }
+ },
+ {
+  "say": "last entry cancel karo",
+  "lang": "hinglish",
+  "expect": {
+   "action": "correction",
+   "reverses": "wrong"
+  }
+ },
+ {
+  "say": "Sold 10 packs of Candles to Green Park Society on credit at 32 each",
+  "lang": "en",
+  "expect": {
+   "action": "sell_goods",
+   "item": "Candles",
+   "qty": "10",
+   "party": "Green Park Society",
+   "amount": "320",
+   "date": "today"
+  }
+ },
+ {
+  "say": "Should I order 10 bags of Rice sona masoori?",
+  "lang": "en",
+  "expect": {
+   "refuse": true,
+   "why": "question, plan, unknown or impossible"
+  }
+ },
+ {
+  "say": "kal Khan Caterers 5000 dega",
+  "lang": "hinglish",
+  "expect": {
+   "refuse": true,
+   "why": "question, plan, unknown or impossible"
+  }
+ },
+ {
+  "say": "Khan Caterers ne paise nahi diye",
+  "lang": "hinglish",
+  "expect": {
+   "refuse": true,
+   "why": "question, plan, unknown or impossible"
+  }
+ },
+ {
+  "say": "What if sugar goes up to 70?",
+  "lang": "en",
+  "expect": {
+   "refuse": true,
+   "why": "question, plan, unknown or impossible"
+  }
+ },
+ {
+  "say": "agar 20 kg sugar le lun to?",
+  "lang": "hinglish",
+  "expect": {
+   "refuse": true,
+   "why": "question, plan, unknown or impossible"
+  }
+ },
+ {
+  "say": "sab ka kitna baaki hai",
+  "lang": "hinglish",
+  "expect": {
+   "refuse": true,
+   "why": "question, plan, unknown or impossible"
+  }
+ },
+ {
+  "say": "Sold 5 bags of cement to Khan Caterers",
+  "lang": "en",
+  "expect": {
+   "refuse": true,
+   "why": "question, plan, unknown or impossible"
+  }
+ },
+ {
+  "say": "Raju ko 2 kg sugar loose udhaar di",
+  "lang": "hinglish",
+  "expect": {
+   "refuse": true,
+   "why": "question, plan, unknown or impossible"
+  }
+ },
+ {
+  "say": "GST kitna lagega sugar par",
+  "lang": "hinglish",
+  "expect": {
+   "refuse": true,
+   "why": "question, plan, unknown or impossible"
+  }
+ },
+ {
+  "say": "asdf",
+  "lang": "en",
+  "expect": {
+   "refuse": true,
+   "why": "question, plan, unknown or impossible"
+  }
+ },
+ {
+  "say": "Sold 0 kg of Rajma",
+  "lang": "en",
+  "expect": {
+   "refuse": true,
+   "why": "question, plan, unknown or impossible"
+  }
+ },
+ {
+  "say": "Sold -3 kg of Rajma to Meena",
+  "lang": "en",
+  "expect": {
+   "refuse": true,
+   "why": "question, plan, unknown or impossible"
+  }
+ },
+ {
+  "say": "Khan Caterers paid 5000 on 31 Feb",
+  "lang": "en",
+  "expect": {
+   "refuse": true,
+   "why": "question, plan, unknown or impossible"
+  }
+ },
+ {
+  "say": "Khan Caterers paid 5000 on 5 March 2027",
+  "lang": "en",
+  "expect": {
+   "refuse": true,
+   "why": "question, plan, unknown or impossible"
+  }
+ },
+ {
+  "say": "Sold 500 g of Jaggery (gur) to Meena on credit at 64 each",
+  "lang": "en",
+  "expect": {
+   "action": "sell_goods",
+   "item": "Jaggery (gur)",
+   "qty": "0.5",
+   "party": "Meena",
+   "amount": "32",
+   "date": "today"
+  }
+ },
+ {
+  "say": "Imran Bhai ko 750 g rajma udhaar diya 145 wala",
+  "lang": "hinglish",
+  "expect": {
+   "action": "sell_goods",
+   "item": "Rajma",
+   "qty": "0.75",
+   "party": "Imran Bhai",
+   "amount": "108.75",
+   "date": "today"
+  }
+ },
+ {
+  "say": "Sold 1 kg of toor dal to Meena on credit at 137",
+  "lang": "en",
+  "expect": {
+   "refuse": true,
+   "why": "two toor dals, loose and packed: ask which"
+  }
+ },
+ {
+  "say": "Sold 6 pieces of eggs for cash at 7 each",
+  "lang": "en",
+  "expect": {
+   "refuse": true,
+   "why": "eggs are counted in trays of 30: 6 eggs are not 6 trays"
+  }
+ },
+ {
+  "say": "2 doodh becha 29 wala cash mein",
+  "lang": "hinglish",
+  "expect": {
+   "action": "cash_sale",
+   "item": "Milk 500 ml",
+   "qty": "2",
+   "amount": "58",
+   "method": "cash",
+   "date": "today"
+  }
+ },
+ {
+  "say": "Naya grahak Flat 105",
+  "lang": "hinglish",
+  "expect": {
+   "action": "add_party",
+   "party": "Flat 105"
+  }
+ },
+ {
+  "say": "Flat 105 ko 1 bottle phenyl udhaar di 70 wali",
+  "lang": "hinglish",
+  "expect": {
+   "action": "sell_goods",
+   "item": "Phenyl 1 L",
+   "qty": "1",
+   "party": "Flat 105",
+   "amount": "70",
+   "date": "today"
+  }
+ },
+ {
+  "say": "Add item Milk 500 ml, packs, 10 in stock",
+  "lang": "en",
+  "expect": {
+   "refuse": true,
+   "why": "already in the list"
+  }
+ },
+ {
+  "say": "Add item Milk 1 L, packs, 12 in stock, reorder at 6",
+  "lang": "en",
+  "expect": {
+   "action": "add_item",
+   "item": "Milk 1 L",
+   "qty": "12"
+  }
+ },
+ {
+  "say": "Received 3 dozens of Matchbox from City FMCG Distributors at 13 each",
+  "lang": "en",
+  "expect": {
+   "action": "receive_goods",
+   "item": "Matchbox",
+   "qty": "3",
+   "party": "City FMCG Distributors",
+   "amount": "39",
+   "date": "today"
+  }
+ }
+]

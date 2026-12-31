@@ -15,6 +15,11 @@ from decimal import Decimal
 
 from app.clock import today as _today
 
+# The words a shop counts in. "g" and "ml" are for goods counted in kg or litres (500 g is 0.5 kg).
+UNIT = (r"cartons?|ctns?|bags?|tins?|packs?|packets?|pkts?|box(?:es)?|cases?|sacks?|kgs?|kilos?|kilograms?|litres?|liters?|ltrs?|"
+        r"units?|pieces?|pcs|nos|bottles?|btls?|dozens?|darjan|jars?|pouch(?:es)?|bundles?|rolls?|trays?|cans?|cups?|crates?|"
+        r"sachets?|strips?|grams?|gms?|g|ml")
+
 # ---------------------------------------------------------------- numbers --
 WORD_NUM = {
     "ek": 1, "do": 2, "teen": 3, "char": 4, "chaar": 4, "paanch": 5, "panch": 5, "chhe": 6, "chhah": 6, "che": 6,
@@ -35,7 +40,7 @@ _PAIR = rf"(?:(?:saadhe|sadhe|saade|sade)\s+)?(?:{_FIG}\s*|(?:{_WORDS})\s+){_MUL
 _SEQ = re.compile(rf"(?<![\w.,])(?:{_PAIR})(?:\s+(?:and\s+)?{_PAIR})*", re.IGNORECASE)
 _ONE = re.compile(rf"(?:(saadhe|sadhe|saade|sade)\s+)?({_FIG}|{_WORDS})\s*({_MULTS})\b", re.IGNORECASE)
 # a spoken count right before a unit: "paanch bori", "five bags"
-_COUNT = re.compile(rf"\b({_WORDS})(?=\s+(?:bags?|tins?|cartons?|packets?|packs?|box(?:es)?|kgs?|kilos?|litres?|pieces?|bori|"
+_COUNT = re.compile(rf"\b({_WORDS})(?=\s+(?:{UNIT}|bori|"
                     r"boriyan|katta|katte|peti|petiyan|dabba|dabbe|dibba|dibbe)\b)", re.IGNORECASE)
 
 

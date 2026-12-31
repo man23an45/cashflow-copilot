@@ -281,6 +281,8 @@ def item_mentions(book: Book, text: str) -> list[tuple[int, int, list[Item]]]:
                 nick.append((*m.span(), i))
     full = [f for f in full if not any(g is not f and g[0] <= f[0] and f[1] <= g[1] and g[1] - g[0] > f[1] - f[0]
                                        for g in full)]
+    # "sugar loose" is one nickname, not also "sugar"
+    nick = [n for n in nick if not any(m[0] <= n[0] and n[1] <= m[1] and m[1] - m[0] > n[1] - n[0] for m in nick)]
     out: dict[tuple[int, int], list[Item]] = {}
     for a, b, i in full:
         out.setdefault((a, b), []).append(i)
@@ -304,8 +306,13 @@ def items_in_text(book: Book, text: str) -> list[Item]:
     return found
 
 
+def _some(names: list[str], most: int = 8) -> str:
+    """A shop with 70 items: name a few and say how many more."""
+    return ", ".join(names) if len(names) <= most + 2 else ", ".join(names[:most]) + f" and {len(names) - most} more"
+
+
 def _item_list(book: Book) -> str:
-    return "Items I know: " + ", ".join(i.name for i in book.items) + "."
+    return "Items I know: " + _some([i.name for i in book.items]) + "."
 
 
 def find_party(book: Book, text: str, kind: str | None = None) -> Party:
@@ -327,7 +334,7 @@ def find_party(book: Book, text: str, kind: str | None = None) -> Party:
     other = [p for p in book.parties if kind and p.kind != kind and t and t in p.name.lower()]
     if other:
         raise LedgerError(f"{other[0].name} is a {other[0].kind}, not a {who}.")
-    names = ", ".join(p.name for p in pool)
+    names = _some([p.name for p in pool])
     near = next((p.name for p in pool if t and SequenceMatcher(None, t.split()[0], p.name.lower().split()[0]).ratio() >= 0.75
                  and t.split()[0] != p.name.lower().split()[0]), None)
     if near:
@@ -584,6 +591,18 @@ def _pending(action: str, lines: list[str], data: dict, headline: str | None = N
     return p
 
 
+_SAME_UNIT = {"packet": "pack", "pkt": "pack", "ctn": "carton", "btl": "bottle", "ltr": "litre", "liter": "litre", "kilo": "kg",
+              "kilogram": "kg", "pc": "piece", "no": "piece", "darjan": "dozen", "gram": "g", "gm": "g", "boxe": "box", "pouche": "pouch"}
+_HOLDS_MANY = {"tray", "dozen", "carton", "case", "crate", "kg", "litre"}
+
+
+def _one_unit(u: str) -> str:
+    """'Packets' and 'pkts' are both a pack."""
+    w = u.lower().strip(" .")
+    w = w[:-1] if w.endswith("s") and len(w) > 1 else w
+    return _SAME_UNIT.get(w, w)
+
+
 def _qty(value, item: Item, unit_word: str | None) -> Decimal:
     try:
         q = Decimal(str(value))
@@ -597,9 +616,14 @@ def _qty(value, item: Item, unit_word: str | None) -> Decimal:
         raise LedgerError("Please give the quantity with at most 3 decimals.")
     q = Decimal(_num(q))                      # 20.0 -> 20
     if unit_word:
-        u = unit_word.lower().rstrip("s")
-        if u not in (item.unit.lower().rstrip("s"), "unit", "pc", "piece", "pack") and not \
-                item.unit.lower().startswith(u):
+        u, own = _one_unit(unit_word), _one_unit(item.unit)
+        if (u, own) in (("g", "kg"), ("ml", "litre")):      # 500 g of loose sugar is 0.5 kg
+            q = q / 1000
+            if q != q.quantize(Decimal("0.001")):
+                raise LedgerError("Please give the quantity with at most 3 decimals.")
+            return Decimal(_num(q))
+        single = own not in _HOLDS_MANY                      # "6 pieces" of eggs counted in trays is not 6 trays
+        if u != own and not (u == "unit" or (single and u in ("piece", "pack"))):
             note = f" ({item.unit_note})" if item.unit_note else ""
             raise LedgerError(f"{item.name} is counted in {item.unit}{note}. How many {item.unit}?")
     return q

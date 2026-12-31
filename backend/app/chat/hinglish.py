@@ -15,13 +15,15 @@ from __future__ import annotations
 
 import re
 
-from app.chat.reading import drop_remark, event_kind, expand_numbers, find_date, numbers_in
+from app.chat.reading import UNIT, drop_remark, event_kind, expand_numbers, find_date, numbers_in
 from app.clock import today
 
 # Hindi words for things a shop sells → the English names the item list understands.
 ITEM_WORDS = [
     (r"\b(tel|tael)\b", "oil"), (r"\b(cheeni|chini|shakkar)\b", "sugar"), (r"\b(chawal|chaawal)\b", "rice"),
     (r"\b(aata|atta)\b", "atta"), (r"\b(daal|dal|arhar|toor)\b", "dal"), (r"\bchai ?patti\b", "tea"),
+    (r"\b(?:ande|anda|andey)\b", "eggs"), (r"\b(?:doodh|dudh)\b", "milk"), (r"\bsabun\b", "soap"), (r"\bnamak\b", "salt"),
+    (r"\bhaldi\b", "turmeric powder"), (r"\b(?:lal\s+)?mirchi?\s+powder\b|\blal\s+mirchi?\b", "red chilli powder"),
     (r"\bek\b(?=\s+(bag|bags|tin|tins|carton|cartons|packet|packets|box|boxes|kg|bori|peti))", "1"),
     (r"\bdo\b(?=\s+(bag|bags|tin|tins|carton|cartons|packet|packets|box|boxes|kg|bori|peti))", "2"),
     (r"\bteen\b(?=\s+(bag|bags|tin|tins|carton|cartons|packet|packets|box|boxes|kg|bori|peti))", "3"),
@@ -42,7 +44,7 @@ TIDY: list[tuple[str, str]] = [
      r"((?:₹\s*|rs\.?\s*)?\d[\d,]*(?:\.\d+)?)(.*)$", r"\1 \3\4 by \2"),
     (r"\bdia\b", "diya"), (r"\bdiye?e\b", "diye"), (r"\bhe\b(?=\s*\??\s*$)", "hai"),
     (r"(?<=\w)\s+(?:bhai|bhaiya|bhaisaab|ji|seth|sethji|sahab|saab)\b", ""),    # Sharma ji, Patel bhai
-    (r"\b(\d[\d,]*)\s*(?:wali|wale|wala)\b", r"at ₹\1 each"),                    # 2100 wali (rate)
+    (r"\b(\d[\d,]*(?:\.\d+)?)\s*(?:(?:rupaye|rs)\s*)?(?:wali|wale|wala|ke hisaab se|ke hisab se)\b", r"at ₹\1 each"),                    # 2100 wali (rate)
     (r"\b(?:purane|purana|pichle|pichla)\s+(?=lene|dene|baki|baaki)", ""),
     (r"^\s*(?:nayi|naya|new)\s+party\s+(.+?)\s+(supplier|customer|grahak)\s*(?:hai|he)?\s*$", r"naya \2 \1"),
 ]
@@ -50,7 +52,7 @@ TIDY: list[tuple[str, str]] = [
 NUM = r"(?:₹\s*|rs\.?\s*)?(\d[\d,]*(?:\.\d+)?)"
 PAY_WORDS = r"(?:paytm|gpay|g pay|phonepe|phone pe|upi|online)"
 
-_QTY_UNIT = (r"\d[\d,.]*\s*(?:bags?|tins?|cartons?|packets?|packs?|box(?:es)?|kgs?|kilos?|litres?|pieces?)\b")
+_QTY_UNIT = rf"\d[\d,.]*\s*(?:{UNIT})\b"
 _BACK = (r"(?:wapas|vapas|vaapas|waapas|return)\s*(?:kar\s*)?(?:diya|diye|di|de diya|de di|ki|kiya|kiye|kari|bheji|bheja|bheje|bhej diya|bhej di|"
          r"aaya|aaye|aayi|li|liya|le li|aa gaya|aa gayi|aa gaye)?|lauta\s*(?:diya|diye|di)|lautaya|lautaye|lautayi|lauta di")
 
@@ -161,10 +163,10 @@ RULES: list[tuple[str, str]] = [
      r"\1 owes me \2 from before"),
 
     # ---- a customer takes goods: "Sharma ne 5 bori cheeni li" ----
-    (r"^\s*(.+?)\s+ne\s+(\d[\d,.]*\s*(?:bags?|tins?|cartons?|packets?|packs?|box(?:es)?|kgs?|kilos?|litres?|pieces?)\b.*?)\s+"
+    (rf"^\s*(.+?)\s+ne\s+(\d[\d,.]*\s*(?:{UNIT})\b.*?)\s+"
      r"(?:li|liya|liye|le li|le liya|le liye|le gaya|le gaye|le gayi|uthaya|uthaye|kharida|kharide|kharidi)\b(.*)$", r"sold \2 to \1\3"),
     # a price for the lot: "5 bori cheeni 10500 ki di"
-    (r"(\d[\d,.]*\s*(?:bags?|tins?|cartons?|packets?|packs?|box(?:es)?|kgs?|kilos?|litres?|pieces?)\b.*?)\s(?:₹\s*|rs\.?\s*)?(\d[\d,]*)\s+(?:ki|ka|ke)\s+"
+    (rf"(\d[\d,.]*\s*(?:{UNIT})\b.*?)\s(?:₹\s*|rs\.?\s*)?(\d[\d,]*)\s+(?:ki|ka|ke)\s+"
      r"(?=(?:di|diya|diye|de|becha|beche|bechi|bika|aaya|aaye|aayi|mila|mile|liya|li)\b)", r"\1 for ₹\2 "),
 
     # ---- money in / out with a party ----
@@ -222,7 +224,7 @@ HINDI_HINT = re.compile(
     re.IGNORECASE)
 
 
-_GOODS = re.compile(r"\d\s*(?:bags?|tins?|cartons?|packets?|packs?|box(?:es)?|kgs?|kilos?|litres?|pieces?|bori|boriyan|katta|katte|"
+_GOODS = re.compile(rf"\d\s*(?:{UNIT}|bori|boriyan|katta|katte|"
                     r"peti|petiyan|dabba|dabbe|dibba|dibbe)\b", re.IGNORECASE)
 _SPELLING = [(re.compile(rf"\b(?:{a})\b", re.IGNORECASE), b) for a, b in [
     (r"suger|sugur|shugar|suggar", "sugar"), (r"recived|recieved|receved|recvd|received", "received"), (r"payed|piad", "paid"),

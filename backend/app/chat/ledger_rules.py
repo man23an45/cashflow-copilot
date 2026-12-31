@@ -17,8 +17,9 @@ from typing import Any
 from app.chat.agent import Reply
 from app.chat import reading
 from app.chat.adjust_rules import adjustment_reply
+from app.chat.names import Shield
 
-UNITS = r"cartons?|bags?|tins?|packs?|packets?|boxes?|cases?|sacks?|kgs?|kilos?|kilograms?|litres?|liters?|ltrs?|units?|pieces?|pcs|nos"
+UNITS = reading.UNIT
 QTY = re.compile(rf"(?<![₹\d,.])(\d[\d,]*(?:\.\d+)?)\s*({UNITS})?\b", re.IGNORECASE)
 MONEY = re.compile(r"(?:₹|rs\.?|inr|rupees?)\s*(\d[\d,]*(?:\.\d+)?)\s*(lakhs?|lacs?|l\b|k\b|thousand)?|"
                    r"(\d[\d,]*(?:\.\d+)?)\s*(?:rupees|rs\b|/-)", re.IGNORECASE)
@@ -296,21 +297,24 @@ def other_item(book, no_names: str, after: int) -> str | None:
             f"**Add item {named.title()}, {spot[2][0].unit}, 0 in stock**. Nothing has been recorded.")
 
 
-def ledger_reply(provider, question: str, original: str | None = None) -> Reply | None:
+def ledger_reply(provider, question: str, original: str, shield: Shield) -> Reply | None:
     """Answer a stock/payment question, or None if it isn't one. An entry slip is only
     prepared when the whole message is accounted for; otherwise the reply asks."""
     calls: list[dict[str, Any]] = []
     try:
-        return _ledger_reply(provider, question, original or question, calls)
+        r = _ledger_reply(provider, question, original, calls, shield)
     except _Ask as stop:
         provider.tools.pending = None
-        return Reply(stop.text, calls)
+        r = Reply(stop.text, calls)
+    if r is not None:
+        r.text = shield.open(r.text)
+    return r
 
 
-def _ledger_reply(provider, question: str, original: str, calls: list[dict[str, Any]]) -> Reply | None:
+def _ledger_reply(provider, question: str, original: str, calls: list[dict[str, Any]], shield: Shield) -> Reply | None:
     from app.ledger import book as L
 
-    book = L.effective(provider.tools.store.book)        # names that were added and cancelled are not in the book
+    book = shield.book                                   # names swapped for stand-ins; cancelled entries left out
     kind = reading.event_kind(original, question)
     named_day, question = reading.find_date(question)
     when = named_day.isoformat() if named_day else None
@@ -332,7 +336,7 @@ def _ledger_reply(provider, question: str, original: str, calls: list[dict[str, 
     def run(name: str, args: dict) -> dict:
         if name == "prepare_entry":
             _check_before_slip(book, args, question, no_names, kind, parties, items)
-        return provider._run(name, args, calls)
+        return provider._run(name, shield.open(args), calls)
 
     # ---- "X owes me 8,000": a claim to check, not a question about everyone ----------
     def _slip(args: dict) -> Reply:
@@ -373,13 +377,21 @@ def _ledger_reply(provider, question: str, original: str, calls: list[dict[str, 
         re.search(r"\b(?:add|new|naya|nayi|nya)\b.{0,10}?\bitem\b[\s:,-]*(.*)$", question, re.IGNORECASE)
     if newi and not asking and money is None:
         rest = " ".join(g for g in newi.groups() if g)
-        units = UNITS + r"|bottles?|dozens?|jars?|pouch(?:es)?|bundles?|rolls?|trays?"
+        # "Add item Milk 500 ml, packs, 40 in stock": before the first comma is the name, size and all
+        sized = re.match(r"\s*([A-Za-z][^,]*\d+(?:\.\d+)?\s*(?:kgs?|gms?|g|ml|l|ltrs?|litres?|pages|pcs)?)\s*,(.*)$", rest, re.IGNORECASE)
+        if sized and re.search(rf"\b(?:{UNITS.replace('|grams?|gms?|g|ml', '').replace('kgs?|', '').replace('litres?|', '')})\b", sized.group(1), re.IGNORECASE):
+            sized = None
+        if sized:
+            rest = sized.group(2)
+        units = UNITS.replace("|grams?|gms?|g|ml", "")
         note_m = re.search(r"(\d+(?:\.\d+)?\s*(?:kg|kgs|g|gm|gms|grams?|l|litres?|liters?|ml))\s*(?:each\s+)?"
                            rf"(?=(?:\d+(?:\.\d+)?\s*)?({units})\b)", rest, re.IGNORECASE)      # "10 kg bags", "10 kg 5 bags"
         unit_note = f"{note_m.group(1).replace('kgs', 'kg')} each" if note_m else ""
         scan = rest[:note_m.start()] + " " * (note_m.end() - note_m.start()) + rest[note_m.end():] if note_m else rest
         name = re.split(rf"[,:;(]|\s+-\s+|\s\d|\s(?:{units})\b|\s(?:hai|hain)\b", " " + scan.strip(), maxsplit=1,
                         flags=re.IGNORECASE)[0].strip()
+        if sized:
+            name = sized.group(1).strip()
         reorder_m = re.search(r"reorder\s*(?:at|level|when below|below|point)?\s*(?:is|of|:)?\s*(\d+(?:\.\d+)?)", scan, re.IGNORECASE)
         scan2 = scan[:reorder_m.start()] + scan[reorder_m.end():] if reorder_m else scan
         unit_m = re.search(rf"\b({units})\b", scan2, re.IGNORECASE)
@@ -402,12 +414,12 @@ def _ledger_reply(provider, question: str, original: str, calls: list[dict[str, 
         new_kind = "supplier" if newp.group(2).lower() in ("supplier", "vendor") else "customer"
         rest = newp.group(3)
         ph = re.search(r"(?:\+?91[\s-]?)?[6-9]\d{4}[\s-]?\d{5}", rest)
-        name = re.split(r",|\bphone\b|\bmobile\b|\bno\.?\b|\bnumber\b", rest[:ph.start()] if ph else rest,
+        name = re.split(r",|\bphone\b|\bmobile\b|\b(?:no\.?|number)(?=\s*(?:hai\s*)?$|\s*[+\d][\d\s-]{5,})", rest[:ph.start()] if ph else rest,
                         flags=re.IGNORECASE)[0].strip(" .:-")
         if not name:
             return Reply(f"What's the new {new_kind}'s name? For example **Add {new_kind} Ramesh Kumar 98765 43210**.",
                          calls, confident=False)
-        if re.search(r"\d", name) or re.fullmatch(r"(jodna|jodo|add|banana|banao|karna|karo|daalna|dalna)( (hai|he|do|dijiye))?", name, re.IGNORECASE):
+        if len(re.findall(r"\d", name)) > 4 or not re.search(r"[A-Za-z]{2}", name) or re.fullmatch(r"(jodna|jodo|add|banana|banao|karna|karo|daalna|dalna)( (hai|he|do|dijiye))?", name, re.IGNORECASE):
             return Reply(f"What's the new {new_kind}'s name? For example **Add {new_kind} Ramesh Kumar 98765 43210**. "
                          "A mobile number needs 10 digits.", calls, confident=False)
         return _slip({"action": "add_party", "party": name, "kind": new_kind, "phone": ph.group(0) if ph else ""})

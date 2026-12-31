@@ -140,25 +140,29 @@ class RulesProvider(Provider):
 
     def respond(self, history: list[dict[str, str]]) -> Reply:
         from app.chat.hinglish import normalise
+        from app.chat.names import Shield
         from app.chat.reading import drop_remark
+        from app.ledger.book import effective
         from app.chat.ledger_rules import GREETING, OUT_OF_SCOPE, REDIRECT, ledger_help, ledger_reply
 
         said = drop_remark(history[-1]["content"].strip())
-        q = normalise(said)                                  # Hinglish → the English the rules know
-        t = q.lower()
-        calls: list[dict[str, Any]] = []
         book = self.tools.store.book
+        shield = Shield(effective(book) if book is not None else None, said)   # "Milk 500 ml" is a name: its 500 is not an amount
+        q = normalise(shield.text)                           # Hinglish → the English the rules know
+        calls: list[dict[str, Any]] = []
         if OUT_OF_SCOPE.search(q):
             return Reply(REDIRECT, calls)
         if GREETING.match(q):
             return Reply("Namaste! " + (ledger_help(book) if book is not None else HELP), calls)
         if book is not None:
             try:
-                r = ledger_reply(self, q, said)
+                r = ledger_reply(self, q, shield.text, shield)
             except ValueError as exc:
-                return Reply(str(exc), calls, confident=False)
+                return Reply(shield.open(str(exc)), calls, confident=False)
             if r is not None:
                 return r
+        q = shield.open(q)
+        t = q.lower()
         cov = self.tools.get_data_coverage()
         if not cov["loaded"]:
             if book is not None:

@@ -10,6 +10,8 @@ import re
 from decimal import Decimal
 from typing import Any, Callable
 
+from app.chat.reading import UNIT
+
 RETURN = re.compile(r"\b(returned|return|returns|sent back|gave back|took back|came back|brought back|refund\w*)\b", re.IGNORECASE)
 REFUND = re.compile(r"\brefund\w*\b|\bmoney back\b|\bgave (?:him |her |them )?back\b.*₹|\bgave (?:him|her|them)\b", re.IGNORECASE)
 LOSS = re.compile(r"\b(damaged?|spoil(?:ed|t)|expired?|broken?|rotten|leak(?:ed|ing)?|wasted?|stolen|lost|missing)\b", re.IGNORECASE)
@@ -21,7 +23,7 @@ ON_DUES = re.compile(r"\b(adjust\w*|dues|balance|khat[ae]|account|on credit|udha
 NO_MONEY = re.compile(r"\bno money\b|\bwithout money\b|\bexchang\w*\b|\breplac\w*\b", re.IGNORECASE)
 _FIG = r"(\d[\d,]*(?:\.\d+)?)"
 _RS = r"(?:₹|rs\.?|rupees?)?\s*"
-_NOT_UNIT = r"(?![\d.,]*\d)(?!\s*(?:bags?|tins?|cartons?|packs?|packets?|boxes?|cases?|sacks?|kgs?|litres?|units?|pieces?|pcs)\b)"
+_NOT_UNIT = r"(?![\d.,]*\d)(?!\s*(?:" + UNIT + r")\b)"
 # the money handed over: "refund 4200", "gave him 4200", "4200 cash back"
 HANDED = re.compile(rf"\brefund(?:ed)?(?:\s+(?:of|him|her|them))?\s*{_RS}{_FIG}{_NOT_UNIT}|"
                     rf"\bgave\s+(?:him|her|them|back)\s*(?:back\s*)?{_RS}{_FIG}{_NOT_UNIT}|"
