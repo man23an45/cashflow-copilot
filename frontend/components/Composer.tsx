@@ -3,7 +3,7 @@
 // Message composer: multiline, grows with text, Enter sends, Shift+Enter adds a line.
 // It stays editable while an answer is on its way, so the user can draft the next
 // question; only Send is disabled. The statement upload (CSV) sits beside it.
-import { Paperclip } from "lucide-react";
+import { ArrowUp, Loader2, Paperclip } from "lucide-react";
 import { useEffect, useRef, ViewTransition, type FormEvent, type KeyboardEvent } from "react";
 
 import { t } from "@/lib/strings/en";
@@ -63,14 +63,16 @@ export function Composer({ value, onChange, onSubmit, busy, disabled, onFiles, u
     <ViewTransition name="composer" share="morph" default="none">
       <form className="composer" onSubmit={submit} aria-label={t.composer.form}>
         <div className="composer-inner">
-          <div className="composer-row">
+          {/* one rounded box: attach on the left, the message in the middle, voice and send on the right */}
+          <div className="composer-row composer-box">
             {onFiles && (
-              <label className={`btn btn-secondary attach${uploading ? " busy" : ""}`} aria-busy={uploading}>
+              <label className={`round-btn attach${uploading ? " busy" : ""}`} aria-busy={uploading}
+                     title={uploading ? t.composer.importing : t.composer.attachLabel}>
                 <input ref={fileRef} type="file" accept=".csv,.xlsx,.pdf,text/csv,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" multiple className="sr-only"
                        disabled={uploading} aria-label={t.composer.attachLabel}
                        onChange={(e) => { onFiles(e.target.files); if (fileRef.current) fileRef.current.value = ""; }} />
-                <Paperclip aria-hidden="true" />
-                <span className="label">{uploading ? t.composer.importing : t.composer.attach}</span>
+                {uploading ? <Loader2 aria-hidden="true" className="spin" /> : <Paperclip aria-hidden="true" />}
+                <span className="label sr-only">{uploading ? t.composer.importing : t.composer.attach}</span>
               </label>
             )}
             <label htmlFor={id} className="sr-only">{t.composer.label}</label>
@@ -88,8 +90,9 @@ export function Composer({ value, onChange, onSubmit, busy, disabled, onFiles, u
               disabled={disabled}
             />
             <VoiceButton lang={voiceLang} base={value} onText={(said) => { markVoice(); onChange(said); }} disabled={disabled || busy} />
-            <button type="submit" className="btn btn-primary send" disabled={!canSend}>
-              {busy ? t.composer.sending : t.composer.send}
+            <button type="submit" className="round-btn send" disabled={!canSend} title={t.composer.send}>
+              {busy ? <Loader2 aria-hidden="true" className="spin" /> : <ArrowUp aria-hidden="true" />}
+              <span className="sr-only">{busy ? t.composer.sending : t.composer.send}</span>
             </button>
           </div>
           <p id={`${id}-hint`} className="composer-hint meta">{t.composer.hint}</p>

@@ -59,7 +59,7 @@ export function VoiceButton({ lang, base, onText, disabled }: {
 
   return (
     <>
-      <button type="button" className={`btn btn-secondary mic${listening ? " is-listening" : ""}`} onClick={toggle}
+      <button type="button" className={`round-btn mic${listening ? " is-listening" : ""}`} onClick={toggle}
               disabled={disabled} aria-pressed={listening} aria-label={listening ? t.voice.stop : t.voice.start}
               title={t.voice.start}>
         {listening ? <Square aria-hidden="true" /> : <Mic aria-hidden="true" />}

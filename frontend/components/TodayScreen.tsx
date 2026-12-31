@@ -7,7 +7,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
-import { BooksSetup } from "@/components/BooksSetup";
+import { BooksSetup, booksAlreadyChosen, markBooksAsked } from "@/components/BooksSetup";
 import { Composer } from "@/components/Composer";
 import { MorningBrief } from "@/components/MorningBrief";
 import type { Overview } from "@/lib/api";
@@ -188,19 +188,16 @@ function SoFar({ d }: { d: NonNullable<Overview["today"]> }) {
   );
 }
 
-const BOOKS_ASKED = "cashflow-copilot:books-asked";
 
 function Setup({ counts }: { counts: NonNullable<Overview["counts"]> }) {
   const { prefill, book } = useWorkspace();
   // asked once: after the owner answers (or the shop already has entries), show the first steps
   const [booksChosen, setBooksChosen] = useState(true);
   useEffect(() => {
-    let asked = false;
-    try { asked = localStorage.getItem(BOOKS_ASKED) === "1"; } catch { /* storage unavailable */ }
-    setBooksChosen(asked || counts.entries > 0 || Boolean(book?.setup && book.setup.software !== "none"));
+    setBooksChosen(booksAlreadyChosen(counts.entries, book?.setup?.software));
   }, [book?.setup, counts.entries]);
   const answered = () => {
-    try { localStorage.setItem(BOOKS_ASKED, "1"); } catch { /* storage unavailable */ }
+    markBooksAsked();
     setBooksChosen(true);
   };
   const steps = [

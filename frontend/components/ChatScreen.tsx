@@ -4,6 +4,7 @@
 // above the keyboard, entry slips (the only way to save), and the evidence panel.
 import { useEffect, useRef, useState } from "react";
 
+import { BooksSetup, booksAlreadyChosen, markBooksAsked } from "@/components/BooksSetup";
 import { Composer } from "@/components/Composer";
 import { CopyButton, plainText } from "@/components/CopyButton";
 import { EntrySlip } from "@/components/EntrySlip";
@@ -60,6 +61,11 @@ export function ChatScreen() {
   const { messages, busy, ready, book, statements, provider, evidence, setEvidence } = w;
   // a brand-new shop: suggest setting up, not questions about the sample shop's items
   const newShop = !!book && (book.items.length === 0 || book.parties.length === 0);
+  // a new shop opens on Chat, so the one-time "where do you keep your books?" question shows here too
+  const [askBooks, setAskBooks] = useState(false);
+  useEffect(() => {
+    setAskBooks(newShop && !booksAlreadyChosen(book?.log.length ?? 0, book?.setup?.software));
+  }, [newShop, book?.log.length, book?.setup?.software]);
   const endRef = useRef<HTMLDivElement>(null);
   const threadRef = useRef<HTMLDivElement>(null);
   const lastRef = useRef<HTMLLIElement>(null);
@@ -122,6 +128,7 @@ export function ChatScreen() {
               <div className="empty">
                 <h2>{t.chat.emptyTitle}</h2>
                 <p className="secondary">{t.chat.emptyHelp}</p>
+                {askBooks && <div className="chat-books"><BooksSetup compact onSaved={() => { markBooksAsked(); setAskBooks(false); }} /></div>}
                 <div className="prompt-groups">
                   <div className="prompt-group">
                     <h3 id="check-heading">{t.today.check}</h3>

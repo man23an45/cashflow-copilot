@@ -289,8 +289,7 @@ a.ledger-row:hover, button.ledger-row:hover { background: var(--color-primary-so
 .spark { display: block; width: 100%; height: 4rem; }
 .spark path { fill: none; stroke: var(--chart-line); stroke-width: 2; stroke-linejoin: round; vector-effect: non-scaling-stroke; }
 .spark circle { fill: var(--chart-line); stroke: var(--color-bg); stroke-width: 2; }
-.today-composer .composer { border: 1px solid var(--color-border-control); border-radius: var(--radius-md); padding: var(--space-3); box-shadow: 0 0 0 3px var(--color-accent-glow); background: var(--color-bg); }
-.today-composer .composer textarea { border: 0; background: transparent; box-shadow: none; }
+.today-composer .composer { border: 0; padding: 0; background: transparent; }
 
 /* Records tabs */
 .tabs { display: flex; gap: var(--space-1); overflow-x: auto; border-bottom: var(--rule); margin: 0; padding: 0; list-style: none; }
@@ -676,11 +675,7 @@ dialog.evidence-dialog .evidence { width: 100%; height: 100%; box-sizing: border
 
 .import-table td:first-child:not(.num) { white-space: nowrap; }
 /* phones: the message box gets the full width; attach, mic and Send sit under it */
-@media (max-width: 30rem) {
-  .composer-row { flex-wrap: wrap; }
-  .composer-row textarea { flex-basis: 100%; order: -1; }
-  .composer-row .send { margin-left: auto; }
-}
+
 
 /* delete my account: the one destructive action, red and boxed, typed confirmation */
 .danger-text { color: var(--color-error); }
@@ -788,7 +783,7 @@ body { letter-spacing: -0.01em; -webkit-font-smoothing: antialiased; font-optica
 .lang-switch label.is-on { border: 1.5px solid transparent; background: linear-gradient(var(--color-bg), var(--color-bg)) padding-box, var(--grad-green) border-box; }
 
 /* composer and inputs: pill edges, the focus glow in green */
-.composer textarea, .today-composer .composer { border-radius: 22px; }
+
 .field input[type="text"], .field input[type="number"], .field input[type="tel"], .field select { border-radius: 100px; }
 .upload { border-radius: 100px; }
 .empty-state { border: 1px dashed var(--color-border-control); border-radius: 8px; }
@@ -859,3 +854,40 @@ a { color: inherit; text-underline-offset: 0.2em; }
 .brief-stale { display: block; }
 .topbar .icon-btn { border-radius: 100px; }
 .table-wrap { border-radius: 8px; }
+
+/* ---- composer box: one rounded field holding attach, the message, voice and send ----
+   Every control is the same 44px circle, so the row reads as one even object. */
+.composer .composer-box {
+  position: relative; display: flex; align-items: flex-end; gap: 2px;
+  padding: 5px; border: 1px solid var(--color-border-control); border-radius: 27px;
+  background: var(--color-bg); transition: border-color 0.2s ease, box-shadow 0.2s ease;
+}
+.composer .composer-box:focus-within { border-color: var(--color-accent-line); box-shadow: 0 0 0 3px var(--color-accent-glow); }
+.composer .composer-box textarea {
+  flex: 1; min-width: 0; min-height: 44px; margin: 0; padding: 11px 10px;
+  border: 0; border-radius: 0; background: transparent; box-shadow: none; outline: none;
+  font-size: max(var(--text-body), 16px); line-height: 22px; color: var(--color-text);
+}
+.composer .composer-box textarea:focus-visible { outline: none; }
+.composer .composer-box textarea::placeholder { color: var(--color-text-secondary); }
+.composer .round-btn {
+  flex: none; width: 44px; height: 44px; min-width: 0; padding: 0; margin: 0;
+  display: inline-grid; place-items: center; border-radius: 50%; border: 0;
+  background: transparent; color: var(--color-text-secondary); cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+.composer .round-btn svg { width: 20px; height: 20px; }
+.composer .round-btn:hover:not(:disabled) { background: color-mix(in oklab, var(--color-text) 8%, transparent); color: var(--color-text); }
+.composer .round-btn:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 1px; }
+.composer .attach:focus-within { outline: 2px solid var(--color-focus); outline-offset: 1px; }
+.composer .attach.busy { cursor: progress; }
+.composer .round-btn.send { background: var(--color-text); color: var(--color-bg); }
+.composer .round-btn.send:hover:not(:disabled) { background: color-mix(in oklab, var(--color-text) 85%, var(--color-bg)); color: var(--color-bg); }
+.composer .round-btn.send:disabled { background: color-mix(in oklab, var(--color-text) 10%, transparent); color: var(--color-text-secondary); cursor: default; }
+.composer .round-btn.mic.is-listening { color: var(--color-error); background: color-mix(in oklab, var(--color-error) 12%, transparent); box-shadow: 0 0 0 2px var(--color-error); }
+.composer .composer-box .voice-status { position: absolute; left: 16px; bottom: calc(100% + 6px); }
+.composer .composer-hint { padding-left: 18px; margin-top: 6px; }
+.composer .spin { animation: composer-spin 0.9s linear infinite; }
+@keyframes composer-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .composer .spin { animation: none; } }
+.chat-books { margin: var(--space-4) 0 var(--space-6); max-width: 40rem; }

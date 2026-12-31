@@ -90,3 +90,16 @@ export function BooksSetup({ compact = false, onSaved, level = 3 }: { compact?: 
     </form>
   );
 }
+
+
+// Asked once per device: until the owner answers (or the shop already has entries or chose software),
+// the books question shows on the first screen they see, Chat or Today.
+export const BOOKS_ASKED = "cashflow-copilot:books-asked";
+export function booksAlreadyChosen(entryCount: number, software?: string): boolean {
+  let asked = false;
+  try { asked = localStorage.getItem(BOOKS_ASKED) === "1"; } catch { /* storage unavailable */ }
+  return asked || entryCount > 0 || Boolean(software && software !== "none");
+}
+export function markBooksAsked() {
+  try { localStorage.setItem(BOOKS_ASKED, "1"); } catch { /* storage unavailable */ }
+}
