@@ -232,4 +232,4 @@ def test_already_low_stock_is_said_as_it_is():
 def test_pack_size_is_not_the_stock():
     for q in ("new item besan 10 kg 5 bags", "Add item Besan, 10 kg bags, 5 in stock"):
         p = ask(q)[1]
-        assert (p.data["unit"], p.data["qty"], p.data["unit_note"]) == ("bags", "5", "10 kg each"), q
+        assert (p.data["unit"], Decimal(p.data["qty"]), p.data["unit_note"]) == ("bags", 5, "10 kg each"), q
