@@ -10,7 +10,7 @@ import { APP_URL } from "@/lib/config";
 import { site, type Lang, type Site } from "@/lib/strings";
 
 import { Brace } from "./Brace";
-import { Rich, slipRows } from "./Rich";
+import { isTotal, Rich, slipRows } from "./Rich";
 import { CatLabel } from "./Sections";
 
 type Reply = "en" | "hinglish";
@@ -250,6 +250,12 @@ export function TryIt({ lang: site_lang = "hi" }: { lang?: Lang }) {
   );
 }
 
+/** "2 × ₹2,100.00 = ₹4,200.00 (due in 15 days)": the total large, how it was worked out small under it. */
+function totalParts(value: string) {
+  const m = value.match(/^(.+) = (₹[\d,]+\.\d\d)(?: \((.+)\))?$/);
+  return m ? <>{m[2]}<small> {[m[1], m[3]].filter(Boolean).join(" · ")}</small></> : value;
+}
+
 function TrySlip({ index, m, d, p3, onConfirm, onCancel }: { index: number; m: Bot; d: Site["demo"]; p3: Site["phone3d"]; onConfirm: () => void; onCancel: () => void }) {
   const pnd = m.pending!;
   const rows = slipRows(pnd.lines);
@@ -258,7 +264,7 @@ function TrySlip({ index, m, d, p3, onConfirm, onCancel }: { index: number; m: B
   return (
     <div className={`app-slip is-${state}`} data-slip={index} tabIndex={-1} role="group" aria-label={TITLES[m.lang][pnd.action] ?? "Entry"}>
       <div className="app-slip-head"><b>{TITLES[m.lang][pnd.action] ?? "Entry"}</b>{state === "open" && <span>{hi ? p3.open : d.slipOpen}</span>}</div>
-      <dl>{rows.map((r, i) => "label" in r ? <div key={i}><dt>{r.label}</dt><dd>{r.value}</dd></div> : null)}</dl>
+      <dl>{rows.map((r, i) => "label" in r ? <div key={i} className={isTotal(r.value) ? "is-total" : undefined}><dt>{r.label}</dt><dd>{totalParts(r.value)}</dd></div> : null)}</dl>
       {rows.filter((r) => "note" in r).map((r, i) => <p key={i} className="app-slip-check">{(r as { note: string }).note}</p>)}
       {state === "failed" && <p className="phone-error" role="alert">{m.note}</p>}
       {(state === "open" || state === "failed") && (

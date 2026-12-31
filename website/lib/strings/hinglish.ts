@@ -65,12 +65,12 @@ export const hinglish = {
   phone3d: {
     label: "Cashflow Copilot app: chat ka chalta hua demo, Hinglish jawab ke saath",
     pause: "Demo rokiye", play: "Demo chalaiye",
-    time: "9:41", screen: "Chat", records: "Records", low: "3 low", menu: "Menu",
-    langLabel: "Jawab ki bhasha", english: "English", hinglish: "Hinglish", newChat: "New chat",
-    placeholder: "Poochiye, ya entry likhiye…", send: "Send", statement: "Add statement",
+    time: "9:41", screen: "Chat", lowCount: "3", tabs: ["Chat", "Today", "Records", "Insights", "Settings"],
+    langLabel: "Jawab ki bhasha", english: "English", hinglish: "Hinglish",
+    placeholder: "Poochiye ya likhiye…", send: "Send", statement: "Add statement",
     open: "Abhi save nahi hua",
     check: "Kripya check kar lijiye. Jab tak aap Confirm nahi dabayenge, khaate mein kuch nahi jaayega.",
-    confirm: "Confirm karke save kijiye", cancel: "Cancel kijiye",
+    confirm: "Confirm karke save", cancel: "Cancel", change: "Badaliye", wrong: "Galat hai? Cancel kijiye",
     saved: (id: string) => `Entry ${id} ke roop mein save hua`,
     savedLine: "✓ Save ho gaya",
     replyHinglish: true,          // the script switches the reply language to Hinglish first
@@ -87,7 +87,7 @@ export const hinglish = {
                 "Namaste Reddy Supermart ji,",
                 "- INV-102, 10 Nov 2026 ka: ₹27,000.00 (dene ki tareekh 25 Nov)",
                 "Kul baaki: ₹27,000.00. Kripya apni suvidha anusaar jaldi bhugtaan kar dijiye."],
-        actions: ["Send on WhatsApp", "Reminder copy kijiye"] },
+        actions: ["WhatsApp par bhejiye", "Reminder copy kijiye"] },
     ],
   },
   speak: {

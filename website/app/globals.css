@@ -364,14 +364,11 @@ details[open] > summary .plus::after { transform: rotate(0deg); }
 .app-top { display: flex; align-items: center; gap: 10px; padding: 6px 14px 8px; border-bottom: 1px solid #42433d; }
 .app-burger { display: inline-flex; flex-direction: column; gap: 3px; } .app-burger i { width: 14px; height: 1.6px; background: #fffce1; border-radius: 1px; }
 .app-title { font-weight: 600; flex: 1; font-size: 13px; }
-.app-records { border: 1px solid #fffce1; border-radius: 100px; padding: 3px 9px; font-size: 11px; font-weight: 500; }
-.app-records em { font-style: normal; color: #ff7a6b; }
-.app-bar { display: flex; align-items: center; gap: 5px; padding: 7px 12px 0; font-size: 10.5px; color: #9a9a8c; }
-.app-bar-label { margin-right: 2px; }
-.app-pill { border: 1px solid #7c7c6f; border-radius: 100px; padding: 3px 9px; color: #9a9a8c; transition: transform .15s; }
-.app-pill.is-on { border: 1.5px solid transparent; color: #fffce1; font-weight: 600; background: linear-gradient(#0e100f, #0e100f) padding-box, var(--grad-green) border-box; }
+.app-lang { display: inline-flex; gap: 1px; padding: 2px; border: 1px solid #42433d; border-radius: 100px; font-size: 10.5px; }
+.app-top > .app-ico { stroke: #fffce1; width: 15px; height: 15px; margin-left: 2px; }
+.app-pill { border: 1.5px solid transparent; border-radius: 100px; padding: 2px 8px; color: #9a9a8c; transition: transform .15s; }
+.app-pill.is-on { border: 1.5px solid transparent; color: #fffce1; font-weight: 600; background: linear-gradient(#242623, #242623) padding-box, var(--grad-green) border-box; }
 .app-pill.is-tap { transform: scale(0.9); }
-.app-new { margin-left: auto; }
 .app-thread { flex: 1; overflow: hidden; padding: 10px 12px; display: flex; flex-direction: column; gap: 9px; }
 .app-me { align-self: flex-end; max-width: 84%; background: #232521; color: #fffce1; padding: 6px 11px; border-radius: 14px; animation: pop .28s var(--ease) both; }
 .app-typing { align-self: flex-start; display: inline-flex; gap: 4px; padding: 6px 2px; }
@@ -381,7 +378,8 @@ details[open] > summary .plus::after { transform: rotate(0deg); }
 .app-me, .app-answer, .app-slip dd { overflow-wrap: anywhere; } .app-slip:focus { outline: none; } .app-slip:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .app-answer .rich { gap: 6px; } .app-answer .rich ul { padding-left: 1rem; }
 .app-actions { display: flex; gap: 6px; align-items: center; margin-top: 8px; }
-.app-wa { background: #fffce1; color: #0e100f; border-radius: 100px; padding: 4px 10px; font-weight: 600; font-size: 11px; }
+.app-wa { display: inline-flex; align-items: center; gap: 4px; background: #fffce1; color: #0e100f; border-radius: 100px; padding: 4px 10px; font-weight: 600; font-size: 11px; }
+.app-wa .app-ico { width: 12px; height: 12px; stroke: #0e100f; }
 .app-quiet { color: #9a9a8c; font-size: 11px; }
 .app-slip { background: var(--slip); color: var(--ink); border: 1px solid var(--slip-line); border-radius: 6px; padding: 9px 11px; animation: pop .3s var(--ease) both; }
 .app-slip-head { display: flex; justify-content: space-between; align-items: baseline; gap: 6px; }
@@ -389,6 +387,7 @@ details[open] > summary .plus::after { transform: rotate(0deg); }
 .app-slip dl { margin: 6px 0 0; display: grid; }
 .app-slip dl div { display: grid; grid-template-columns: minmax(5rem, auto) 1fr; gap: 8px; padding: 4px 0; border-bottom: 1px solid var(--slip-line); }
 .app-slip dt { color: var(--ink-2); } .app-slip dd { margin: 0; text-align: right; font-weight: 600; font-variant-numeric: tabular-nums; }
+.app-slip .is-total { align-items: baseline; } .app-slip .is-total dd { font-size: 1.3em; line-height: 1.3; letter-spacing: -0.02em; } .app-slip .is-total small { display: block; font-size: 0.65em; font-weight: 400; letter-spacing: 0; color: var(--ink-2); }
 .app-slip-check { margin-top: 6px; font-size: 10.5px; color: var(--ink-2); }
 .app-slip-actions { display: flex; gap: 6px; margin-top: 7px; }
 .app-confirm { display: inline-flex; align-items: center; border-radius: 100px; padding: 5px 11px; font-weight: 600; font-size: 11px; color: var(--slip);
@@ -396,7 +395,15 @@ details[open] > summary .plus::after { transform: rotate(0deg); }
 .app-confirm.is-pressed { transform: scale(0.9); }
 .app-cancel { display: inline-flex; align-items: center; border-radius: 100px; padding: 5px 11px; font-size: 11px; color: var(--ink); border: 1px solid var(--ink); background: transparent; font-family: inherit; }
 .app-slip .stamp { font-size: 11px; margin-top: 8px; }
-.app-composer { padding: 8px 10px 18px; border-top: 1px solid #42433d; background: #191919; }
+.app-composer { padding: 6px 10px; background: #0e100f; }
+.app-tabs { display: flex; padding: 6px 6px 16px; border-top: 1px solid #42433d; background: #191919; font-size: 9px; font-weight: 500; color: #9a9a8c; }
+.app-tabs > span { flex: 1; display: grid; justify-items: center; gap: 2px; }
+.app-tabs i { position: relative; display: grid; place-items: center; width: 38px; height: 21px; border-radius: 100px; }
+.app-tabs b { position: absolute; top: -4px; right: 2px; min-width: 13px; height: 13px; border-radius: 100px; display: grid; place-items: center; background: #ff7a6b; color: #0e100f; font-size: 8.5px; font-style: normal; font-weight: 700; }
+.app-tabs .is-on { color: #fffce1; } .app-tabs .is-on i { background: #fffce1; } .app-tabs .is-on .app-ico { stroke: #0e100f; }
+.app-draft { margin-top: 6px; padding: 7px 10px; border: 1px solid #42433d; border-radius: 8px; background: #191919; }
+.app-link { color: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.app-saved { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-top: 6px; font-size: 10.5px; color: var(--ink-2); } .app-saved .saved-note { margin: 0; }
 .app-box { display: flex; align-items: center; gap: 7px; border: 1px solid #7c7c6f; border-radius: 100px; background: #0e100f; padding: 4px 4px 4px 10px; }
 .app-ico { width: 14px; height: 14px; flex: none; fill: none; stroke: #9a9a8c; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .app-input { flex: 1; min-width: 0; color: #9a9a8c; font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

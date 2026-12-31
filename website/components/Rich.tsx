@@ -44,3 +44,6 @@ export function slipRows(lines: string[]): SlipRow[] {
     return [{ label, value }];
   });
 }
+
+/** What the entry is worth ("₹2,300.00"): shown large, as in the app. */
+export const isTotal = (value: string) => /^₹[\d,]+(\.\d\d)?$/.test(value) || / = ₹[\d,]+\.\d\d/.test(value);

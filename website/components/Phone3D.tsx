@@ -9,7 +9,22 @@ import { useEffect, useRef, useState } from "react";
 
 import { site, type Lang, type Site } from "@/lib/strings";
 
-import { Rich } from "./Rich";
+import { isTotal, Rich } from "./Rich";
+
+// the app's own icons (lucide), as plain paths
+const ICON = {
+  chat: "M22 17a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 21.286V5a2 2 0 0 1 2-2h16a2 2 0 0 1 2 2z",
+  today: "M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8 M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z",
+  records: "M12 5v16 M20.001 19A2 2 0 0 0 22 17V5a2 2 0 0 0-1.999-2L16 3.002A5 5 0 0 0 12 5a5 5 0 0 0-4-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 1.999 2H8a5 5 0 0 1 4 2 5 5 0 0 1 4-2z",
+  insights: "M15 14c.2-1 .7-1.7 1.5-2.5 1-.9 1.5-2.2 1.5-3.5A6 6 0 0 0 6 8c0 1 .2 2.2 1.5 3.5.7.7 1.3 1.5 1.5 2.5 M9 18h6 M10 22h4",
+  settings: "M10 5H3 M12 19H3 M14 3v4 M16 17v4 M21 12h-9 M21 19h-5 M21 5h-7 M8 10v4 M8 12H3",
+  pen: "M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7 M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z",
+  wa: "M2.992 16.342a2 2 0 0 1 .094 1.167l-1.065 3.29a1 1 0 0 0 1.236 1.168l3.413-.998a2 2 0 0 1 1.099.092 10 10 0 1 0-4.777-4.719",
+  clip: "m16 6-8.414 8.586a2 2 0 0 0 2.829 2.829l8.414-8.586a4 4 0 1 0-5.657-5.657l-8.379 8.551a6 6 0 1 0 8.485 8.485l8.379-8.551",
+  mic: "M12 19v3 M19 10v2a7 7 0 0 1-14 0v-2 M12 2a3 3 0 0 1 3 3v7a3 3 0 0 1-6 0V5a3 3 0 0 1 3-3Z",
+};
+const Ico = ({ name }: { name: keyof typeof ICON }) => <svg className="app-ico" viewBox="0 0 24 24"><path d={ICON[name]} /></svg>;
+const TABS = ["chat", "today", "records", "insights", "settings"] as const;
 
 type P = Site["phone3d"];
 type Step = P["script"][number];
@@ -127,13 +142,11 @@ export function Phone3D({ lang = "hi" }: { lang?: Lang }) {
             <div className="app-top">
               <span className="app-burger"><i /><i /><i /></span>
               <span className="app-title">{p.screen}</span>
-              <span className="app-records">{p.records}<em> · {p.low}</em></span>
-            </div>
-            <div className="app-bar">
-              <span className="app-bar-label">{p.langLabel}</span>
-              <span className={`app-pill${f.hinglish ? "" : " is-on"}`}>{p.english}</span>
-              <span className={`app-pill${f.hinglish ? " is-on" : ""}${f.tapLang ? " is-tap" : ""}`}>{p.hinglish}</span>
-              <span className="app-new">{p.newChat}</span>
+              <span className="app-lang">
+                <span className={`app-pill${f.hinglish ? "" : " is-on"}`}>{p.english}</span>
+                <span className={`app-pill${f.hinglish ? " is-on" : ""}${f.tapLang ? " is-tap" : ""}`}>{p.hinglish}</span>
+              </span>
+              <Ico name="pen" />
             </div>
             <div className="app-thread" ref={log}>
               {f.msgs.map((m, k) => m.kind === "user" ? <p key={k} className="app-me">{m.text}</p>
@@ -142,20 +155,26 @@ export function Phone3D({ lang = "hi" }: { lang?: Lang }) {
                 : m.kind === "slip" && m.step.kind === "slip" ? <AppSlip key={k} s={m.step} state={m.state} p={p} />
                 : m.step.kind === "answer" ? (
                   <div key={k} className="app-answer">
-                    <Rich lines={m.step.lines} />
+                    <Rich lines={m.step.lines.slice(0, 1)} />
+                    <div className="app-draft"><Rich lines={m.step.lines.slice(1)} /></div>
                     <div className="app-actions">
-                      <span className="app-wa">{m.step.actions[0]}</span><span className="app-quiet">{m.step.actions[1]}</span>
+                      <span className="app-wa"><Ico name="wa" />{m.step.actions[0]}</span><span className="app-quiet">{m.step.actions[1]}</span>
                     </div>
                   </div>
                 ) : null)}
             </div>
             <div className="app-composer">
               <div className="app-box">
-                <svg className="app-ico" viewBox="0 0 24 24"><path d="M21 11.5 12.5 20a5.5 5.5 0 0 1-7.8-7.8l8.6-8.5a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.5a1.8 1.8 0 0 1-2.6-2.6l7.9-7.8" /></svg>
+                <Ico name="clip" />
                 <span className={`app-input${f.typed ? " has-text" : ""}`}>{f.typed || p.placeholder}{f.typed && <i className="app-caret" />}</span>
-                <svg className="app-ico" viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Zm-7 9a7 7 0 0 0 14 0M12 19v3" /></svg>
+                <Ico name="mic" />
                 <span className={`app-send${f.typed ? " is-ready" : ""}`}><svg viewBox="0 0 24 24"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5" /></svg></span>
               </div>
+            </div>
+            <div className="app-tabs">
+              {TABS.map((k, n) => (
+                <span key={k} className={n === 0 ? "is-on" : undefined}><i><Ico name={k} />{k === "records" && <b>{p.lowCount}</b>}</i>{p.tabs[n]}</span>
+              ))}
             </div>
           </div>
           <div className="p3d-glare" />
@@ -176,10 +195,10 @@ function AppSlip({ s, state, p }: { s: Extract<Step, { kind: "slip" }>; state: B
   return (
     <div className={`app-slip is-${state}`}>
       <div className="app-slip-head"><b>{s.title}</b>{state !== "saved" && <span>{p.open}</span>}</div>
-      <dl>{s.rows.map(([k, v]) => <div key={k}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
-      {state === "saved" ? <p className="saved-note">{p.savedLine}</p> : (
+      <dl>{s.rows.map(([k, v]) => <div key={k} className={isTotal(v) ? "is-total" : undefined}><dt>{k}</dt><dd>{v}</dd></div>)}</dl>
+      {state === "saved" ? <div className="app-saved"><p className="saved-note">{p.savedLine}</p><span className="app-link">{p.wrong}</span></div> : (
         <>
-          <p className="app-slip-check">{p.check}</p>
+          <p className="app-slip-check">{p.check} <span className="app-link">{p.change}</span></p>
           <div className="app-slip-actions">
             <span className={`app-confirm${state === "pressing" ? " is-pressed" : ""}`}>{p.confirm}</span>
             <span className="app-cancel">{p.cancel}</span>
