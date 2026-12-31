@@ -4,7 +4,7 @@
    (cashflow-copilot-site): dark = the site's chalkboard wall (#0e100f, cream chalk
    #fffce1, hairlines #42433d), light = the paper the site's phone shows (#f3eedc,
    ink #1f1d19). Outlined pill controls, the main action alone with the green
-   gradient stroke, no card shadows, the parchi on paper with a red stamp, and one
+   gradient stroke, no card shadows, the parchi on paper with a green "✓ Saved", and one
    colour per job (stock orange, udhaar pink, bank blue, vasooli lilac, galla green).
    Layout and behaviour are unchanged. The notes below describe the earlier pass.
    Direction (2026-12-09, owner-supplied style reference): "parchment and
@@ -79,7 +79,6 @@
 
   /* Motion: short and plain */
   --duration-fast: 120ms;
-  --duration-stamp: 220ms;
   --duration-panel: 180ms;
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
 
@@ -446,14 +445,6 @@ dialog.evidence-dialog .evidence { width: 100%; height: 100%; box-sizing: border
 .slip-note { margin: var(--space-2) 0 0; }
 .slip.is-cancelled .slip-rows dd { text-decoration: line-through; color: var(--color-text-secondary); font-weight: var(--weight-regular); }
 .slip.is-saved { border-style: solid; border-color: var(--color-accent-line); }
-.stamp {
-  display: inline-flex; align-items: center; gap: var(--space-2);
-  margin-top: var(--space-3); padding: var(--space-1) var(--space-3);
-  background: var(--color-accent); border-radius: var(--radius-pill);
-  color: var(--color-on-accent); font-weight: var(--weight-strong); font-size: var(--text-sm);
-  animation: stamp var(--duration-stamp) var(--ease-standard);
-}
-@keyframes stamp { from { transform: scale(1.1); opacity: 0; } to { transform: scale(1); opacity: 1; } }
 
 .tools { margin-top: var(--space-3); font-size: var(--text-sm); color: var(--color-text-secondary); }
 .tools summary { cursor: pointer; min-height: 2rem; display: list-item; padding-top: var(--space-1); }
@@ -802,7 +793,7 @@ body { letter-spacing: -0.01em; -webkit-font-smoothing: antialiased; font-optica
 .section[aria-labelledby="recent-h"] { --edge: var(--c-stock); }
 .spark path, .fchart .line { stroke: var(--color-accent-line); }
 
-/* the parchi: paper and ink in light, the dark wall's surface in dark; a red stamp when saved */
+/* the parchi: paper and ink in light, the dark wall's surface in dark; a green tick when saved */
 .slip {
   --color-surface: var(--slip-bg); --color-text: var(--slip-ink); --color-text-secondary: var(--slip-ink-2);
   --color-border: var(--slip-line); --color-border-control: var(--slip-control); --color-primary: var(--slip-ink);
@@ -814,13 +805,9 @@ body { letter-spacing: -0.01em; -webkit-font-smoothing: antialiased; font-optica
 .slip .btn-secondary { border-color: var(--slip-ink); color: var(--slip-ink); }
 .slip .btn-primary { color: var(--slip-bg); }
 .slip.is-saved { border-color: var(--slip-line); }
-.stamp {
-  background: transparent; color: var(--slip-stamp); border: 2.5px solid var(--slip-stamp); border-radius: 6px;
-  font-weight: 700; letter-spacing: 0.03em; transform: rotate(-4deg);
-  animation: stamp-site 0.35s cubic-bezier(.2,1.6,.4,1) both;
-}
-.stamp svg { color: var(--slip-stamp); }
-@keyframes stamp-site { from { transform: rotate(-4deg) scale(1.6); opacity: 0; } to { transform: rotate(-4deg) scale(1); opacity: 1; } }
+/* saved: the website's quiet green line, no stamp */
+.saved-note { margin: var(--space-3) 0 0; color: var(--slip-accent); font-weight: 600; font-size: 0.9375rem; animation: saved-in 0.25s var(--ease-standard) both; }
+@keyframes saved-in { from { opacity: 0; transform: translateY(4px); } }
 /* "Jump to latest" floats over paper slips too, so it carries its own wall colour */
 .jump { background: var(--color-bg); }
 .jump:hover:not(:disabled) { background: var(--color-primary-soft); }

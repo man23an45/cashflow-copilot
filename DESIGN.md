@@ -442,7 +442,7 @@ None of these without a clear, product-specific reason:
 
 - References: the paper khata / bahi-khata and shop receipts (parchi). Anti-references: `[TBD]`
 - Chosen direction and where it came from: **A · Khata ledger**, chosen by the owner on 2026-12-07 over "Counter quick-actions" and a combination. It comes from the habit owners already trust (writing entries in a ledger) and from the need to check figures before anything is saved.
-- Signature move: **the entry slip.** Every write (goods in, sale, payment) appears as a dashed paper slip with ruled rows and right-aligned figures. Nothing is saved until Confirm; then the slip turns solid and is stamped with the real entry number the server returned ("✓ Saved as entry E0001"). Cancelled slips strike the values through. No stamp without a successful save.
+- Signature move: **the entry slip.** Every write (goods in, sale, payment) appears as a dashed paper slip with ruled rows and right-aligned figures. Nothing is saved until Confirm; then the slip closes with a quiet green "✓ Saved" line, as on the website (2026-12-31; it was a red stamp with the entry number, which now shows only in the Entries log). Cancelled slips strike the values through. No "Saved" without a successful save.
 - Creative latitude: one bold move (intake).
 - Light, dark or both: both, following the system; each chosen separately, not inverted.
 - Palette (2026-12-09, owner-supplied style reference "parchment and clean glass"; contrast measured on the page canvas):

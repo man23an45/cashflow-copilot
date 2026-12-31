@@ -2,9 +2,9 @@
 
 // The signature element (DESIGN.md §15): an entry to save is shown as a
 // paper slip (parchi) with ruled rows, like a khata. Nothing is written to the
-// book until the owner presses Confirm; then the slip is stamped with the real
-// entry number the server returned. No fake success: the stamp only appears
-// after the save succeeded.
+// book until the owner presses Confirm; then a quiet green "✓ Saved" closes it,
+// the same as on the website. No fake success: it only appears after the save
+// succeeded. The entry's number is in Records → Entries log.
 import type { Pending } from "@/lib/api";
 import { t as en } from "@/lib/strings/en";
 import { chatText, type ReplyLang } from "@/lib/strings/hi";
@@ -32,8 +32,8 @@ function rows(lines: string[], title: string, w: ReturnType<typeof chatText>["ro
   });
 }
 
-export function EntrySlip({ pending, state = "open", savedId, note, onConfirm, onCancel, index, canSave = true, lang }: {
-  pending: Pending; state?: SlipState; savedId?: string; note?: string; index: number; canSave?: boolean; lang?: ReplyLang;
+export function EntrySlip({ pending, state = "open", note, onConfirm, onCancel, index, canSave = true, lang }: {
+  pending: Pending; state?: SlipState; note?: string; index: number; canSave?: boolean; lang?: ReplyLang;
   onConfirm: () => void; onCancel: () => void;
 }) {
   const id = `slip-${index}`;
@@ -79,7 +79,7 @@ export function EntrySlip({ pending, state = "open", savedId, note, onConfirm, o
       {state === "saving" && <p className="slip-note meta" role="status">{t.slip.saving}</p>}
       {state === "waiting" && <p className="slip-note status-warning" role="status">{t.slip.waitingNote}</p>}
       {state === "saved" && (
-        <p className="stamp"><span aria-hidden="true">✓</span>{savedId ? t.slip.savedAs(savedId) : t.slip.saved}</p>
+        <p className="saved-note"><span aria-hidden="true">✓ </span>{t.slip.saved}</p>
       )}
       {state === "cancelled" && <p className="slip-note meta">{t.slip.cancelledNote}</p>}
       {state === "duplicate" && <p className="slip-note status-warning">{note}</p>}
