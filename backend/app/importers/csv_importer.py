@@ -135,13 +135,17 @@ def parse_amount(text: str) -> Decimal | None:
         if m.group(1).lower() == "dr":
             sign = -sign
         t = t[: m.start()]
+    t = re.sub(r"(?<=\d)\s*/-$", "", t.replace("\u2212", "-").replace("\u2013", "-"))      # "4000/-", a typed minus sign
+    if re.fullmatch(r"[^-]*\d[\d,]*(\.\d+)?\s*-", t):                                      # "4,000.00-" (SAP style)
+        sign, t = -sign, t.rstrip("- ")
     if t.startswith("-(") or t.startswith("$(") or t.startswith("-$"):
         sign, t = -sign, t.lstrip("-$").strip("()")
     t = re.sub(r"(₹|inr|usd|us\$|\$|rs\.?|,|\s)", "", t, flags=re.IGNORECASE)
     try:
-        return sign * Decimal(t)
+        d = Decimal(t)
     except InvalidOperation:
         return None
+    return sign * d if d.is_finite() else None
 
 
 def _cell(row: list[str], cols: dict[str, int], role: str) -> str:
@@ -167,12 +171,13 @@ def _headerless(rows: list[list[str]]) -> dict[str, int] | None:
 
 
 def import_csv_text(text: str, source: str = "") -> ImportResult:
-    rows = list(csv.reader(io.StringIO(text.lstrip("﻿"))))
+    rows = list(csv.reader(io.StringIO(text.lstrip("﻿")), delimiter=delimiter(text)))
     header_at = next((i for i, r in enumerate(rows) if _is_header(r)), None)
     if header_at is None:
         cols = _headerless(rows)
         if cols is None:
-            raise ValueError("Could not find a header row with date, description and amount columns.")
+            raise ValueError("I couldn't find the columns I need: date, description and amount (or debit and credit). "
+                             "Download the statement again as CSV or Excel, and keep its heading row.")
         header_at, headers = -1, ["(no header) date" if j == cols["date"] else "(no header) amount"
                                   if j == cols["amount"] else "(no header) description" if j == cols["description"]
                                   else "" for j in range(max(cols.values()) + 1)]
@@ -182,7 +187,8 @@ def import_csv_text(text: str, source: str = "") -> ImportResult:
     body = rows[header_at + 1:]
     order = date_order([_cell(r, cols, "date") for r in body])
     txs: list[Transaction] = []
-    skipped = 0
+    skipped = unread = 0
+    signed = "debit" in cols and "credit" in cols      # does the file itself say which way money went?
     for row in body:
         if not any(c.strip() for c in row):
             continue
@@ -191,19 +197,27 @@ def import_csv_text(text: str, source: str = "") -> ImportResult:
             skipped += 1
             continue
         if "debit" in cols and "credit" in cols:
-            dr = parse_amount(_cell(row, cols, "debit")) or Decimal("0")
-            cr = parse_amount(_cell(row, cols, "credit")) or Decimal("0")
+            dr_text, cr_text = _cell(row, cols, "debit"), _cell(row, cols, "credit")
+            dr_val, cr_val = parse_amount(dr_text), parse_amount(cr_text)
+            if (dr_val is None and re.search(r"\d", dr_text)) or (cr_val is None and re.search(r"\d", cr_text)):
+                skipped += 1
+                unread += 1
+                continue
+            dr, cr = dr_val or Decimal("0"), cr_val or Decimal("0")
             amount = abs(cr) - abs(dr)
         else:
             amount = parse_amount(_cell(row, cols, "amount"))
             if amount is None:
                 skipped += 1
+                unread += bool(_cell(row, cols, "amount") or _cell(row, cols, "description"))
                 continue
             flag = _cell(row, cols, "drcr").lower()
-            if flag.startswith("d"):
+            if re.fullmatch(r"d|dr\.?|debit(ed)?|withdrawal|withdrawn|paid|sent|payment", flag):
                 amount = -abs(amount)
-            elif flag.startswith("c"):
+            elif re.fullmatch(r"c|cr\.?|credit(ed)?|deposit(ed)?|received", flag):
                 amount = abs(amount)
+            signed = signed or bool(flag and re.fullmatch(r"d|dr\.?|debit(ed)?|withdrawal|withdrawn|c|cr\.?|credit(ed)?|deposit(ed)?|"
+                                                          r"paid|sent|payment|received", flag))
         if amount == 0:
             skipped += 1
             continue
@@ -216,7 +230,19 @@ def import_csv_text(text: str, source: str = "") -> ImportResult:
             source=source,
         ))
 
+    # a plain UPI list: every amount is positive and only the wording says which way it went
+    if txs and not signed and all(t.amount > 0 for t in txs):
+        out_rx = re.compile(r"^\s*(paid to|money sent|sent to|payment to|transfer(red)? to)\b", re.IGNORECASE)
+        in_rx = re.compile(r"^\s*(received from|money received|refund from|credited)\b", re.IGNORECASE)
+        if all(out_rx.search(t.description) or in_rx.search(t.description) for t in txs):
+            for t in txs:
+                if out_rx.search(t.description):
+                    t.amount, t.direction = -t.amount, "outflow"
+
     warnings = _check_order_and_balances(txs)
+    if unread:
+        warnings.insert(0, f"{unread} row{'s' if unread > 1 else ''} could not be read (the amount isn't a plain number), so "
+                           f"{'they are' if unread > 1 else 'it is'} missing from the totals. Please check the file.")
     if order == "mdy" or re.search(r"(\$|\busd\b)", text, re.IGNORECASE):
         warnings.insert(0, "This looks like a US bank statement (dates are month first"
                         + (", amounts in dollars" if "$" in text or "usd" in text.lower() else "") + "). "
@@ -230,10 +256,16 @@ def import_csv_text(text: str, source: str = "") -> ImportResult:
     )
 
 
+def _adds_up(txs: list[Transaction]) -> bool:
+    return all(t.balance is not None for t in txs) and all(
+        a.balance + b.amount == b.balance for a, b in zip(txs, txs[1:]))
+
+
 def _check_order_and_balances(txs: list[Transaction]) -> list[str]:
     """Sort oldest-first and verify running balances where the file has them."""
     warnings: list[str] = []
-    if len(txs) > 1 and txs[0].date > txs[-1].date:
+    if len(txs) > 1 and (txs[0].date > txs[-1].date or (
+            txs[0].date == txs[-1].date and not _adds_up(txs) and _adds_up(txs[::-1]))):
         txs.reverse()  # some banks export newest first
     with_bal = [t for t in txs if t.balance is not None]
     if len(with_bal) == len(txs) and len(txs) > 1:
@@ -247,12 +279,27 @@ def _check_order_and_balances(txs: list[Transaction]) -> list[str]:
     return warnings
 
 
-def import_csv(path: str | Path) -> ImportResult:
-    p = Path(path)
-    for enc in ("utf-8-sig", "cp1252", "latin-1"):
+def decode(raw: bytes) -> str:
+    """Text of a CSV file as Excel, banks and apps save it (UTF-8, UTF-16 "Unicode Text", Windows-1252)."""
+    if raw[:2] in (b"\xff\xfe", b"\xfe\xff"):
+        return raw.decode("utf-16", errors="replace")
+    if raw[:200].count(b"\x00") > 20:                       # UTF-16 without its marker
+        return raw.decode("utf-16-le" if raw[1:2] == b"\x00" else "utf-16-be", errors="replace")
+    for enc in ("utf-8-sig", "cp1252"):
         try:
-            text = p.read_text(encoding=enc)
-            break
+            return raw.decode(enc)
         except UnicodeDecodeError:
             continue
-    return import_csv_text(text, source=p.name)
+    return raw.decode("latin-1")
+
+
+def delimiter(text: str) -> str:
+    """Comma unless the first lines are clearly split by semicolons or tabs."""
+    head = "\n".join(text.splitlines()[:15])
+    best = max((";", "\t", "|"), key=head.count)
+    return best if head.count(best) > head.count(",") else ","
+
+
+def import_csv(path: str | Path) -> ImportResult:
+    p = Path(path)
+    return import_csv_text(decode(p.read_bytes()), source=p.name)

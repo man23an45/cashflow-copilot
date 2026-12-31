@@ -10,6 +10,7 @@ from datetime import date, timedelta
 from decimal import Decimal
 from typing import Any
 
+from app.clock import today as _today
 from app.ledger import book as ledger
 from app.models import Transaction
 from app.overview import _cash, _follow_ups, _stock_attention
@@ -28,7 +29,7 @@ def _w(lang: str, en: str, hi: str) -> str:
 
 def morning_brief(book: ledger.Book | None, txs: list[Transaction], as_of: date | None = None,
                   lang: str = "en", min_balance: Decimal | None = None) -> dict[str, Any]:
-    as_of = as_of or date.today()
+    as_of = as_of or _today()
     parts: list[dict[str, Any]] = []
     name = book.business if book else None
 

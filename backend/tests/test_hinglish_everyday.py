@@ -24,7 +24,7 @@ EVERYDAY = [
  ("Sharma Stores ko 2 dabba tel bheja 2300 ke bhav se", ("slip", "sell_goods", {"party": "Sharma Stores", "rate": "2300.00"})),
  # maal aaya
  ("Patel Traders se maal aaya 15 carton basmati", ("slip", "receive_goods", {"sku": "RICE-BAS", "qty": "15"})),
- ("Mehta Agro se 8 dabbe tel aaye 1950 ke", ("slip", "receive_goods", {"sku": "OIL-SUN", "qty": "8"})),
+ ("Mehta Agro se 8 dabbe tel aaye 1950 ke", ("answer", "price for each, or the total")),
  ("Shree Sugar Co se 25 bori cheeni aayi", ("slip", "receive_goods", {"sku": "SUGAR", "qty": "25"})),
  ("Assam Tea Traders se 6 peti chai aayi", ("slip", "receive_goods", {"sku": "TEA", "qty": "6"})),
  ("Patel se 10 katta dal aaya", ("slip", "receive_goods", {"sku": "DAL-TOOR", "qty": "10"})),

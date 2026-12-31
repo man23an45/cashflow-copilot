@@ -16,12 +16,25 @@ from __future__ import annotations
 
 import csv
 import io
+import re
 import zipfile
 from datetime import date
 from decimal import Decimal
 from xml.sax.saxutils import escape, quoteattr
 
+from app.clock import today as _today
 from app.ledger import book as L
+
+_CONTROL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+
+
+def _plain(t: str) -> str:
+    return _CONTROL.sub("", t)                 # characters XML doesn't allow
+
+
+def _xml(t: str) -> str:
+    return escape(_plain(t))
+
 
 SALES, PURCHASE, CASH, BANK = "Sales Account", "Purchase Account", "Cash", "Bank Account"
 WALK_IN = "Counter sales (walk-in)"
@@ -116,8 +129,8 @@ def _envelope(report: str, messages: list[str]) -> str:
 
 def _ledger_master(name: str, parent: str, opening: Decimal = Decimal("0")) -> str:
     ob = f"<OPENINGBALANCE>{_rs(opening)}</OPENINGBALANCE>" if opening else ""
-    return (f"<LEDGER NAME={quoteattr(name)} ACTION=\"Create\"><NAME.LIST><NAME>{escape(name)}</NAME></NAME.LIST>"
-            f"<PARENT>{escape(parent)}</PARENT>{ob}</LEDGER>")
+    return (f"<LEDGER NAME={quoteattr(_plain(name))} ACTION=\"Create\"><NAME.LIST><NAME>{_xml(name)}</NAME></NAME.LIST>"
+            f"<PARENT>{_xml(parent)}</PARENT>{ob}</LEDGER>")
 
 
 def _voucher(kind: str, number: str, day: date, narration: str, party: str, debit: str, credit: str,
@@ -125,11 +138,11 @@ def _voucher(kind: str, number: str, day: date, narration: str, party: str, debi
     """Two-line accounting voucher. In Tally XML a debit is ISDEEMEDPOSITIVE Yes with a negative amount."""
     a = _rs(amount)
     return (f"<VOUCHER VCHTYPE={quoteattr(kind)} ACTION=\"Create\"><DATE>{day:%Y%m%d}</DATE>"
-            f"<VOUCHERTYPENAME>{kind}</VOUCHERTYPENAME><VOUCHERNUMBER>{escape(number)}</VOUCHERNUMBER>"
-            f"<PARTYLEDGERNAME>{escape(party)}</PARTYLEDGERNAME><NARRATION>{escape(narration)}</NARRATION>"
-            f"<ALLLEDGERENTRIES.LIST><LEDGERNAME>{escape(debit)}</LEDGERNAME><ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>"
+            f"<VOUCHERTYPENAME>{kind}</VOUCHERTYPENAME><VOUCHERNUMBER>{_xml(number)}</VOUCHERNUMBER>"
+            f"<PARTYLEDGERNAME>{_xml(party)}</PARTYLEDGERNAME><NARRATION>{_xml(narration)}</NARRATION>"
+            f"<ALLLEDGERENTRIES.LIST><LEDGERNAME>{_xml(debit)}</LEDGERNAME><ISDEEMEDPOSITIVE>Yes</ISDEEMEDPOSITIVE>"
             f"<AMOUNT>-{a}</AMOUNT></ALLLEDGERENTRIES.LIST>"
-            f"<ALLLEDGERENTRIES.LIST><LEDGERNAME>{escape(credit)}</LEDGERNAME><ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>"
+            f"<ALLLEDGERENTRIES.LIST><LEDGERNAME>{_xml(credit)}</LEDGERNAME><ISDEEMEDPOSITIVE>No</ISDEEMEDPOSITIVE>"
             f"<AMOUNT>{a}</AMOUNT></ALLLEDGERENTRIES.LIST></VOUCHER>")
 
 
@@ -181,16 +194,31 @@ def tally(book: L.Book, start: date | None = None, end: date | None = None) -> t
     counts = {"Ledgers (masters.xml)": len(masters), "Vouchers (vouchers.xml)": len(v)}
     files = {"masters.xml": _envelope("All Masters", masters), "vouchers.xml": _envelope("Vouchers", v),
              "README.txt": _readme("TallyPrime", book, start, end, counts)}
-    return f"tally-export-{(end or date.today()):%Y-%m-%d}.zip", _zip(files)
+    return f"tally-export-{(end or _today()):%Y-%m-%d}.zip", _zip(files)
 
 
 # ---- Zoho Books -----------------------------------------------------------------------------
+def _cell(v) -> str:
+    """Text that a spreadsheet would run as a formula ("=…") is written as plain text."""
+    t = "" if v is None else str(v)
+    risky = t[:1] in ("=", "+", "-", "@", "\t", "\r") and not re.fullmatch(r"[+-]?[\d.,]+", t)
+    return "'" + t if risky else t
+
+
 def _csv(header: list[str], rows: list[list]) -> str:
     buf = io.StringIO()
     w = csv.writer(buf)
     w.writerow(header)
-    w.writerows(rows)
+    w.writerows([[_cell(c) for c in r] for r in rows])
     return buf.getvalue()
+
+
+def _split(amount: Decimal, qty: Decimal, note: str) -> tuple[str, str, str]:
+    """Quantity and price that multiply back to the exact amount; ₹100 for 3 goes out as one line of ₹100."""
+    rate = (amount / qty).quantize(Decimal("0.01"))
+    if rate * qty == amount:
+        return L._num(qty), _rs(rate), note
+    return "1", _rs(amount), "; ".join(x for x in (note, f"Quantity {L._num(qty)}") if x)
 
 
 def zoho(book: L.Book, start: date | None = None, end: date | None = None) -> tuple[str, bytes]:
@@ -206,14 +234,16 @@ def zoho(book: L.Book, start: date | None = None, end: date | None = None) -> tu
         item, qty = ("Opening balance", Decimal("1")) if opening else _line(b, _entry_of(inv.id))
         qty = qty or Decimal("1")
         item = item or ("Sale" if inv.kind == "sale" else "Purchase")
-        rate = (inv.amount / qty).quantize(Decimal("0.01"))
-        row = [d(inv.date), inv.id, inv.party, d(inv.due), item, L._num(qty), _rs(rate), inv.note]
+        n, rate, note = _split(inv.amount, qty, inv.note)
+        row = [d(inv.date), inv.id, inv.party, d(inv.due), item, n, rate, note]
         (invoices if inv.kind == "sale" else bills).append(row)
     for p in b.payments:
         if not _in(p.date, start, end):
             continue
         for a in p.allocations or [L.Allocation(invoice="", amount=p.amount)]:
-            row = [d(p.date), p.id, p.party, _rs(p.amount), "Cash", a.invoice, _rs(a.amount)]   # method isn't recorded
+            row = [d(p.date), p.id, p.party, _rs(p.amount),       # "Cash" when the owner didn't say how
+                   "Bank Transfer" if p.note in ("By UPI", "By bank transfer") else "Credit Card" if p.note == "By card" else "Cash",
+                   a.invoice, _rs(a.amount)]
             (paid_in if p.direction == "in" else paid_out).append(row)
     for c in b.cash_sales:
         if not _in(c.date, start, end):
@@ -221,8 +251,8 @@ def zoho(book: L.Book, start: date | None = None, end: date | None = None) -> tu
         item = next((i.name for i in b.items if i.sku == c.sku), "") if c.sku else "Counter sale"
         qty = c.qty or Decimal("1")
         num = f"CS-{c.id}"
-        invoices.append([d(c.date), num, c.customer or WALK_IN, d(c.date), item, L._num(qty),
-                         _rs((c.amount / qty).quantize(Decimal("0.01"))), f"Counter sale ({c.method})"])
+        n, rate, note = _split(c.amount, qty, f"Counter sale ({c.method})")
+        invoices.append([d(c.date), num, c.customer or WALK_IN, d(c.date), item, n, rate, note])
         paid_in.append([d(c.date), c.id, c.customer or WALK_IN, _rs(c.amount),
                         {"upi": "Bank Transfer", "card": "Credit Card", "bank": "Bank Transfer"}.get(c.method, "Cash"),
                         num, _rs(c.amount)])
@@ -242,4 +272,4 @@ def zoho(book: L.Book, start: date | None = None, end: date | None = None) -> tu
     counts = {"Invoices": len(invoices), "Payments received": len(paid_in), "Bills": len(bills),
               "Vendor payments": len(paid_out), "Expenses": len(expenses)}
     files["README.txt"] = _readme("Zoho Books", book, start, end, counts)
-    return f"zoho-books-export-{(end or date.today()):%Y-%m-%d}.zip", _zip(files)
+    return f"zoho-books-export-{(end or _today()):%Y-%m-%d}.zip", _zip(files)

@@ -55,6 +55,120 @@ def _stock_rest(rest: str) -> str:
     return (" " + " ".join(out)) if out else ""
 
 
+# Questions back to the owner, and what the app says instead of guessing (31 Dec 2026 test round).
+_WHO = {"customer": "grahak", "supplier": "supplier", "customer or supplier": "grahak ya supplier"}
+MORE_RULES: list[tuple[str, Repl]] = [
+    (rf"That's a question, so I haven't made an entry\.(?: Your book shows \*\*(?P<n>.+?)\*\* owes you \*\*(?P<a>{A})\*\*\.| Your book shows you owe \*\*(?P<m>.+?)\*\* \*\*(?P<b>{A})\*\*\.)? Records → Entries lists everything you have saved\.",
+     lambda m: "Ye sawaal lag raha hai, isliye maine entry nahi banayi."
+               + (f" Aapke khaate mein **{m['n']}** se **{m['a']}** lene hain." if m["n"] else "")
+               + (f" Aapke khaate mein **{m['m']}** ko **{m['b']}** dene hain." if m["m"] else "")
+               + " Records → Entries mein aapki saari entry dikhti hain."),
+    (r"You said this hasn't happened, so I haven't made an entry\.", "Aapne bataya ki ye hua nahi hai, isliye maine entry nahi banayi."),
+    (r"That sounds like something still to come, so I haven't made an entry\. Tell me once it's done\.",
+     "Ye abhi hona baaki lag raha hai, isliye maine entry nahi banayi. Ho jaaye to bata dijiye."),
+    (r"If a saved entry is wrong, cancel it first: say \*\*Cancel (?P<e>\S+)\*\* with its number from Records → Entries, then tell me the right one\. I haven't made an entry\.",
+     r"Agar koi save ki hui entry galat hai, to pehle use cancel kijiye: Records → Entries se number dekh kar **Cancel \g<e>** likhiye, phir sahi wali bataiye. Maine entry nahi banayi."),
+    (rf"A bill that isn't paid yet isn't an expense entry\. When you pay it, tell me, for example \*\*Paid (?P<a>{A}) electricity bill\*\*\. Nothing has been recorded\.",
+     r"Jo bill abhi bhara nahi hai, wo kharche ki entry nahi hoti. Jab aap bhar dein tab bataiye, jaise **bijli ka bill \g<a> bhara**. Abhi kuch darj nahi hua."),
+    (r"Which one do you mean: (?P<x>.+)\? Please say the full name\. Nothing has been recorded yet\.",
+     lambda m: f"Aapka matlab kisse hai: {m['x'].replace(' or ', ' ya ')}? Kripya poora naam likhiye. Abhi kuch darj nahi hua."),
+    (r"Which item do you mean: (?P<x>.+)\? Nothing has been recorded yet\.",
+     lambda m: f"Aapka matlab kis item se hai: {m['x'].replace(' or ', ' ya ')}? Abhi kuch darj nahi hua."),
+    (r"You named (?P<x>.+)\. Please tell me one entry at a time, so each one is saved correctly\. Nothing has been recorded yet\.",
+     lambda m: f"Aapne {m['x'].replace(' and ', ' aur ')} ka naam liya. Kripya ek baar mein ek entry bataiye, taaki har ek sahi darj ho. Abhi kuch darj nahi hua."),
+    (r"You named (?P<x>.+)\. Please tell me one item at a time, so your stock stays right\. Nothing has been recorded yet\.",
+     lambda m: f"Aapne {m['x'].replace(' and ', ' aur ')} ka naam liya. Kripya ek baar mein ek item bataiye, taaki stock sahi rahe. Abhi kuch darj nahi hua."),
+    (rf"I also see (?P<a>{A})\. If that's a part payment, please record the sale first, then \*\*Received (?P=a) from (?P<n>.+?)\*\*\. Nothing has been recorded yet\.",
+     r"Message mein \g<a> bhi hai. Agar ye thoda bhugtaan hai, to pehle bikri darj kijiye, phir **\g<n> ne \g<a> diye** likhiye. Abhi kuch darj nahi hua."),
+    (rf"Is (?P<a>{A}) the price for each, or the total\? Please say it like \*\*(?P<v>Sold|Received) (?P<w>.+?) at (?P=a) each\*\* or \*\*(?P=v) (?P=w) for (?P=a)\*\*\. Nothing has been recorded yet\.",
+     r"\g<a> har ek ka daam hai, ya poora total? Kripya aise likhiye: **\g<v> \g<w> at \g<a> each** ya **\g<v> \g<w> for \g<a>**. Abhi kuch darj nahi hua."),
+    (rf"I see more than one amount\. If part was cash and part UPI, please tell me each one separately, for example \*\*Sold (?P<a>{A}) cash\*\* and then \*\*Sold (?P<b>{A}) by UPI\*\*\. Nothing has been recorded yet\.",
+     r"Message mein ek se zyada rakam hai. Agar kuch cash aur kuch UPI se aaya, to dono alag-alag bataiye, jaise **\g<a> ki bikri cash mein**, phir **\g<b> ki bikri UPI se**. Abhi kuch darj nahi hua."),
+    (rf"I also see (?P<a>{N}) in your message and I'm not sure what it's for\. Please tell me one entry at a time, so each one is saved correctly\. Nothing has been recorded yet\.",
+     r"Message mein \g<a> bhi hai aur samajh nahi aaya ki wo kis liye hai. Kripya ek baar mein ek entry bataiye, taaki har ek sahi darj ho. Abhi kuch darj nahi hua."),
+    (r"I can't record money taken out for home or personal use yet, so I haven't made an entry\. Please keep a separate note of it for now\.",
+     "Ghar ya apne kharch ke liye nikale paise main abhi darj nahi kar sakta, isliye entry nahi banayi. Filhaal ise alag likh kar rakhiye."),
+    (r"I can't record returned or damaged goods yet, so I haven't made an entry\. If the original entry was wrong, you can cancel it: say \*\*Cancel (?P<e>\S+)\*\* with its number from Records → Entries\.",
+     r"Wapas aaya ya kharab maal main abhi darj nahi kar sakta, isliye entry nahi banayi. Agar pehli entry hi galat thi, to Records → Entries se number dekh kar **Cancel \g<e>** likhiye."),
+    (r"Who took it on credit\? For example \*\*(?P<x>.+?)\*\*\. Nothing has been recorded yet\.",
+     r"Udhaar kisne liya? Jaise likhiye **\g<x>**. Abhi kuch darj nahi hua."),
+    (r"I couldn't find an item called “(?P<t>.+?)”\. Items I know: (?P<r>.+?)\. If .+? is new, say \*\*(?P<x>.+?)\*\*\. Nothing has been recorded\.",
+     r"“\g<t>” naam ka koi item nahi mila. Mere paas ye hain: \g<r>. Agar ye naya hai, to likhiye **\g<x>**. Abhi kuch darj nahi hua."),
+    (r"I couldn't find a (?P<w>customer or supplier|customer|supplier) called “(?P<t>.+?)”\. Did you mean (?P<n>.+?)\? If .+? is new, say “(?P<x>.+?)” first\.",
+     lambda m: f"“{m['t']}” naam ka koi {_WHO[m['w']]} nahi mila. Kya aapka matlab {m['n']} hai? Agar ye naye hain, to pehle “{m['x']}” likhiye."),
+    (r"I couldn't find a (?P<w>customer or supplier|customer|supplier) called “(?P<t>.+?)”\. I know: (?P<r>.+?)\. If .+? is new, say “(?P<x>.+?)” first\.",
+     lambda m: f"“{m['t']}” naam ka koi {_WHO[m['w']]} nahi mila. Mere paas ye hain: {m['r']}. Agar ye naye hain, to pehle “{m['x']}” likhiye."),
+    (r"I couldn't find anyone called “(?P<t>.+?)” in your book\. Records → Customers and suppliers lists everyone\. If they're new, say \*\*(?P<x>.+?)\*\*\.",
+     r"Aapke khaate mein “\g<t>” naam ka koi nahi mila. Records → Grahak aur supplier mein sab dikhte hain. Agar ye naye hain, to likhiye **\g<x>**."),
+    (r"Which (?P<w>customer or supplier|customer|supplier): (?P<r>.+)\?", lambda m: f"Kaunse {_WHO[m['w']]}: {m['r']}?"),
+    (r"(?P<n>.+) is a (?P<a>customer|supplier), not a (?P<b>customer|supplier)\.",
+     lambda m: f"{m['n']} aapke khaate mein {_WHO[m['a']]} hain, {_WHO[m['b']]} nahi."),
+    (r"(?P<n>.+) is a (?P<a>customer|supplier) in your book, so they can't (?:owe you|be owed) an opening balance this way\.",
+     lambda m: f"{m['n']} aapke khaate mein {_WHO[m['a']]} hain, isliye unka purana balance is tarah nahi likh sakte."),
+    (rf"That's more than the (?P<a>{A}) outstanding for (?P<n>.+)\. Please check the amount\.",
+     r"Ye \g<n> ke baaki \g<a> se zyada hai. Kripya rakam check kar lijiye."),
+    (r"(?P<n>.+) (?:owes you nothing|has no unpaid bills) right now, so there's no invoice to apply this to\.",
+     r"\g<n> ka abhi kuch baaki nahi hai, isliye ye kisi bill mein nahi lag sakta."),
+    (r"Invoice (?P<i>\S+) belongs to (?P<n>.+), not (?P<m>.+)\.", r"Bill \g<i> \g<n> ka hai, \g<m> ka nahi."),
+    (r"Invoice (?P<i>\S+) is already fully paid\.", r"Bill \g<i> ka poora bhugtaan ho chuka hai."),
+    (rf"Invoice (?P<i>\S+) has only (?P<a>{A}) outstanding, less than (?P<b>{A})\.", r"Bill \g<i> mein sirf \g<a> baaki hain, jo \g<b> se kam hai."),
+    (r"I couldn't find invoice (?P<i>.+)\.", r"Bill \g<i> nahi mila."),
+    (rf"Is that a payment or goods\? If (?P<n>.+?) paid you, say \*\*Received (?P<a>{A}) from (?P=n)\*\*\. If goods arrived, tell me the item and unit, for example \*\*(?P<x>.+?)\*\*\. Nothing has been recorded yet\.",
+     r"Ye paise hain ya maal? Agar \g<n> ne paise diye, to likhiye **\g<n> ne \g<a> diye**. Agar maal aaya, to item aur unit bataiye, jaise **\g<x>**. Abhi kuch darj nahi hua."),
+    (r"Who was the payment from\?", "Paise kisne diye?"), (r"Who was the payment to\?", "Paise kisko diye?"),
+    (r"How much was paid\? Please give the amount in rupees\.", "Kitne paise diye gaye? Kripya rakam rupaye mein likhiye."),
+    (rf"How much did you get for the (?P<q>{N}) (?P<u>\S+) of (?P<i>.+?)\? Give the total or the rate, e\.g\. “at (?P<a>{A}) each”\.",
+     r"\g<i> ke \g<q> \g<u> ke kitne paise mile? Total ya rate likhiye, jaise “at \g<a> each”."),
+    (r"Which supplier was this from\? I need the name to keep the bill, for example “(?P<x>.+)”\.",
+     r"Ye kis supplier se aaya? Bill rakhne ke liye naam chahiye, jaise “\g<x>”."),
+    (r"That date doesn't exist\. Please check the day and month\.", "Ye tareekh hoti hi nahi. Kripya din aur mahina check kar lijiye."),
+    (r"I read dates as day/month, like (?P<a>\S+) for (?P<b>\d+) December\. Please check that date\.",
+     r"Main tareekh din/mahina padhta hoon, jaise \g<b> December ke liye \g<a>. Kripya tareekh check kar lijiye."),
+    (rf"Your book shows you owe \*\*(?P<n>.+?)\*\* \*\*(?P<a>{A})\*\*, which matches what you said\.",
+     r"Aapke khaate mein **\g<n>** ko **\g<a>** dene hain, jo aapki baat se milta hai."),
+    (rf"Your book shows you owe \*\*(?P<n>.+?)\*\* \*\*(?P<a>{A})\*\*, not (?P<b>{A})\. I haven't changed anything\. If a purchase or payment is missing, tell me what happened \(for example \*\*Paid (?P<c>{A}) to (?P=n)\*\*\)\. If it's money from before you started, say \*\*(?P<x>.+?)\*\*\.",
+     r"Aapke khaate mein **\g<n>** ko **\g<a>** dene hain, \g<b> nahi. Maine kuch badla nahi. Agar koi kharid ya bhugtaan chhoot gaya hai, to bataiye (jaise **\g<n> ko \g<c> diye**). Agar ye pehle ka hisaab hai, to likhiye **\g<x>**."),
+    (rf"Your book shows \*\*(?P<n>.+?)\*\* owes you \*\*(?P<a>{A})\*\*, not (?P<b>{A})\. I haven't changed anything\. If a sale or payment is missing, tell me what happened \(for example \*\*Received (?P<c>{A}) from (?P=n)\*\*\)\. If it's money from before you started, say \*\*(?P<x>.+?)\*\*\.",
+     r"Aapke khaate mein **\g<n>** se **\g<a>** lene hain, \g<b> nahi. Maine kuch badla nahi. Agar koi bikri ya bhugtaan chhoot gaya hai, to bataiye (jaise **\g<n> ne \g<c> diye**). Agar ye pehle ka hisaab hai, to likhiye **\g<x>**."),
+    (r"I can't work out profit yet, because I don't know what your goods cost you\.",
+     "Munafa main abhi nahi nikaal sakta, kyunki mujhe nahi pata ki maal aapko kitne ka pada."),
+    (r"Nothing recorded (?P<p>today|yesterday|this week|last week|this month|last month) yet\. Record a sale like (?P<x>\*\*.+?\*\*) or an expense like (?P<y>\*\*.+?\*\*)\.",
+     lambda m: f"{_PERIOD[m['p']]} abhi kuch darj nahi hai. Bikri aise likhiye: {m['x']}, ya kharcha aise: {m['y']}."),
+    (rf"You (?P<v>spent|received) \*\*(?P<a>{A})\*\* on (?P<c>.+?) in \*\*(?P<p>.+?)\*\* \((?P<n>\d+) transactions?\)\.",
+     lambda m: f"**{m['p']}** mein {m['c']} " + (f"par **{m['a']}** kharch hue" if m["v"] == "spent" else f"se **{m['a']}** mile") + f" ({m['n']} transactions)."),
+    (r"Biggest payments for \*\*(?P<p>.+?)\*\*:", r"**\g<p>** ke sabse bade bhugtaan:"),
+    (r"Largest amounts received for \*\*(?P<p>.+?)\*\*:", r"**\g<p>** mein mili sabse badi rakam:"),
+    (rf"\*\*Removed (?P<n>.+?)\.\*\* Over the next (?P<k>\d+) days:", r"**\g<n> hata diya.** Agle \g<k> dinon mein:"),
+    (r"Current stock:", "Abhi ka stock:"),
+    (rf"Reorder when below: (?P<q>{N}) (?P<u>\S+)", r"Kab mangwana hai: \g<q> \g<u> se neeche"),
+    (r"Which customer should the reminder be for\?", "Reminder kis grahak ke liye banaun?"),
+    (r"What's the new (?P<w>customer|supplier)'s name\? For example (?P<x>\*\*.+?\*\*)\.(?P<r> A mobile number needs 10 digits\.)?",
+     lambda m: f"Naye {_WHO[m['w']]} ka naam kya hai? Jaise {m['x']}." + (" Mobile number 10 ankon ka hota hai." if m["r"] else "")),
+    (r"What do you count (?P<n>.+?) in: bags, cartons, tins, kg, pieces\? For example (?P<x>\*\*.+?\*\*)\.",
+     r"\g<n> kis unit mein ginte hain: bags, cartons, tins, kg, pieces? Jaise \g<x>."),
+    (r"How much was the (?P<c>.+?) expense\? For example (?P<x>\*\*.+?\*\*)\.", r"\g<c> ka kharcha kitna tha? Jaise \g<x>."),
+    (r"That's a question, so I haven't made an entry\. \*\*(?P<i>.+?)\*\*: (?P<q>\S+) (?P<u>\S+) in stock now\. To see whether you can afford it, tell me what it will cost, for example (?P<x>\*\*.+?\*\*)",
+     r"Ye sawaal lag raha hai, isliye maine entry nahi banayi. **\g<i>**: abhi \g<q> \g<u> stock mein hai. Kharid sakte hain ya nahi, ye dekhne ke liye bataiye ki kitna lagega, jaise \g<x>"),
+    (r"Yes\. Say \*\*Cancel (?P<e>\S+)\*\* \(use the entry number from Records → Entries\) or \*\*Undo the last entry\*\*\. I'll show what changes before anything is saved, and the old entry stays in your records, marked as cancelled\.",
+     r"Ji haan. Likhiye **Cancel \g<e>** (number Records → Entries mein milega) ya **last entry hatao**. Save karne se pehle main dikhaunga ki kya badlega, aur purani entry cancel ke nishaan ke saath aapke records mein rahegi."),
+    (rf"It stays above (?P<a>{A}) the whole time", r"Poore samay \g<a> se upar rahega"),
+    (rf"This counts from (?P<d>{D}), the last date in your statement\. Add a newer statement for a fresh forecast\.",
+     r"Ye andaaza \g<d> se hai, jo aapke statement ki aakhri tareekh hai. Naye andaaze ke liye naya statement jodiye."),
+    (rf"Your bank balance was \*\*(?P<a>{A})\*\* on (?P<d>{D}), the latest date in your statements\. That adds up the (?P<n>\d+) bank accounts in your statements\.",
+     r"\g<d> ko aapka bank balance **\g<a>** tha, jo aapke statements ki aakhri tareekh hai. Ismein aapke \g<n> bank accounts jude hain."),
+    (r"Your statement doesn't show a balance \(UPI app lists don't\), so I can't tell your bank balance or forecast it\. Add a bank statement to see that\.",
+     "Aapke statement mein balance nahi hai (UPI app ki list mein nahi hota), isliye main bank balance ya andaaza nahi bata sakta. Iske liye bank statement jodiye."),
+    (r"I can only delay regular money that shows up in your bank statement(?:: (?P<n>.+?)\.|, and I don't see any yet\.) For anyone else, try an amount, for example (?P<x>\*\*.+?\*\*)",
+     lambda m: "Main sirf wahi regular paise aage kar sakta hoon jo aapke bank statement mein dikhte hain"
+               + (f": {m['n']}." if m["n"] else ", aur abhi aise koi nahi dikhe.") + f" Baaki logon ke liye rakam likhiye, jaise {m['x']}"),
+    (r"What's the total for all of them\? For example (?P<x>\*\*.+?\*\*)", r"Sabka total kitna hai? Jaise \g<x>"),
+    (r"There's no entry to cancel yet\.", "Abhi cancel karne ke liye koi entry nahi hai."),
+    (r"I couldn't read any transactions in this file(?P<r> \(the dates or amounts aren't in a form I know\))?\. Please download the statement for a longer period, as CSV or Excel\.",
+     lambda m: "Is file mein koi transaction nahi mili" + (" (tareekh ya rakam us roop mein nahi hai jo main padh sakta hoon)" if m["r"] else "")
+               + ". Kripya lambe samay ka statement CSV ya Excel mein download kijiye."),
+]
+_PERIOD = {"today": "Aaj", "yesterday": "Kal", "this week": "Is hafte", "last week": "Pichhle hafte", "this month": "Is mahine", "last month": "Pichhle mahine"}
+
 # (pattern for one whole line, after any "- " bullet) → Hinglish. Order matters: specific first.
 RULES: list[tuple[str, Repl]] = [
     # ---- slips and saving -------------------------------------------------------------------
@@ -340,6 +454,7 @@ def _import_tail(rest: str) -> str:
 
 # the row notes in an import preview (app/importers/sheet.py)
 ROW_RULES: list[tuple[str, Repl]] = [
+    (r"(?P<x>.+) \(phone number not clear, so left out\)", lambda m: row_note(m["x"]) + " (phone number saaf nahi tha, isliye chhod diya)"),
     (r"already in your book", "aapke khaate mein pehle se hai"),
     (r"balance already matches", "balance pehle se sahi hai"),
     (r"repeated in this file", "file mein do baar hai"),
@@ -357,7 +472,7 @@ ROW_RULES: list[tuple[str, Repl]] = [
     (rf"you owe (?P<a>{A}) → (?P<b>{A})", r"inhe dena \g<a> → \g<b>"),
 ]
 
-_COMPILED = [(re.compile(p), r) for p, r in RULES]
+_COMPILED = [(re.compile(p), r) for p, r in [*MORE_RULES, *RULES]]
 _ROW_COMPILED = [(re.compile(p), r) for p, r in ROW_RULES]
 _BULLET = re.compile(r"^(\s*(?:[-•*]\s+|\d+\.\s+)?)(.*?)(\s*)$")
 

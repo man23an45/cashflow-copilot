@@ -9,7 +9,7 @@ from datetime import date
 from decimal import Decimal
 from typing import Any, Callable
 
-from app.engine.forecast import Change, find_recurring, forecast
+from app.engine.forecast import closing_balance, Change, find_recurring, forecast
 from app.engine.summary import inr, summarise
 from app.models import Transaction
 from app.store import TransactionStore
@@ -156,6 +156,9 @@ def _forecast_json(f) -> dict[str, Any]:
     }
 
 
+NO_BALANCE = ("Your statement doesn't show a balance (UPI app lists don't), so I can't tell your bank balance or "
+              "forecast it. Add a bank statement to see that.")
+
 LEDGER_TOOLS: list[dict[str, Any]] = [
     {"name": "get_stock",
      "description": "Current stock of one item (exact quantity, unit, reorder level, last movement), "
@@ -214,7 +217,7 @@ LEDGER_TOOLS: list[dict[str, Any]] = [
          "party": {"type": "string", "description": "Supplier or customer name."},
          "amount": {"type": "number", "description": "Rupees: payments, expenses, or a cash sale's total."},
          "method": {"type": "string", "enum": ["cash", "upi", "card", "bank"],
-                    "description": "How a cash sale was paid or an expense was paid from; default cash."},
+                    "description": "How it was paid. For payments, only if the user said so."},
          "category": {"type": "string", "description": "Expense category in the user's words, e.g. "
                                                        "electricity, rent, staff salary, transport, tea."},
          "kind": {"type": "string", "enum": ["customer", "supplier"], "description": "For add_party."},
@@ -225,6 +228,7 @@ LEDGER_TOOLS: list[dict[str, Any]] = [
          "reorder": {"type": "number", "description": "For add_item: reorder when stock falls below this."},
          "unit_note": {"type": "string", "description": "For add_item, e.g. '50 kg each'."},
          "rate": {"type": "number", "description": "Price per unit, only if the user gave one."},
+         "total": {"type": "number", "description": "Goods sold or received: total price for the lot, if the user gave that and not a rate."},
          "invoice": {"type": "string"}, "date": {"type": "string", "description": "YYYY-MM-DD; default today."}},
          "required": ["action"]}},
 ]
@@ -282,10 +286,12 @@ class ToolRunner:
                 "from": txs[0].date.isoformat(), "to": txs[-1].date.isoformat()}
 
     def get_cash_position(self) -> dict[str, Any]:
-        last = next((t for t in reversed(self._txs()) if t.balance is not None), None)
-        if last is None:
-            return {"error": "Statements have no balance column, so the cash position is unknown."}
-        return {"balance": _money(last.balance), "as_of": last.date.isoformat()}
+        with_bal = [t for t in self._txs() if t.balance is not None]
+        if not with_bal:
+            return {"error": NO_BALANCE}
+        out = {"balance": _money(closing_balance(with_bal)), "as_of": with_bal[-1].date.isoformat()}
+        n = len({t.account for t in with_bal})
+        return {**out, "accounts": n} if n > 1 else out
 
     def get_cashflow_summary(self, start_date: str | None = None,
                              end_date: str | None = None) -> dict[str, Any]:
@@ -344,6 +350,8 @@ class ToolRunner:
 
     def get_forecast(self, days: int = 30, min_balance: float | None = None,
                      conservative: bool = False) -> dict[str, Any]:
+        if closing_balance(self._txs()) is None:
+            return {"error": NO_BALANCE}
         f = forecast(self._txs(), days=int(days),
                      min_balance=Decimal(str(min_balance)) if min_balance is not None else None,
                      conservative=bool(conservative))
@@ -351,6 +359,8 @@ class ToolRunner:
 
     def run_what_if(self, changes: list[dict[str, Any]], days: int = 30) -> dict[str, Any]:
         txs = self._txs()
+        if closing_balance(txs) is None:
+            return {"error": NO_BALANCE}
         parsed = []
         for c in changes or []:
             parsed.append(Change(
@@ -431,20 +441,20 @@ class ToolRunner:
                       date: str | None = None, method: str | None = None,
                       category: str = "", kind: str = "", phone: str = "", direction: str = "owes_you",
                       entry: str = "", reason: str = "", reorder: float | None = None,
-                      unit_note: str = "") -> dict[str, Any]:
+                      unit_note: str = "", total: float | None = None) -> dict[str, Any]:
         from app.ledger import book as L
         b = self._book()
         if action in ("receive_goods", "sell_goods"):
             if quantity is None:
                 raise ValueError("How many? Please give the quantity.")
             fn = L.prepare_receive if action == "receive_goods" else L.prepare_sale
-            p = fn(b, item or "", quantity, party, unit, rate, date)
+            p = fn(b, item or "", quantity, party, unit, rate, date, total)
         elif action in ("payment_in", "payment_out"):
             if amount is None:
                 raise ValueError("How much was paid? Please give the amount in rupees.")
             if not party:
                 raise ValueError("Who was the payment " + ("from?" if action == "payment_in" else "to?"))
-            p = L.prepare_payment(b, party, amount, "in" if action == "payment_in" else "out", invoice, date)
+            p = L.prepare_payment(b, party, amount, "in" if action == "payment_in" else "out", invoice, date, method)
         elif action == "cash_sale":
             p = L.prepare_cash_sale(b, amount, item or "", quantity, unit, rate, method or "cash", party, date)
         elif action == "add_item":

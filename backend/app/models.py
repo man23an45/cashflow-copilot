@@ -20,6 +20,7 @@ class Transaction:
     reference: str = ""
     source: str = ""
     category: str = "Uncategorised"
+    account: int = 0                 # statements of one bank account share a number (app/store.py)
     direction: str = field(init=False)
 
     def __post_init__(self) -> None:

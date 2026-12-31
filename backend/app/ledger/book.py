@@ -17,10 +17,12 @@ import os
 import re
 from datetime import date, datetime, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal
+from difflib import SequenceMatcher
 from typing import Literal
 
 from pydantic import BaseModel, Field, field_validator
 
+from app.clock import today as _today
 from app.engine.summary import inr
 
 
@@ -223,13 +225,42 @@ def find_item(book: Book, text: str) -> Item:
     raise LedgerError(f"I couldn't find an item called “{text}”. " + _item_list(book))
 
 
-def items_in_text(book: Book, text: str) -> list[Item]:
+def item_mentions(book: Book, text: str) -> list[tuple[int, int, list[Item]]]:
+    """Each place an item is named: (start, end, the items it could mean).
+
+    A full name wins over a nickname inside it ("Mustard oil" is not "oil"), and a nickname
+    shared by several items is returned with all of them so the caller can ask which one."""
     t = text.lower()
-    found = []
+    full: list[tuple[int, int, Item]] = []
+    nick: list[tuple[int, int, Item]] = []
     for i in book.items:
-        names = [i.name.lower()] + [a.lower() for a in i.aliases]
-        if any(re.search(rf"\b{re.escape(n)}\b", t) for n in names):
-            found.append(i)
+        for m in re.finditer(rf"(?<!\w){re.escape(i.name.lower())}(?!\w)", t):
+            full.append((*m.span(), i))
+        for a in i.aliases:
+            for m in re.finditer(rf"(?<!\w){re.escape(a.lower())}(?!\w)", t):
+                nick.append((*m.span(), i))
+    full = [f for f in full if not any(g is not f and g[0] <= f[0] and f[1] <= g[1] and g[1] - g[0] > f[1] - f[0]
+                                       for g in full)]
+    out: dict[tuple[int, int], list[Item]] = {}
+    for a, b, i in full:
+        out.setdefault((a, b), []).append(i)
+    for a, b, i in nick:
+        if any(a < y and x < b for x, y, _ in full):
+            continue
+        group = out.setdefault((a, b), [])
+        for k in [i, *(o for o in book.items if re.search(rf"\b{re.escape(t[a:b])}\b", o.name.lower()))]:
+            if k not in group:
+                group.append(k)
+    return [(a, b, g) for (a, b), g in sorted(out.items(), key=lambda kv: kv[0])]
+
+
+def items_in_text(book: Book, text: str) -> list[Item]:
+    """Items named in the text, in the order they are mentioned."""
+    found: list[Item] = []
+    for _, _, group in item_mentions(book, text):
+        for i in group:
+            if i not in found:
+                found.append(i)
     return found
 
 
@@ -243,8 +274,11 @@ def find_party(book: Book, text: str, kind: str | None = None) -> Party:
     exact = [p for p in pool if p.name.lower() == t]
     if exact:
         return exact[0]
-    hits = [p for p in pool if t and (t in p.name.lower() or p.name.lower() in t
-                                      or p.name.lower().split()[0] == t.split()[0])]
+    # A first name alone ("Sharma") is enough; a different full name ("Gupta Traders") is someone else.
+    hits = [p for p in pool if t and (re.search(rf"\b{re.escape(t)}", p.name.lower())
+                                      or re.search(rf"\b{re.escape(p.name.lower())}\b", t))]
+    if not hits and len(t) > 5:                 # a small slip of the finger in a full name
+        hits = [p for p in pool if " " in t and SequenceMatcher(None, t, p.name.lower()).ratio() >= 0.88]
     if len(hits) == 1:
         return hits[0]
     who = {"customer": "customer", "supplier": "supplier", None: "customer or supplier"}[kind]
@@ -254,14 +288,52 @@ def find_party(book: Book, text: str, kind: str | None = None) -> Party:
     if other:
         raise LedgerError(f"{other[0].name} is a {other[0].kind}, not a {who}.")
     names = ", ".join(p.name for p in pool)
+    near = next((p.name for p in pool if t and SequenceMatcher(None, t.split()[0], p.name.lower().split()[0]).ratio() >= 0.75
+                 and t.split()[0] != p.name.lower().split()[0]), None)
+    if near:
+        raise LedgerError(f"I couldn't find a {who} called “{text}”. Did you mean {near}? "
+                          f"If {text.strip()} is new, say “Add {kind or 'customer'} {text.strip()}” first.")
     hint = f" If {text.strip()} is new, say “Add {kind or 'customer'} {text.strip()}” first." if text.strip() else ""
     raise LedgerError(f"I couldn't find a {who} called “{text}”. I know: {names}.{hint}")
 
 
-def parties_in_text(book: Book, text: str) -> list[Party]:
+# Words that make "Gupta Traders" a different business from "Gupta Kirana".
+_BUSINESS = (r"traders?|stores?|sweets?|kirana|electricals?|electronics|agenc(?:y|ies)|enterprises?|brothers|bros|marts?|"
+             r"supermart|provisions?|general|trading|wholesalers?|foods?|medicals?|hardware|bakery|dairy|co|company|"
+             r"sons|textiles?|garments?|agro|industries|bhandar|emporium|supermarket")
+
+
+def party_mentions(book: Book, text: str) -> list[tuple[int, int, list[Party]]]:
+    """Each place a party is named: (start, end, who it could mean). Full names win over first names."""
     t = text.lower()
-    return [p for p in book.parties if p.name.lower() in t
-            or re.search(rf"\b{re.escape(p.name.lower().split()[0])}\b", t)]
+    full: list[tuple[int, int, Party]] = []
+    for p in book.parties:
+        for m in re.finditer(rf"(?<!\w){re.escape(p.name.lower())}(?!\w)", t):
+            full.append((*m.span(), p))
+    full = [f for f in full if not any(g is not f and g[0] <= f[0] and f[1] <= g[1] and g[1] - g[0] > f[1] - f[0]
+                                       for g in full)]
+    out: dict[tuple[int, int], list[Party]] = {}
+    for a, b, p in full:
+        out.setdefault((a, b), []).append(p)
+    for p in book.parties:
+        words = p.name.lower().split()
+        for m in re.finditer(rf"(?<!\w){re.escape(words[0])}(?!\w)", t):
+            if any(m.start() < y and x < m.end() for x, y, _ in full):
+                continue
+            nxt = re.match(rf"\s+({_BUSINESS})\b", t[m.end():])
+            if nxt and nxt.group(1) not in words and SequenceMatcher(None, " ".join(words), words[0] + " " + nxt.group(1)).ratio() < 0.88:
+                continue                          # "Gupta Traders" is not Gupta Kirana
+            out.setdefault(m.span(), []).append(p)
+    return [(a, b, g) for (a, b), g in sorted(out.items(), key=lambda kv: kv[0])]
+
+
+def parties_in_text(book: Book, text: str) -> list[Party]:
+    found: list[Party] = []
+    for _, _, group in party_mentions(book, text):
+        for p in group:
+            if p not in found:
+                found.append(p)
+    return found
 
 
 # ---------------------------------------------------------------- reads --
@@ -320,7 +392,7 @@ def outstanding(book: Book, inv: Invoice) -> Decimal:
 
 def open_invoices(book: Book, kind: str = "sale", party: str | None = None,
                   as_of: date | None = None) -> list[dict]:
-    as_of = as_of or date.today()
+    as_of = as_of or _today()
     rows = []
     for inv in sorted(book.invoices, key=lambda i: (i.due, i.id)):
         if inv.kind != kind or (party and inv.party != party):
@@ -362,7 +434,7 @@ def balances_summary(book: Book, as_of: date | None = None) -> dict:
 
 def follow_ups(book: Book, as_of: date | None = None) -> list[dict]:
     """Collections help: who to chase today, most overdue and largest first."""
-    as_of = as_of or date.today()
+    as_of = as_of or _today()
     rows = [r for r in open_invoices(book, "sale", as_of=as_of) if r["days_overdue"] > 0
             or date.fromisoformat(r["due"]) <= as_of + timedelta(days=2)]
     return sorted(rows, key=lambda r: (-r["days_overdue"], -Decimal(r["outstanding"]["value"])))
@@ -422,7 +494,7 @@ def _secret() -> bytes:
 
 
 def _sign(p: Pending) -> str:
-    body = json.dumps({"id": p.id, "action": p.action, "data": p.data, "fp": p.fingerprint},
+    body = json.dumps({"id": p.id, "action": p.action, "data": p.data, "fp": p.fingerprint, "summary": p.summary},
                       sort_keys=True, default=str)
     return hmac.new(_secret(), body.encode(), hashlib.sha256).hexdigest()
 
@@ -471,15 +543,31 @@ def _amount(value) -> Decimal:
 
 def _on(d: str | date | None) -> date:
     if d is None or d == "":
-        return date.today()
+        return _today()
     day = d if isinstance(d, date) else date.fromisoformat(str(d))
-    if day > date.today() + timedelta(days=1):
+    if day > _today() + timedelta(days=1):
         raise LedgerError("That date is in the future. Entries record what has already happened.")
     return day
 
 
+def _bill(q: Decimal, rate, total, data: dict, unit: str) -> str | None:
+    """The bill line for goods with a price: a rate for each, or one total for the lot."""
+    if rate not in (None, ""):
+        r = _amount(rate)
+        data["rate"] = str(r)
+        return f"{_num(q)} × {inr(r)} = {inr(_q(q * r))}"
+    if total not in (None, ""):
+        a = _amount(total)
+        if _q(a / q) * q == a:                    # the total is a round rate: keep the rate too
+            data["rate"] = str(_q(a / q))
+            return f"{_num(q)} × {inr(a / q)} = {inr(a)}"
+        data["total"] = str(a)
+        return f"{inr(a)} for {_num(q)} {unit}"
+    return None
+
+
 def prepare_receive(book: Book, item: str, qty, supplier: str = "", unit: str | None = None,
-                    rate=None, on: str | date | None = None) -> Pending:
+                    rate=None, on: str | date | None = None, total=None) -> Pending:
     if not item.strip() and supplier:
         sup = find_party(book, supplier, "supplier")
         supplied = sorted({m.sku for m in book.movements if m.type == "received" and m.party == sup.name})
@@ -499,16 +587,16 @@ def prepare_receive(book: Book, item: str, qty, supplier: str = "", unit: str | 
              f"Date: {day:%d %b %Y}",
              f"Stock after saving: {_num(now)} → {_num(now + q)} {it.unit}"]
     data = {"sku": it.sku, "qty": str(q), "party": sup.name if sup else "", "date": day.isoformat()}
-    if rate not in (None, ""):
-        r = _amount(rate)
-        total = _q(q * r)
-        lines.append(f"Purchase bill: {_num(q)} × {inr(r)} = {inr(total)} (due in 15 days)")
-        data["rate"] = str(r)
+    if (bill := _bill(q, rate, total, data, it.unit)):
+        if not sup:
+            raise LedgerError("Which supplier was this from? I need the name to keep the bill, for example "
+                              "“Bought 20 bags of sugar from Shree Sugar Co at ₹1,800 each”.")
+        lines.append(f"Purchase bill: {bill} (due in 15 days)")
     return _pending("receive_goods", lines, data)
 
 
 def prepare_sale(book: Book, item: str, qty, customer: str = "", unit: str | None = None,
-                 rate=None, on: str | date | None = None) -> Pending:
+                 rate=None, on: str | date | None = None, total=None) -> Pending:
     it = find_item(book, item)
     cust = find_party(book, customer, "customer") if customer else None
     q = _qty(qty, it, unit)
@@ -524,13 +612,10 @@ def prepare_sale(book: Book, item: str, qty, customer: str = "", unit: str | Non
     if now - q < it.reorder_level:
         lines.append(f"⚠ This takes {it.name} below its reorder level of {_num(it.reorder_level)}")
     data = {"sku": it.sku, "qty": str(q), "party": cust.name if cust else "", "date": day.isoformat()}
-    if rate not in (None, ""):
+    if (bill := _bill(q, rate, total, data, it.unit)):
         if not cust:
             raise LedgerError("To raise an invoice, tell me which customer bought it.")
-        r = _amount(rate)
-        total = _q(q * r)
-        lines.append(f"Sales invoice: {_num(q)} × {inr(r)} = {inr(total)} (due in 15 days)")
-        data["rate"] = str(r)
+        lines.append(f"Sales invoice: {bill} (due in 15 days)")
     return _pending("sell_goods", lines, data)
 
 
@@ -570,7 +655,7 @@ def _allocate(book: Book, party: Party, amount: Decimal, invoice: str | None) ->
 
 
 def prepare_payment(book: Book, party: str, amount, direction: str, invoice: str | None = None,
-                    on: str | date | None = None) -> Pending:
+                    on: str | date | None = None, method: str | None = None) -> Pending:
     kind = "customer" if direction == "in" else "supplier"
     p = find_party(book, party, kind)
     a = _amount(amount)
@@ -585,6 +670,10 @@ def prepare_payment(book: Book, party: str, amount, direction: str, invoice: str
              f"{'They owe you' if kind == 'customer' else 'You owe them'} after saving: "
              f"{inr(before)} → {inr(before - a)}"]
     data = {"party": p.name, "amount": str(a), "allocations": allocs, "date": day.isoformat()}
+    if method:                                    # only when the owner said how it was paid
+        m = _method(method)
+        lines.insert(2, f"Paid by: {METHOD_WORD[m]}")
+        data["method"] = m
     return _pending("payment_in" if direction == "in" else "payment_out", lines, data)
 
 
@@ -698,7 +787,7 @@ def prepare_expense(book: Book, amount, category: str = "", paid_from: str | Non
 
 def _period(period: str | None, start: date | None = None, end: date | None = None,
             today: date | None = None) -> tuple[date, date, str]:
-    today = today or date.today()
+    today = today or _today()
     p = (period or "").lower().replace(" ", "_")
     if start and end:
         return start, end, f"{start:%d %b} to {end:%d %b %Y}"
@@ -782,6 +871,7 @@ def _clean_name(name: str) -> str:
     n = re.sub(r"\s+", " ", (name or "").strip(" .,'\"")).strip()
     if not n:
         raise LedgerError("What's their name?")
+    n = "".join(ch for ch in n if ch.isprintable())
     if len(n) > 60:
         raise LedgerError("That name is too long. Please use a shorter name.")
     return n if any(ch.isupper() for ch in n) else n.title()
@@ -791,8 +881,12 @@ def _phone(phone: str | None) -> str:
     digits = re.sub(r"\D", "", phone or "")
     if not digits:
         return ""
-    if len(digits) == 12 and digits.startswith("91"):
+    if len(digits) == 14 and digits.startswith("0091"):
+        digits = digits[4:]
+    elif len(digits) == 12 and digits.startswith("91"):
         digits = digits[2:]
+    elif len(digits) == 11 and digits.startswith("0"):
+        digits = digits[1:]
     if len(digits) != 10 or digits[0] not in "6789":
         raise LedgerError("That phone number doesn't look right. Please give a 10-digit mobile number.")
     return digits
@@ -816,7 +910,7 @@ def prepare_add_party(book: Book, name: str, kind: str, phone: str | None = "") 
         raise LedgerError(f"You already have {have.name} as a {have.kind}.")
     ph = _phone(phone)
     lines = [f"New {kind}: {nm}", f"Phone: {ph}" if ph else "Phone: not given (add it later for WhatsApp reminders)"]
-    return _pending("add_party", lines, {"name": nm, "kind": kind, "phone": ph, "date": date.today().isoformat()},
+    return _pending("add_party", lines, {"name": nm, "kind": kind, "phone": ph, "date": _today().isoformat()},
                     headline=f"Added {kind} {nm}")
 
 
@@ -831,8 +925,10 @@ def prepare_opening_due(book: Book, party: str, amount, direction: str = "owes_y
     p = _known(book, party) if party.strip() else None
     if p is None and party.strip():
         try:
-            p = find_party(book, party, kind)
-        except LedgerError:
+            p = find_party(book, party)
+        except LedgerError as exc:
+            if str(exc).startswith("Which "):     # two could match: ask, never guess
+                raise
             p = None
     new_party = None
     if p is None:
@@ -876,7 +972,7 @@ def prepare_correction(book: Book, entry_id: str, reason: str = "") -> Pending:
         raise LedgerError(f"{e.id} was already cancelled by {by}.")
     cur = effective(book)
     after = book.model_copy(deep=True)
-    after.reversals.append(Reversal(id="E9999", reverses=e.id, date=date.today()))
+    after.reversals.append(Reversal(id="E9999", reverses=e.id, date=_today()))
     after = effective(after)
     # nothing may depend on what is being cancelled
     for p in cur.payments:
@@ -924,7 +1020,7 @@ def prepare_correction(book: Book, entry_id: str, reason: str = "") -> Pending:
         lines.append(f"Reason: {reason.strip()[:80]}")
     lines.append(f"{e.id} stays in your records, marked as cancelled. Nothing is deleted.")
     return _pending("correction", lines, {"reverses": e.id, "reason": reason.strip()[:80],
-                                          "date": date.today().isoformat()},
+                                          "date": _today().isoformat()},
                     headline=f"Cancelled {e.id}")
 
 
@@ -1030,10 +1126,14 @@ def prepare_import(book: Book, kind: str, rows: list[dict], filename: str = "",
                 f"Updated balances from {filename[:40] or 'a file'}: {len(updates)} changed, {len(rows)} new" if updates
                 else f"Imported {len(rows)} {what}" + (f" from {filename[:40]}" if filename else ""))
     return _pending("import_rows", lines, {"kind": kind, "rows": rows, "updates": updates, "file": filename[:80],
-                                          "date": date.today().isoformat()}, headline=headline)
+                                          "date": _today().isoformat()}, headline=headline)
 
 
 DUPLICATE_WINDOW = timedelta(minutes=10)
+
+
+def _goods_total(d: dict) -> Decimal:
+    return _q(Decimal(d["total"])) if d.get("total") else _q(Decimal(d["qty"]) * Decimal(d["rate"]))
 
 
 def commit(book: Book, pending: Pending, now: datetime | None = None) -> tuple[Book, LogEntry]:
@@ -1045,7 +1145,10 @@ def commit(book: Book, pending: Pending, now: datetime | None = None) -> tuple[B
         raise LedgerError(why)
     if any(e.pending_id == pending.id for e in book.log):
         raise LedgerError("Already saved: this entry was confirmed once. Not saved again.")
+    gone = reversed_by(book)
     for e in reversed(book.log):
+        if e.id in gone:
+            continue                              # cancelled, so recording it again is right
         at = datetime.fromisoformat(e.at)
         if now - at > DUPLICATE_WINDOW:
             break
@@ -1066,19 +1169,19 @@ def commit(book: Book, pending: Pending, now: datetime | None = None) -> tuple[B
             raise LedgerError("That item no longer exists.")
         new.movements.append(Movement(id=entry_id, date=day, type="received", sku=it.sku,
                                       qty=Decimal(d["qty"]), party=d["party"]))
-        if d.get("rate"):
+        if d.get("rate") or d.get("total"):
             new.invoices.append(Invoice(id=f"BILL-{entry_id}", kind="purchase", party=d["party"],
                                         date=day, due=day + timedelta(days=15),
-                                        amount=_q(Decimal(d["qty"]) * Decimal(d["rate"]))))
+                                        amount=_goods_total(d)))
     elif pending.action == "sell_goods":
         if Decimal(d["qty"]) > stock_of(view, d["sku"]):
             raise LedgerError("Not enough stock any more. Please check and try again.")
         new.movements.append(Movement(id=entry_id, date=day, type="sold", sku=d["sku"],
                                       qty=Decimal(d["qty"]), party=d["party"]))
-        if d.get("rate"):
+        if d.get("rate") or d.get("total"):
             new.invoices.append(Invoice(id=f"INV-{entry_id}", kind="sale", party=d["party"],
                                         date=day, due=day + timedelta(days=15),
-                                        amount=_q(Decimal(d["qty"]) * Decimal(d["rate"]))))
+                                        amount=_goods_total(d)))
     elif pending.action == "cash_sale":
         if d.get("sku"):
             if Decimal(d["qty"]) > stock_of(view, d["sku"]):
@@ -1164,6 +1267,7 @@ def commit(book: Book, pending: Pending, now: datetime | None = None) -> tuple[B
         new.payments.append(Payment(id=entry_id, date=day, party=d["party"],
                                     direction="in" if pending.action == "payment_in" else "out",
                                     amount=Decimal(d["amount"]),
+                                    note=f"By {METHOD_WORD[d['method']]}" if d.get("method") else "",
                                     allocations=[Allocation(**a) for a in d["allocations"]]))
     entry = LogEntry(id=entry_id, at=now.isoformat(), action=pending.action, summary=pending.summary,
                      fingerprint=pending.fingerprint, pending_id=pending.id)

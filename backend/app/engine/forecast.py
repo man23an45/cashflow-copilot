@@ -185,6 +185,12 @@ def _match(item: RecurringItem, name: str) -> bool:
     return n in item.name.lower() or n in item.category.lower() or n in item.key.lower()
 
 
+def closing_balance(txs: list[Transaction]) -> Decimal | None:
+    """The latest balance, added up over bank accounts; None when no statement shows a balance."""
+    last = {t.account: t.balance for t in sorted(txs, key=lambda t: t.date) if t.balance is not None}
+    return sum(last.values(), Decimal("0")) if last else None
+
+
 def forecast(txs: list[Transaction], days: int = 30, min_balance: Decimal | None = None,
              conservative: bool = False, changes: list[Change] | None = None,
              recurring: list[RecurringItem] | None = None) -> Forecast:
@@ -195,7 +201,7 @@ def forecast(txs: list[Transaction], days: int = 30, min_balance: Decimal | None
     txs = sorted(txs, key=lambda t: t.date)
     as_of = txs[-1].date
     end = as_of + timedelta(days=days)
-    last_bal = next((t.balance for t in reversed(txs) if t.balance is not None), None)
+    last_bal = closing_balance(txs)
     start = last_bal if last_bal is not None else sum((t.amount for t in txs), Decimal("0"))
 
     items = list(recurring if recurring is not None else find_recurring(txs))

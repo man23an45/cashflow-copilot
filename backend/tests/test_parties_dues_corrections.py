@@ -38,8 +38,8 @@ def save(book, p, n=1):
     ("Ramesh owes me 8,000", "Ramesh", "8000.00", "customer", True),
     ("Add ₹8,000 old dues for Ramesh", "Ramesh", "8000.00", "customer", True),
     ("Ramesh se 8000 lene hain", "Ramesh", "8000.00", "customer", True),
-    ("I owe Patel Traders 12,000", "Patel Traders", "12000.00", "supplier", False),
-    ("Patel Traders ka 12000 dena hai", "Patel Traders", "12000.00", "supplier", False),
+    ("I owe Mehta Agro 12,000", "Mehta Agro", "12000.00", "supplier", False),
+    ("Mehta Agro ka 12000 dena hai", "Mehta Agro", "12000.00", "supplier", False),
     ("Add ₹5,000 old dues for Sharma Stores", "Sharma Stores", "5000.00", "customer", False),
 ])
 def test_old_dues_make_a_slip(book, q, party, amount, kind, new):

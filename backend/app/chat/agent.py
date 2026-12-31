@@ -21,6 +21,7 @@ from datetime import date
 from typing import Any
 
 from app import config
+from app.clock import today as _today
 from app.chat.tools import TOOL_SCHEMAS, ToolRunner
 from app.store import TransactionStore
 
@@ -85,7 +86,7 @@ def reply_language(lang: str):
 
 
 def system_prompt() -> str:
-    text = SYSTEM_PROMPT.format(today=date.today().isoformat())
+    text = SYSTEM_PROMPT.format(today=_today().isoformat())
     return text + HINGLISH_RULE if _LANG.get() == "hinglish" else text
 
 

@@ -24,6 +24,7 @@ from app import config
 from app.chat.agent import Provider, answer, make_provider, reply_language
 from app.brief import morning_brief
 from app.chat.hinglish_out import row_note, to_hinglish
+from app.importers.csv_importer import decode as decode_text
 from app.chat.miss import shape
 from app.chat.rules import RulesProvider
 from app.chat.tools import ToolRunner
@@ -142,15 +143,6 @@ class FeedbackIn(BaseModel):
     business_id: str | None = None
 
 
-def _decode(raw: bytes) -> str:
-    for enc in ("utf-8-sig", "cp1252"):
-        try:
-            return raw.decode(enc)
-        except UnicodeDecodeError:
-            continue
-    return raw.decode("latin-1")
-
-
 def _looks_like_upi_app(text: str) -> bool:
     lines = [ln for ln in text.splitlines()[1:] if ln.strip()]
     hits = sum(1 for ln in lines if re.search(r"(?i)\b(paid to|received from)\b", ln))
@@ -163,6 +155,10 @@ def _parse_text(name: str, text: str) -> dict[str, Any]:
     except ValueError as exc:
         raise HTTPException(422, str(exc)) from exc
     txs = result.transactions
+    if not txs:
+        raise HTTPException(422, "I couldn't read any transactions in this file"
+                            + (" (the dates or amounts aren't in a form I know)" if result.skipped_rows else "")
+                            + ". Please download the statement for a longer period, as CSV or Excel.")
     return {
         "name": name, "text": text,
         "imported": len(txs), "skipped_rows": result.skipped_rows,

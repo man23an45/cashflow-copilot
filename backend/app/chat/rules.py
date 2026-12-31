@@ -13,6 +13,7 @@ from decimal import Decimal
 from typing import Any
 
 from app.chat.agent import Provider, Reply
+from app.clock import today as _today
 
 MONTHS = {m.lower(): i for i, m in enumerate(calendar.month_name) if m}
 MONTHS.update({m.lower(): i for i, m in enumerate(calendar.month_abbr) if m})
@@ -101,12 +102,14 @@ HELP = (
 
 def _amount(text: str) -> Decimal | None:
     """'₹1.5 lakh' -> 150000, '2L' -> 200000, '50k' -> 50000, '1,20,000' -> 120000."""
-    m = re.search(r"(?:₹|rs\.?|inr)?\s*(\d[\d,]*(?:\.\d+)?)\s*(lakhs?|lacs?|l\b|k\b|thousand|cr\b|crores?)?",
-                  text, re.IGNORECASE)
-    if not m:
+    found = list(re.finditer(r"(₹|rs\.?|inr)?\s*(\d[\d,]*(?:\.\d+)?)\s*(lakhs?|lacs?|l\b|k\b|thousand|cr\b|crores?)?",
+                             text, re.IGNORECASE))
+    if not found:
         return None
-    n = Decimal(m.group(1).replace(",", ""))
-    unit = (m.group(2) or "").lower()
+    m = next((x for x in found if x.group(1) or x.group(3)), None) or \
+        max(found, key=lambda x: Decimal(x.group(2).replace(",", "")))
+    n = Decimal(m.group(2).replace(",", ""))
+    unit = (m.group(3) or "").lower()
     if unit.startswith(("lakh", "lac")) or unit == "l":
         n *= 100000
     elif unit in ("k", "thousand"):
@@ -137,9 +140,11 @@ class RulesProvider(Provider):
 
     def respond(self, history: list[dict[str, str]]) -> Reply:
         from app.chat.hinglish import normalise
+        from app.chat.reading import drop_remark
         from app.chat.ledger_rules import GREETING, OUT_OF_SCOPE, REDIRECT, ledger_help, ledger_reply
 
-        q = normalise(history[-1]["content"].strip())        # Hinglish → the English the rules know
+        said = drop_remark(history[-1]["content"].strip())
+        q = normalise(said)                                  # Hinglish → the English the rules know
         t = q.lower()
         calls: list[dict[str, Any]] = []
         book = self.tools.store.book
@@ -149,7 +154,7 @@ class RulesProvider(Provider):
             return Reply("Namaste! " + (ledger_help(book) if book is not None else HELP), calls)
         if book is not None:
             try:
-                r = ledger_reply(self, q)
+                r = ledger_reply(self, q, said)
             except ValueError as exc:
                 return Reply(str(exc), calls, confident=False)
             if r is not None:
@@ -233,8 +238,9 @@ class RulesProvider(Provider):
         if "error" in out:
             return Reply(out["error"], calls)
         d = date.fromisoformat(out["as_of"])
+        both = (f" That adds up the {out['accounts']} bank accounts in your statements." if out.get("accounts") else "")
         return Reply(f"Your bank balance was **{out['balance']['display']}** on {d:%d %b %Y}, "
-                     "the latest date in your statements.", calls)
+                     "the latest date in your statements." + both, calls)
 
     def _summary(self, start, end, label, calls) -> Reply:
         args = {k: v for k, v in (("start_date", start), ("end_date", end)) if v}
@@ -334,6 +340,7 @@ class RulesProvider(Provider):
             return Reply(out["error"], calls)
         until = date.fromisoformat(out["until"])
         low = date.fromisoformat(out["lowest_on"])
+        old = _today() - date.fromisoformat(out["as_of"])
         lines = [f"Over the next {days} days (to {until:%d %b %Y}) your balance is projected to go from "
                  f"{out['start_balance']['display']} to **{out['end_balance']['display']}**.",
                  f"- Lowest point: **{out['lowest_balance']['display']}** around {low:%d %b}"]
@@ -345,16 +352,30 @@ class RulesProvider(Provider):
                 lines.append(f"- It stays above {out['min_balance_alert']['display']} the whole time")
         lines.append(f"- Regular payments due: {out['recurring_out']['display']}; regular money expected: "
                      f"{out['recurring_in']['display']}")
+        if old.days > 7:
+            lines.append(f"- This counts from {date.fromisoformat(out['as_of']):%d %b %Y}, the last date in your statement. "
+                         "Add a newer statement for a fresh forecast.")
         lines.append("Estimate: " + out["assumptions"][2].rstrip(".").lower() +
                      "; recurring items on their usual dates.")
         return Reply("\n".join(lines), calls)
 
     def _what_if(self, t: str, last: date, calls) -> Reply:
         rec = self.tools.get_recurring_items()
-        names = [i["name"] for i in rec.get("items", [])]
+        # "what if Sharma pays late" is about money coming in, never about an employee's salary
+        pays_late = re.search(r"\bpays?\b|\bpaying\b|\bpayment\b", t) and re.search(r"\blate\b|delay", t) \
+            and not re.search(r"\b(i|we)\s+(pay|delay)", t)
+        names = [i["name"] for i in rec.get("items", [])
+                 if not (pays_late and i.get("direction") == "outflow")
+                 and (i.get("category") != "Salaries & wages" or re.search(r"salar|wage|staff", t))]
         target = next((n for n in names
-                       if any(w in t for w in n.lower().split() if len(w) > 3 and w not in
+                       if any(re.search(rf"\b{re.escape(w)}\b", t) for w in n.lower().split() if len(w) > 3 and w not in
                               {"salary", "payment", "challan"})), None)
+        if target is None and pays_late and not re.search(r"\b(rent|gst|emi|salar\w*|wages?|electric\w*)\b", t):
+            regular = [i["name"] for i in rec.get("items", []) if i.get("direction") == "inflow"]
+            return Reply("I can only delay regular money that shows up in your bank statement"
+                         + (f": {', '.join(regular[:5])}." if regular else ", and I don't see any yet.")
+                         + " For anyone else, try an amount, for example **what if I receive ₹20,000 on 10 Dec?**", calls,
+                         confident=False)
         if target is None:
             for pattern, category in CATEGORY_WORDS:
                 if re.search(pattern, t) and any(i["category"] == category for i in rec.get("items", [])):
@@ -372,6 +393,10 @@ class RulesProvider(Provider):
         else:
             cleaned = re.sub(r"\d+\s*(days?|weeks?)", "", t)
             cleaned = re.sub(r"\b(on|by)\s+\d{1,2}(st|nd|rd|th)?\s+[a-z]{3,9}", "", cleaned)
+            cleaned = re.sub(r"\b\d{1,2}(st|nd|rd|th)?\s+(" + "|".join(MONTHS) + r")\b", "", cleaned)
+            if re.search(r"\beach\b", cleaned) and len(re.findall(r"\d[\d,]*", cleaned)) > 1:
+                return Reply("What's the total for all of them? For example **Can I afford to pay ₹1,50,000 next week?**", calls,
+                             confident=False)
             amt = _amount(cleaned)
             if amt is None:
                 return Reply("Tell me what to change, for example: **what if Acme pays 15 days late?**, "
@@ -383,10 +408,14 @@ class RulesProvider(Provider):
                      "receipt" if incoming else "payment")
             changes.append({"kind": "one_off", "name": "Planned " + label,
                             "amount": float(amt if incoming else -amt), "date": when.isoformat()})
-        out = self._run("run_what_if", {"changes": changes, "days": 30}, calls)
+        # look far enough ahead to include the planned day (statements may end weeks before it)
+        days = 30
+        if changes[0].get("date"):
+            days = min(366, max(30, (date.fromisoformat(changes[0]["date"]) - last).days + 7))
+        out = self._run("run_what_if", {"changes": changes, "days": days}, calls)
         if "error" in out:
-            return Reply(out["error"] + " Ask **what are my recurring payments?** to see the names I use.",
-                         calls, confident=False)
+            hint = "" if "balance" in out["error"] else " Ask **what are my recurring payments?** to see the names I use."
+            return Reply(out["error"] + hint, calls, confident=False)
         s = out["scenario"]
         low = date.fromisoformat(s["lowest_on"])
         what = s["assumptions"][-1]
@@ -400,7 +429,7 @@ class RulesProvider(Provider):
                            "Whether that's comfortable depends on the cash buffer you want to keep. ")
         return Reply(
             verdict +
-            f"**{what}.** Over the next 30 days:\n"
+            f"**{what}.** Over the next {days} days:\n"
             f"- Lowest balance: **{s['lowest_balance']['display']}** around {low:%d %b} "
             f"(normally {out['baseline']['lowest_balance']['display']})\n"
             f"- Balance on {date.fromisoformat(s['until']):%d %b}: {s['end_balance']['display']} "

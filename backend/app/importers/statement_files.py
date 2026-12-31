@@ -22,7 +22,7 @@ import re
 from datetime import date, datetime
 from decimal import Decimal
 
-from app.importers.csv_importer import _is_header, parse_amount, parse_date
+from app.importers.csv_importer import _is_header, decode, parse_amount, parse_date
 
 MAX_BYTES = 5_000_000
 AMOUNT = r"[-+]?(?:₹|rs\.?|inr)?\s*\d{1,3}(?:,\d{2,3})*(?:\.\d{1,2})|[-+]?(?:₹|rs\.?|inr)?\s*\d+\.\d{1,2}"
@@ -41,23 +41,22 @@ def _csv(rows: list[list]) -> str:
     return buf.getvalue()
 
 
-def _decode(raw: bytes) -> str:
-    for enc in ("utf-8-sig", "cp1252", "latin-1"):
-        try:
-            return raw.decode(enc)
-        except UnicodeDecodeError:
-            continue
-    return raw.decode("utf-8", errors="replace")
-
-
 def _xlsx_rows(raw: bytes) -> list[list]:
     from openpyxl import load_workbook
     try:
         wb = load_workbook(io.BytesIO(raw), read_only=True, data_only=True)
     except Exception as exc:  # noqa: BLE001
         raise StatementFileError("I couldn't open that Excel file. Download it again, or save it as .xlsx or .csv.") from exc
+    sheets = [_sheet_rows(ws) for ws in wb.worksheets[:10]]
+    for rows in sheets:                    # a cover sheet may come first: use the one with a heading row
+        if any(_is_header(["" if c is None else str(c) for c in r]) for r in rows[:40]):
+            return rows
+    return sheets[0]
+
+
+def _sheet_rows(ws) -> list[list]:
     out = []
-    for r in wb.worksheets[0].iter_rows(values_only=True):
+    for r in ws.iter_rows(values_only=True):
         cells = []
         for c in r:
             if isinstance(c, datetime):
@@ -76,7 +75,8 @@ def _open_pdf(raw: bytes):
     import pdfplumber
     from pypdf import PdfReader
     try:
-        if PdfReader(io.BytesIO(raw)).is_encrypted:
+        reader = PdfReader(io.BytesIO(raw))
+        if reader.is_encrypted and not reader.decrypt(""):      # a print/copy limit alone opens without a password
             raise StatementFileError(
                 "This PDF is locked with a password (banks often do this). Open it with your password and save or "
                 "print it as a new PDF, or download the Excel/CSV version from net banking, then upload that.")
@@ -205,7 +205,7 @@ def to_statement_csv(filename: str, raw: bytes) -> tuple[str, list[str]]:
                                  "statement from net banking or the bank app instead; otherwise download a shorter period.")
     name = filename.lower()
     if name.endswith((".csv", ".txt")):
-        return _decode(raw), []
+        return decode(raw), []
     if name.endswith((".xlsx", ".xlsm")):
         return _csv(_xlsx_rows(raw)), []
     if name.endswith(".xls"):

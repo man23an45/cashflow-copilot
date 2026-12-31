@@ -31,7 +31,9 @@ def test_items_preview_statuses():
 
 def test_people_preview_statuses():
     r = check_rows(sample_book(), "people.csv", PEOPLE)
-    assert r["kind"] == "parties" and r["counts"] == {"new": 2, "skip": 1, "error": 2}
+    assert r["kind"] == "parties" and r["counts"] == {"new": 3, "skip": 1, "error": 1}
+    # an unclear phone number no longer loses the person and their dues
+    assert r["new"][2]["name"] == "Vijay" and r["new"][2]["phone"] == ""
     assert r["new"][0] == {"name": "Ramesh Kumar", "kind": "customer", "phone": "9876543210", "dues": "8000"}
 
 

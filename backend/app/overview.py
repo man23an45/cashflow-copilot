@@ -10,8 +10,9 @@ from datetime import date
 from decimal import Decimal
 from typing import Any
 
+from app.clock import today as _today
 from app.chat.tools import _forecast_json
-from app.engine.forecast import forecast
+from app.engine.forecast import closing_balance, forecast
 from app.ledger import book as ledger
 from app.models import Transaction
 
@@ -62,7 +63,7 @@ def _follow_ups(book: ledger.Book, as_of: date) -> list[dict[str, Any]]:
 
 
 def _cash(txs: list[Transaction], min_balance: Decimal | None) -> dict[str, Any] | None:
-    if not txs:
+    if not txs or closing_balance(txs) is None:      # a UPI list has no balance: never make one up
         return None
     f = forecast(txs, days=30, min_balance=min_balance)
     data = _forecast_json(f)
@@ -90,7 +91,7 @@ def _entries(book: ledger.Book) -> list[dict[str, Any]]:
 
 def build_overview(book: ledger.Book | None, txs: list[Transaction], as_of: date | None = None,
                    min_balance: Decimal | None = None) -> dict[str, Any]:
-    as_of = as_of or date.today()
+    as_of = as_of or _today()
     book = ledger.effective(book) if book is not None else None     # corrections applied
     out: dict[str, Any] = {"as_of": as_of.isoformat(), "business": None, "attention": None,
                            "recent_entries": [], "cash": _cash(txs, min_balance),
@@ -122,7 +123,7 @@ def build_records(book: ledger.Book | None, store, as_of: date | None = None,
     """Stock, parties and dues, entries log, and statements/cash, from tested functions only."""
     from app.chat.tools import ToolRunner  # local import: tools imports the store
 
-    as_of = as_of or date.today()
+    as_of = as_of or _today()
     book = ledger.effective(book) if book is not None else None     # corrections applied
     out: dict[str, Any] = {"as_of": as_of.isoformat(), "stock": [], "parties": [], "entries": [],
                            "dues": None, "cash": None}
@@ -157,7 +158,7 @@ def build_records(book: ledger.Book | None, store, as_of: date | None = None,
 def build_insights(book: ledger.Book | None, txs: list[Transaction], as_of: date | None = None,
                    min_balance: Decimal | None = None) -> dict[str, Any]:
     from datetime import timedelta
-    as_of = as_of or date.today()
+    as_of = as_of or _today()
     out: dict[str, Any] = {"as_of": as_of.isoformat(), "has_book": book is not None, "week": None,
                            "days": [], "top_items": [], "runs_out_soon": [], "slow_payers": [],
                            "expenses_month": [], "cash": _cash(txs, min_balance)}

@@ -30,7 +30,7 @@ CASES = [
  # counter sales
  ("aaj 8500 ki bikri hui UPI se", ("slip", "cash_sale", {"amount": "8500.00", "method": "upi"})),
  ("aaj ki bikri 12000 cash", ("slip", "cash_sale", {"amount": "12000.00", "method": "cash"})),
- ("aaj ki bikri 9800 thi, 3000 UPI se", ("slip", "cash_sale", {"amount": "9800.00"})),
+ ("aaj ki bikri 9800 thi, 3000 UPI se", ("answer", "more than one amount")),
  ("kal ki bikri 7000", ("slip", "cash_sale", {"amount": "7000.00"})),
  ("galla me 6500 aaye aaj", ("slip", "cash_sale", {"amount": "6500.00"})),
  ("2 bag sugar becha 2100 ke rate se cash me", ("slip", "cash_sale", {"sku": "SUGAR", "amount": "4200.00", "method": "cash"})),
@@ -69,7 +69,7 @@ CASES = [
  ("aaj ki bikri kitni hui", ("answer", "Nothing recorded today")),
  # old dues / new parties
  ("Ramesh se 8000 lene hain", ("slip", "opening_due", {"party": "Ramesh", "kind": "customer"})),
- ("Patel Traders ka 12000 dena hai", ("slip", "opening_due", {"party": "Patel Traders", "kind": "supplier"})),
+ ("Mehta Agro ka 12000 dena hai", ("slip", "opening_due", {"party": "Mehta Agro", "kind": "supplier"})),
  ("Ramesh ka purana 8000 baki hai", ("slip", "opening_due", {"party": "Ramesh", "amount": "8000.00"})),
  ("naya customer Ramesh Kumar 98765 43210", ("slip", "add_party", {"name": "Ramesh Kumar", "kind": "customer"})),
  ("naya supplier Shree Ganesh Traders", ("slip", "add_party", {"kind": "supplier"})),

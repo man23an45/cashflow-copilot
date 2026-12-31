@@ -15,6 +15,9 @@ from __future__ import annotations
 
 import re
 
+from app.chat.reading import drop_remark, event_kind, expand_numbers, find_date, numbers_in
+from app.clock import today
+
 # Hindi words for things a shop sells → the English names the item list understands.
 ITEM_WORDS = [
     (r"\b(tel|tael)\b", "oil"), (r"\b(cheeni|chini|shakkar)\b", "sugar"), (r"\b(chawal|chaawal)\b", "rice"),
@@ -28,8 +31,15 @@ ITEM_WORDS = [
 
 # Everyday spellings and fillers, tidied before the rules (Notion #23: real shopkeeper phrasing).
 TIDY: list[tuple[str, str]] = [
-    (r"\b(\d+(?:\.\d+)?)\s*(?:lakh|lac|lakhs)\b", "<lakh:\\1>"),         # 1.5 lakh -> 150000 (done in normalise)
-    (r"\b(\d+)\s*k\b", r"\g<1>000"),                                        # 2k -> 2000
+    # "Sharma Stores ka purana baaki ₹12,000 hai" (before "purana" is tidied away below)
+    (r"^\s*(.+?)\s+(?:ka|ke|ki)\s+(?:purana|purane|pichla|pichhla)\s+(?:baki|baaki|udhaar|udhar|hisaab|hisab)\s+"
+     r"(?:₹\s*|rs\.?\s*)?(\d[\d,]*(?:\.\d+)?)\s*(?:rupaye|rs)?\s*(?:hai)?\s*$", r"\1 owes me ₹\2 from before"),
+    (r"^\s*(.+?)\s+(?:ka|ke|ki|pe|par)\s+(?:baki|baaki|udhaar|udhar)\s+(?:₹\s*|rs\.?\s*)?(\d[\d,]*(?:\.\d+)?)\s*(?:rupaye|rs)?\s*(?:hai)?\s*$",
+     r"\1 owes me ₹\2"),
+    (r"\b(ko|ne)\s+(?:purana|purane|pichla|pichle)\s+(?=(?:₹|rs\.?)?\s*\d)", r"\1 "),
+    # how it was paid, said before the amount: "Sharma ne UPI se 5000 diye"
+    (r"^(.*?\b(?:ne|ko))\s+(cash|nakad|upi|gpay|phonepe|paytm|online|cheque|check|neft|card)\s*(?:se|me|mein|ka|pe|par)?\s+"
+     r"((?:₹\s*|rs\.?\s*)?\d[\d,]*(?:\.\d+)?)(.*)$", r"\1 \3\4 by \2"),
     (r"\bdia\b", "diya"), (r"\bdiye?e\b", "diye"), (r"\bhe\b(?=\s*\??\s*$)", "hai"),
     (r"(?<=\w)\s+(?:bhai|bhaiya|bhaisaab|ji|seth|sethji|sahab|saab)\b", ""),    # Sharma ji, Patel bhai
     (r"\b(\d[\d,]*)\s*(?:wali|wale|wala)\b", r"at ₹\1 each"),                    # 2100 wali (rate)
@@ -58,6 +68,9 @@ RULES: list[tuple[str, str]] = [
     (r"\bgst\b.{0,20}\b(kitna|kitni|lagega|lagegi|bharna|bharni|rate)\b", "gst rate"),
     (r"^.*\b(?:income ?tax|itr|tds|tax return|gst return)\b.*$", "gst rate"),
 
+    (r"\b(\d+)\s+din\s+(?:der\s+se|late|deri\s+se)\b", r"\1 days late"), (r"\b(\d+)\s+(?:din|dino|dinon)\b(?!\s+(?:me|mein|ka|ki|ke))", r"\1 days"),
+    (r"^(\s*what if\b.*?)\b(\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*)\s+ko\b", r"\1on \2"),
+
     # ---- cash flow from the bank statement, in everyday words ----
     (r"^.*\b(?:paas|pass|bank|khaate|account|galle)\s+(?:me|mein\s+)?\s*kitna\s+(?:cash|paisa|paise|balance)\b.*$"
      r"|^.*\bkitna\s+(?:cash|balance)\s+(?:hai|bacha|bacha hai)\b.*$", "How much cash do I have right now?"),
@@ -75,6 +88,10 @@ RULES: list[tuple[str, str]] = [
     (r"^\s*what if\s+(?:main|mai|hum)\s+(.+?)\s+band\s+kar\s+(?:doon|dun|du|dein|de)\b.*$", r"what if I stop \1?"),
 
     # ---- how much is owed, in everyday words ----
+    (r"^\s*(?!mujhe|hume|humko|kis|supplier)(.+?)\s+ko\s+kitna\s+(?:paisa\s+|paise\s+)?(?:dena|baaki|baki)\b(?:\s+hai)?.*$", r"How much do I owe \1?"),
+    (r"^\s*kal\s+(?:kitn[aei]|ki)\s+(?:becha|bikri|sale|bika)\b(?!.*\d).*$|^\s*kal ki (?:bikri|sale) kitni\b(?!.*\d).*$", "How much did I sell yesterday?"),
+    (r"^\s*(?:is|iss)\s+(?:mahine|month)\s+(?:ka|ki|ke|kitna)\s+(?:kharcha|kharche|kharch)\b(?!.*\d).*$", "What were my expenses this month?"),
+    (r"^\s*(?:is|iss)\s+(?:mahine|month)\s+(?:ka|ki|ke|kitni)\s+(?:bikri|sale)\b(?!.*\d).*$", "How much did I sell this month?"),
     (r"^\s*(?:total\s+)?(?:udhaar|udhar|udhari)\s+kitna\s*(?:baaki|baki)?\s*(?:hai)?\s*\??\s*$", "Who owes me money?"),
     (r"^.*\bmarket\s+(?:me|mein)\s+kitna\s+(?:paisa|paise)?\s*(?:fasa|fansa|phasa|atka|baaki|baki)\b.*$", "Who owes me money?"),
     (r"^\s*(?:kiska|kis ka|kis kis ka)\s+kitna\s+(?:baaki|baki|udhaar|udhar)\b.*$", "Who owes me money?"),
@@ -113,6 +130,13 @@ RULES: list[tuple[str, str]] = [
     (rf"^\s*(.+?)\s+(?:ka|ke|ki)\s+(?:purana|purane|pichla|pichhla)\s+{NUM}\s*(?:baki|baaki|udhaar|udhar)?\s*(?:hai)?\s*$",
      r"\1 owes me \2 from before"),
 
+    # ---- a customer takes goods: "Sharma ne 5 bori cheeni li" ----
+    (r"^\s*(.+?)\s+ne\s+(\d[\d,.]*\s*(?:bags?|tins?|cartons?|packets?|packs?|box(?:es)?|kgs?|kilos?|litres?|pieces?)\b.*?)\s+"
+     r"(?:li|liya|liye|le li|le liya|le liye|le gaya|le gaye|le gayi|uthaya|uthaye|kharida|kharide|kharidi)\b(.*)$", r"sold \2 to \1\3"),
+    # a price for the lot: "5 bori cheeni 10500 ki di"
+    (r"(\d[\d,.]*\s*(?:bags?|tins?|cartons?|packets?|packs?|box(?:es)?|kgs?|kilos?|litres?|pieces?)\b.*?)\s(?:₹\s*|rs\.?\s*)?(\d[\d,]*)\s+(?:ki|ka|ke)\s+"
+     r"(?=(?:di|diya|diye|de|becha|beche|bechi|bika|aaya|aaye|aayi|mila|mile|liya|li)\b)", r"\1 for ₹\2 "),
+
     # ---- money in / out with a party ----
     (rf"^\s*(.+?)\s+ka\s+payment\s+(?:aa gaya|aa gayi|aaya|aayi|mila)\s+{NUM}\b(.*)$", r"received ₹\2 from \1\3"),
     (rf"^\s*(.+?)\s+se\s+{NUM}\s*(?:ki|ka)?\s*(?:vasooli|vasuli|recovery)\s*(?:hui|ho gayi|kiya|ki)?\b(.*)$",
@@ -137,7 +161,7 @@ RULES: list[tuple[str, str]] = [
     # ---- goods in / out ----
     (r"\b(\d[\d,]*(?:\.\d+)?)\s*(?:ke|ki)?\s*(?:rate|bhav|bhaav|daam)\s*(?:se|pe|par|me|mein)?\b", r"at ₹\1 each"),
     (r"\b(?:rate|bhav|bhaav)\s+(\d[\d,]*(?:\.\d+)?)\b", r"at ₹\1 each"),
-    (rf"\b{NUM}\s+(?:me|mein)\s+(?=becha|bech|bika|diya)", r"for ₹\1 "),
+    (rf"\b{NUM}\s+(?:me|mein)\s+(?=becha|bech|bika|diya)", r"₹\1 "),          # total or rate? the app asks
     (r"^\s*(.+?)\s+se\s+(.+?)\s+(?:aaya|aaye|aayi|mila|mile|aa gaya|aa gaye|utra|utre)\b(.*)$", r"received \2 from \1\3"),
     (r"^\s*(.+?)\s+(?:aaya|aaye|aayi|aa gaya|aa gaye|utra|utre)\s+(.+?)\s+se\b(.*)$", r"received \1 from \2\3"),
     (r"^\s*(.+?)\s+ko\s+(.+?)\s+(?:bech diya|bech diye|becha|beche|diya|diye|de diya|di|de di|bheja|bheje|bheji|bhej diya|bhej di)\b(.*)$",
@@ -164,24 +188,60 @@ HINDI_HINT = re.compile(
     r"bacha|bache|baki|baaki|lena|dena|bhejo|bhara|kharcha|naya|nayi|purana|kya|kaunsa|kisko|kisne|mujhe|sakta|"
     r"doon|dun|tel|cheeni|chawal|daal|bori|peti|udhaar|udhar|galla|bhada|kiraya|bijli|tankhwah|kal|jama|rokad|nakad|"
     r"vasooli|vasuli|hisaab|hisab|dabba|dabbe|wali|wale|dia|gaya|scan|mangwana|fasa|purane|party|bhai|ji|kiya|"
-    r"li|batao|pe|par|dhanda|thaili)\b",
+    r"li|batao|sabse|kharche|kharch|mahine|pe|par|dhanda|thaili)\b",
     re.IGNORECASE)
+
+
+_GOODS = re.compile(r"\d\s*(?:bags?|tins?|cartons?|packets?|packs?|box(?:es)?|kgs?|kilos?|litres?|pieces?|bori|boriyan|katta|katte|"
+                    r"peti|petiyan|dabba|dabbe|dibba|dibbe)\b", re.IGNORECASE)
+_SPELLING = [(re.compile(rf"\b(?:{a})\b", re.IGNORECASE), b) for a, b in [
+    (r"suger|sugur|shugar|suggar", "sugar"), (r"recived|recieved|receved|recvd|received", "received"), (r"payed|piad", "paid"),
+    (r"bougt|bougth|baught", "bought"), (r"solld|slod", "sold"), (r"custmer|costumer|customar", "customer"),
+    (r"yesterdy|yestarday|yeterday", "yesterday")]]
+
+
+def fix_spelling(text: str) -> str:
+    for rx, right in _SPELLING:
+        text = rx.sub(lambda m, r=right: m.group(0) if m.group(0).lower() == r else r, text)
+    return text
+
+
+def _take_day(text: str) -> tuple[str, str]:
+    """"kal Sharma ne 5000 diye" -> ("Sharma ne 5000 diye", " on 30 Dec 2026"), so the day can't hide a name.
+    Only for something that happened (there's an amount and it isn't a question or plan)."""
+    if event_kind(text, text) != "happened" or re.search(r"\b(?:agar|sakta|sakti|sakte|agle|kitn[aei]|forecast|andaaza)\b", text, re.IGNORECASE):
+        return text, ""
+    day, rest = find_date(text)
+    rest = re.sub(r"\b(?:aaj|kal)\b(?!\s+(?:ki|ka|ke|counter|galla|cash|upi|nakad|rokad))" if day else r"(?!)", " ", rest, flags=re.IGNORECASE)
+    if day is None or not numbers_in(rest) or rest.strip() == text.strip():
+        return text, ""
+    if re.search(r"\b(?:kal|aaj)\b", rest, re.IGNORECASE) and day != today():
+        rest = re.sub(r"\bkal\b(?:\s+(?:ki|ka|ke)\b)?", " ", rest, flags=re.IGNORECASE)
+    if day == today():
+        return re.sub(r"\s{2,}", " ", rest).strip(), ""
+    return re.sub(r"\s{2,}", " ", rest).strip(), f" on {day.day} {day:%b %Y}"
 
 
 def normalise(text: str) -> str:
     """Rewrite common Hinglish into the English the rules understand. English passes through."""
-    text = transliterate(text)
+    text = fix_spelling(drop_remark(expand_numbers(transliterate(text))))
     if not text or not HINDI_HINT.search(text):
         return text
-    out = text
+    out, day = _take_day(text)
+    if _GOODS.search(out):                                   # keep "udhaar" when goods were given on credit
+        out = re.sub(r"\b(?:udhaar|udhar|udhari)\s*(?:pe|par|me|mein)?\b(?=.*\d)|(?<=\w)\s+(?:udhaar|udhar|udhari)\s*(?:pe|par|me|mein)?\b",
+                     " on credit ", out, count=1, flags=re.IGNORECASE)
+        credit = " on credit " in out
+        out = re.sub(r"\s*\bon credit\b\s*", " ", out)
+    else:
+        credit = False
     for rx, rep in _TIDY:
         out = rx.sub(rep, out)
-    out = re.sub(r"<lakh:(\d+(?:\.\d+)?)>", lambda m: str(int(float(m[1]) * 100000)), out)
     for rx, rep in _ITEMS:
         out = rx.sub(rep, out)
     for rx, rep in _COMPILED:
         out = rx.sub(rep, out)
-    return re.sub(r"\s{2,}", " ", out).strip()
+    return re.sub(r"\s{2,}", " ", out + (" on credit" if credit else "") + day).strip()
 
 
 # ---- Devanagari → Latin (voice input in Hindi comes back in Devanagari) ------------------

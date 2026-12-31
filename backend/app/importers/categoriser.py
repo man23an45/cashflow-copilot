@@ -25,7 +25,7 @@ class Rule:
     def matches(self, tx: Transaction) -> bool:
         if self.direction != "any" and tx.direction != self.direction:
             return False
-        text = tx.description.upper()
+        text = re.sub(r"\b(GOOGLE|AMAZON)[ -]?PAY\b|\bGPAY\b", " ", tx.description.upper())   # how it was paid, not to whom
         return any(re.search(rf"(?<![A-Z]){re.escape(k)}(?![A-Z])", text) for k in self.keywords)
 
 
