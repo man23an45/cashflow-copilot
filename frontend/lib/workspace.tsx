@@ -16,7 +16,7 @@ import type { SlipState } from "@/components/EntrySlip";
 import type { Undo } from "@/components/UndoToast";
 import {
   ApiError, booksSetup, chatHistory, clearChat, confirmEntry, health, me as fetchMe, overview as fetchOverview, parseStatement,
-  removeShopStatements, sampleBook, sampleStatement, saveStatement, type ImportPreview, sendMessage, setReplyLang, setSigned, NetworkError, currentShop, shopBook,
+  removeShopStatements, sampleBook, sampleStatement, saveStatement, type ImportPreview, sendMessage, setReplyLang, setSigned, signedHere, onSessionExpired, NetworkError, currentShop, shopBook,
   type Book, type BookSetup, type Overview, type Pending, type Shop, type Statement, type ToolCall, type Turn,
 } from "@/lib/api";
 import { accountsEnabled, getSupabase } from "@/lib/supabase";
@@ -52,6 +52,9 @@ type Waiting = { shop: string; pending: Pending; at: string };
 const SETTINGS_KEY = "cashflow-copilot:settings:v1";
 const SHOP_KEY = "cashflow-copilot:shop";
 
+// slips the owner cancelled in a signed-in shop: the server keeps the chat, this phone remembers the Cancel
+const CANCELLED_KEY = "cashflow-copilot:cancelled:v1";
+
 function read<T>(key: string, fallback: T, store: "local" | "session" = "local"): T {
   try {
     const raw = (store === "local" ? localStorage : sessionStorage).getItem(key);
@@ -59,12 +62,49 @@ function read<T>(key: string, fallback: T, store: "local" | "session" = "local")
   } catch { /* storage unavailable or corrupt */ }
   return fallback;
 }
-function write(key: string, value: unknown, store: "local" | "session" = "local") {
+/** "full" means the phone's storage for this app is used up; "blocked" means the browser keeps nothing (private mode). */
+function write(key: string, value: unknown, store: "local" | "session" = "local"): "ok" | "full" | "blocked" {
   try {
     const s = store === "local" ? localStorage : sessionStorage;
     if (value === null) s.removeItem(key); else s.setItem(key, JSON.stringify(value));
-  } catch { /* quota or private mode: keep working in memory */ }
+    return "ok";
+  } catch (e) {
+    return e instanceof DOMException && /quota/i.test(e.name) ? "full" : "blocked";
+  }
 }
+const list = <T,>(v: unknown): T[] => (Array.isArray(v) ? (v as T[]) : []);
+/** This device's book, or null when there is none or it can't be read (a copy of that is kept, never thrown away). */
+function readBook(): Book | null {
+  let raw: string | null = null;
+  try { raw = localStorage.getItem(BOOK_KEY); } catch { return null; }
+  if (raw === null) return null;
+  try {
+    const b = JSON.parse(raw) as Book & Record<string, unknown>;
+    if (b && typeof b.business === "string"
+        && ["items", "parties", "movements", "invoices", "payments", "log"].every((k) => Array.isArray(b[k]))) return b;
+  } catch { /* fall through: keep a copy */ }
+  try { localStorage.setItem(`${BOOK_KEY}:unreadable`, raw); } catch { /* full */ }
+  return null;
+}
+function readChat(): { statements: Statement[]; messages: Message[] } {
+  const v = read<{ statements?: unknown; messages?: unknown } | null>(STORE_KEY, null);
+  return { statements: list<Statement>(v?.statements).filter((x) => x && typeof x.text === "string"),
+           messages: list<Message>(v?.messages).filter((m) => m && typeof m.text === "string") };
+}
+const readOutbox = () => list<Waiting>(read<unknown>(OUTBOX_KEY, [])).filter((x) => x?.pending?.id);
+/** A slip left on "Saving…" (the app was closed, or New chat was pressed) gets its true state back. */
+function settle(messages: Message[], book: Book | null): Message[] {
+  const waiting = new Set(readOutbox().map((x) => x.pending.id));
+  return messages.map((m) => {
+    if (m.role !== "assistant" || !m.pending || m.pendingState === "cancelled") return m;
+    const saved = book?.log.find((e) => e.pending_id === m.pending!.id);
+    if (saved) return { ...m, pendingState: "saved", savedId: saved.id, slipNote: undefined };
+    if (waiting.has(m.pending.id)) return { ...m, pendingState: "waiting" };
+    return m.pendingState === "saving" || m.pendingState === "saved" || m.pendingState === "waiting" ? { ...m, pendingState: "open" } : m;
+  });
+}
+/** A failure that says nothing about the entry itself: the same Confirm can be tried again. */
+const passing = (e: unknown) => e instanceof ApiError && (e.status >= 500 || [401, 408, 425, 429].includes(e.status));
 
 type Ctx = {
   account: Account;
@@ -86,7 +126,7 @@ type Ctx = {
   badge: string | null;
   settings: Settings;
   updateSettings: (s: Partial<Settings>) => void;
-  setBusinessName: (name: string) => void;
+  setBusinessName: (name: string) => Promise<void>;
   overview: Overview | null;
   overviewError: boolean;
   refreshOverview: () => void;
@@ -106,6 +146,10 @@ type Ctx = {
   setAnnounce: (s: string) => void;
   undo: Undo | null;
   closeUndo: () => void;
+  done: string | null;               // a short "it worked" line, e.g. a statement was added
+  closeDone: () => void;
+  signInAgain: () => Promise<void>;
+  signedOut: boolean;                // the session ended; the shop is still on screen
   evidence: number | null;           // index of the answer whose figures are shown
   setEvidence: (i: number | null) => void;
   focusComposer: number;             // bumps when a screen hands the composer focus
@@ -158,27 +202,89 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [evidence, setEvidence] = useState<number | null>(null);
   const [focusComposer, setFocusComposer] = useState(0);
   const overviewSeq = useRef(0);
+  const bookRef = useRef<Book | null>(null);       // the newest book, for saves that wait their turn
+  useEffect(() => { bookRef.current = book; }, [book]);
   const [account, setAccount] = useState<Account>({ status: accountsEnabled ? "loading" : "guest" });
   const signedRef = useRef(false);            // true while working on a shop's server book
   const tokenRef = useRef<string | null>(null);
+  const shopRef = useRef<string | null>(null);     // the shop open in THIS tab (another tab may have another one open)
+  const [done, setDone] = useState<string | null>(null);
+  const [signedOut, setSignedOut] = useState(false);
+  const chatNo = useRef(0);                        // goes up with every new conversation: late answers to an old one are dropped
+
+  // Removals (New chat, Remove statements) reach the server when their Undo closes. Each one remembers the shop it
+  // was pressed in, and runs early if something new is about to be added there, so it can never take that with it.
+  const removals = useRef(new Map<"chat" | "statements", { timer: ReturnType<typeof setTimeout>; run: () => Promise<void> }>());
+  const undoOf = useRef<"chat" | "statements" | "book" | null>(null);
+  const runRemoval = useCallback(async (which?: "chat" | "statements") => {
+    for (const key of which ? [which] : (["chat", "statements"] as const)) {
+      const r = removals.current.get(key);
+      if (!r) continue;
+      clearTimeout(r.timer);
+      removals.current.delete(key);
+      if (undoOf.current === key) { undoOf.current = null; setUndo(null); }
+      await r.run();
+    }
+  }, []);
+  const removeLater = useCallback((key: "chat" | "statements", run: () => Promise<unknown>, failed: () => void) => {
+    const go = async () => { await run().catch(failed); };
+    const timer = setTimeout(() => { removals.current.delete(key); void go(); }, 10_500);
+    removals.current.set(key, { timer, run: go });
+    return () => { clearTimeout(timer); removals.current.delete(key); };
+  }, []);
+  /** leaving a shop (or the guest view): nothing of it may follow into the next one */
+  const clearScreen = useCallback(() => {
+    undoOf.current = null; setUndo(null); setEvidence(null); setDone(null); setNotice(null); setSignedOut(false);
+    chatNo.current += 1;
+  }, []);
 
   // ---- guest mode: records on this device (unchanged) --------------------------
   const loadGuest = useCallback(() => {
     signedRef.current = false;
+    shopRef.current = null;
     setSigned(null);
+    clearScreen();
     setAccount({ status: "guest" });
-    const saved = read<{ statements: Statement[]; messages: Message[] }>(STORE_KEY, { statements: [], messages: [] });
+    const saved = readChat();
+    const b = readBook();
     setStatements(saved.statements);
-    setMessages(saved.messages);
-    const b = read<Book | null>(BOOK_KEY, null);
+    setMessages(settle(saved.messages, b));
     if (b) {
       setBook(b);
       setReady(true);
-    } else {
-      sampleBook().then((sb) => { setBook(sb); write(BOOK_KEY, sb); })
-        .catch(() => setNotice("Couldn't load the sample shop records."))
-        .finally(() => setReady(true));
+      return;
     }
+    let unreadable = false;
+    try { unreadable = localStorage.getItem(BOOK_KEY) !== null; } catch { /* blocked */ }
+    if (unreadable) setNotice(t.chat.bookUnreadable);
+    sampleBook().then((sb) => { setBook(sb); write(BOOK_KEY, sb); })
+      .catch(() => setNotice(t.chat.sampleFailed))
+      .finally(() => setReady(true));
+  }, [clearScreen]);
+
+  // no signal when the app was first opened: get the sample shop as soon as the server can be reached
+  useEffect(() => {
+    if (!ready || book || account.status !== "guest") return;
+    const again = () => { sampleBook().then((sb) => { setBook((cur) => cur ?? sb); write(BOOK_KEY, readBook() ?? sb); setNotice(null); }).catch(() => undefined); };
+    window.addEventListener("online", again);
+    const id = setInterval(again, 10_000);
+    return () => { window.removeEventListener("online", again); clearInterval(id); };
+  }, [ready, book, account.status]);
+
+  // another tab of this browser saved something: show the same book and chat here
+  const quiet = useRef(true);
+  useEffect(() => { quiet.current = !busy && !messages.some((m) => m.role === "assistant" && m.pendingState === "saving"); }, [busy, messages]);
+  useEffect(() => {
+    const changed = (e: StorageEvent) => {
+      if (signedRef.current) return;
+      if (e.key === BOOK_KEY) { const b = readBook(); if (b) setBook(b); }
+      if (e.key === STORE_KEY && quiet.current) {
+        const c = readChat();
+        setStatements(c.statements); setMessages(settle(c.messages, readBook()));
+      }
+    };
+    window.addEventListener("storage", changed);
+    return () => window.removeEventListener("storage", changed);
   }, []);
 
   // ---- signed in: the shop's book, statements and synced chat come from the server ----
@@ -187,6 +293,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     const shopId = shops.find((b) => b.id === (wanted ?? read<string | null>(SHOP_KEY, null)))?.id ?? shops[0]?.id ?? null;
     const base = { status: "signed" as const, userId: info.user.id, email: info.user.email, name: info.user.name, shops };
     signedRef.current = true;
+    clearScreen();
+    shopRef.current = shopId;
     if (!shopId) {
       setSigned(null);
       setBook(null); setStatements([]); setMessages([]);
@@ -199,17 +307,18 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     const [b, h] = await Promise.all([shopBook(shopId), chatHistory()]);
     setBook(b.book);
     setStatements(b.statements as Statement[]);
-    setMessages(h.messages.map((m): Message => {
+    const cancelled = new Set(list<string>(read<unknown>(CANCELLED_KEY, [])));
+    setMessages(settle(h.messages.map((m): Message => {
       if (m.role !== "assistant") return { role: m.role as "user" | "error", text: String(m.text ?? "") } as Message;
       const pending = (m.pending as Pending | null) ?? null;
       const saved = pending ? b.book.log.find((e) => e.pending_id === pending.id) : undefined;
       return { role: "assistant", text: String(m.text ?? ""), toolCalls: (m.toolCalls as ToolCall[]) ?? [],
                mode: m.mode as "free" | "ai" | "fallback", question: m.question as string | undefined, pending,
-               pendingState: pending ? (saved ? "saved" : "open") : undefined, savedId: saved?.id };
-    }));
+               pendingState: pending ? (saved ? "saved" : cancelled.has(pending.id) ? "cancelled" : "open") : undefined, savedId: saved?.id };
+    }), b.book));
     setAccount({ ...base, shopId, role: b.role });
     setReady(true);
-  }, []);
+  }, [clearScreen]);
 
   const enterSigned = useCallback(async (token: string, wanted?: string | null) => {
     tokenRef.current = token;
@@ -233,14 +342,21 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       .catch(() => setNotice("Can't reach the server right now."));
     if (!accountsEnabled) { loadGuest(); return; }
     const sb = getSupabase();
+    // a sign-in that ran out mid-use: renew it once and carry on; only then ask to sign in again
+    onSessionExpired(async () => {
+      const { data } = await sb.auth.refreshSession().catch(() => ({ data: { session: null } }));
+      if (!data.session) { setSignedOut(true); return null; }
+      tokenRef.current = data.session.access_token;
+      return data.session.access_token;
+    });
     sb.auth.getSession().then(({ data }) => {
       if (data.session) void enterSigned(data.session.access_token); else loadGuest();
     }).catch(() => loadGuest());
     const { data: sub } = sb.auth.onAuthStateChange((event, session) => {
       if (event === "TOKEN_REFRESHED" && session) {
         tokenRef.current = session.access_token;
-        const shop = read<string | null>(SHOP_KEY, null);
-        if (signedRef.current && shop) setSigned({ token: session.access_token, businessId: shop });
+        // the shop open in this tab, not the one last opened in any tab
+        if (signedRef.current && shopRef.current) setSigned({ token: session.access_token, businessId: shopRef.current });
       } else if (event === "SIGNED_OUT") {
         loadGuest();
       }
@@ -249,13 +365,21 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, [enterSigned, loadGuest]);
 
   const signOut = useCallback(async () => {
-    if (accountsEnabled) await getSupabase().auth.signOut().catch(() => undefined);
+    await runRemoval();
+    write(DRAFT_KEY, null, "session"); setInput("");
+    // "local": this device is signed out even with no signal, and the owner's other devices stay signed in
+    if (accountsEnabled) await getSupabase().auth.signOut({ scope: "local" }).catch(() => undefined);
     loadGuest();
-  }, [loadGuest]);
+  }, [loadGuest, runRemoval]);
+  const signInAgain = useCallback(async () => {
+    if (accountsEnabled) await getSupabase().auth.signOut({ scope: "local" }).catch(() => undefined);
+    window.location.assign("/signin");
+  }, []);
 
   const switchShop = useCallback((id: string) => {
-    if (tokenRef.current) void enterSigned(tokenRef.current, id);
-  }, [enterSigned]);
+    const token = tokenRef.current;
+    if (token) void runRemoval().then(() => enterSigned(tokenRef.current ?? token, id));
+  }, [enterSigned, runRemoval]);
 
   const createShop = useCallback(async (name: string) => {
     const sb = getSupabase();
@@ -268,7 +392,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, [enterSigned]);
 
   useEffect(() => {
-    if (ready && !signedRef.current) write(STORE_KEY, { statements, messages: messages.slice(-40) });
+    if (ready && !signedRef.current && write(STORE_KEY, { statements, messages: messages.slice(-40) }) === "full")
+      setNotice(t.chat.storageFull);
   }, [ready, statements, messages]);
   useEffect(() => { write(DRAFT_KEY, input, "session"); }, [input]);
   useEffect(() => { if (ready) write(SETTINGS_KEY, settings); }, [ready, settings]);
@@ -296,13 +421,23 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   // ---- book and statements ------------------------------------------------------
   const saveBook = useCallback((b: Book | null) => { setBook(b); if (!signedRef.current) write(BOOK_KEY, b); }, []);
+  /** a saved entry: never say "Saved" for something this phone could not keep */
+  const keepEntry = useCallback((b: Book) => {
+    if (!signedRef.current && write(BOOK_KEY, b) === "full") throw new Error(t.chat.storageFull);
+    bookRef.current = b;
+    setBook(b);
+  }, []);
 
+  const messagesRef = useRef<Message[]>([]);
+  useEffect(() => { messagesRef.current = messages; }, [messages]);
   const statementsRef = useRef<Statement[]>([]);
   useEffect(() => { statementsRef.current = statements; }, [statements]);
   const onFiles = useCallback(async (files: FileList | null) => {
     if (!files) return;
     setUploading(true);
     setNotice(null);
+    await runRemoval("statements");
+    const added: string[] = [];
     const problems: string[] = [];
     // banks reuse file names: a different file called the same is kept beside the first, never instead of it
     const taken = new Map(statementsRef.current.map((x) => [x.name, x.text]));
@@ -313,19 +448,21 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         taken.set(st.name, st.text);
         if (signedRef.current) await saveStatement(st.name, st.text);   // kept with the shop
         setStatements((l) => [...l.filter((x) => x.name !== st.name), st]);
-        setAnnounce(`${st.name}: ${st.imported} transactions added.`);
+        added.push(`${st.name}: ${st.imported} transactions added.`);
       } catch (e) {
         problems.push(`${file.name}: ${(e as Error).message}`);
       }
     }
     if (problems.length) setNotice(problems.join(" "));
+    if (added.length) { setDone(added.join(" ")); setAnnounce(added.join(" ")); }
     setUploading(false);
-  }, []);
+  }, [runRemoval]);
 
   const useSample = useCallback(async () => {
     setUploading(true);
     setNotice(null);
     try {
+      await runRemoval("statements");
       const s = await sampleStatement();
       const st = await parseStatement(new File([s.text], s.name, { type: "text/csv" }));
       if (signedRef.current) await saveStatement(st.name, st.text);
@@ -337,46 +474,52 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     setUploading(false);
   }, []);
 
-  // Signed in, removals wait until the undo window closes before reaching the server.
-  const pendingClear = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const later = (fn: () => void) => {
-    if (pendingClear.current) clearTimeout(pendingClear.current);
-    pendingClear.current = setTimeout(() => { pendingClear.current = null; fn(); }, 10_500);
-    return () => { if (pendingClear.current) clearTimeout(pendingClear.current); pendingClear.current = null; };
-  };
-
   const removeStatements = useCallback(() => {
     const before = statements;
     setStatements([]);
-    const cancel = signedRef.current ? later(() => { void removeShopStatements().catch(() => setNotice(t.records.error)); }) : () => {};
+    const at = signedHere();
+    const cancel = signedRef.current && at
+      ? removeLater("statements", () => removeShopStatements(at), () => setNotice(t.records.error)) : () => {};
+    undoOf.current = "statements";
     setUndo({ message: t.records.removed, undo: () => { cancel(); setStatements(before); } });
-  }, [statements]);
+  }, [statements, removeLater]);
 
   const newConversation = useCallback(() => {
     const before = messages;
+    chatNo.current += 1;
     setMessages([]);
+    setBusy(false);
     setEvidence(null);
-    const cancel = signedRef.current ? later(() => { void clearChat().catch(() => undefined); }) : () => {};
-    setUndo({ message: t.chat.newConversation, undo: () => { cancel(); setMessages(before); } });
-  }, [messages]);
+    const at = signedHere();
+    const cancel = signedRef.current && at ? removeLater("chat", () => clearChat(at), () => undefined) : () => {};
+    undoOf.current = "chat";
+    setUndo({ message: t.chat.newConversation, undo: () => { cancel(); setMessages(settle(before, bookRef.current)); } });
+  }, [messages, removeLater]);
 
   const resetBook = useCallback(async () => {
     const before = book;
     try {
       const sb = await sampleBook();
       saveBook(sb);
+      undoOf.current = "book";
       setUndo({ message: t.settings.resetDone, undo: () => saveBook(before) });
     } catch (e) {
       setNotice(`Couldn't reset the records: ${(e as Error).message}`);
     }
   }, [book, saveBook]);
+  /** something new was said or saved, so going back to an older copy would lose it */
+  const dropUndo = useCallback((...kinds: ("chat" | "book")[]) => {
+    if (undoOf.current && kinds.includes(undoOf.current as "chat" | "book")) { undoOf.current = null; setUndo(null); }
+  }, []);
 
-  const setBusinessName = useCallback((name: string) => {
+  const setBusinessName = useCallback(async (name: string) => {
     if (!book || !name.trim()) return;
     if (signedRef.current && account.status === "signed" && account.shopId) {
       // the shop profile (not a ledger entry); only the owner may change it (database policy)
-      void getSupabase().from("businesses").update({ name: name.trim().slice(0, 120) }).eq("id", account.shopId)
-        .then(({ error }) => { if (error) setNotice(error.message); else saveBook({ ...book, business: name.trim() }); });
+      const { data, error } = await getSupabase().from("businesses").update({ name: name.trim().slice(0, 120) })
+        .eq("id", account.shopId).select("id");
+      if (error || !data?.length) throw new Error(t.settings.nameFailed);
+      saveBook({ ...book, business: name.trim() });
       return;
     }
     saveBook({ ...book, business: name.trim().slice(0, 80) });
@@ -395,19 +538,22 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, []);
 
   // ---- confirmed slips waiting for signal ----------------------------------------------
-  const bookRef = useRef<Book | null>(null);
-  useEffect(() => { bookRef.current = book; }, [book]);
   const flushing = useRef(false);
   // Saves go one after another, each on the book the one before it left behind: two Confirms
   // pressed together must both end up in the book.
   const lastSave = useRef<Promise<unknown>>(Promise.resolve());
-  const inTurn = useCallback(<T,>(save: () => Promise<T>): Promise<T> => {
-    const mine = lastSave.current.then(save, save);
+  // A guest's book lives in this browser and may be open in another tab: take turns with it too, and start from
+  // what that tab last saved.
+  const inTurn = useCallback(<T,>(save: (from: Book) => Promise<T>): Promise<T> => {
+    const go = () => save((signedRef.current ? null : readBook()) ?? bookRef.current!);
+    const turn = () => (!signedRef.current && navigator.locks
+      ? navigator.locks.request("cashflow-copilot:save", go) as Promise<T> : go());
+    const mine = lastSave.current.then(turn, turn);
     lastSave.current = mine.catch(() => undefined);
     return mine;
   }, []);
   const [waitingCount, setWaitingCount] = useState(0);
-  const outbox = () => read<Waiting[]>(OUTBOX_KEY, []);
+  const outbox = readOutbox;
   const keepOutbox = (w: Waiting[]) => { write(OUTBOX_KEY, w); setWaitingCount(w.filter((x) => x.shop === currentShop()).length); };
 
   const flushOutbox = useCallback(async () => {
@@ -420,16 +566,15 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         const next = outbox().find((x) => x.shop === shop);
         if (!next || !bookRef.current) break;
         try {
-          const res = await inTurn(async () => {
-            const r = await confirmEntry(bookRef.current!, next.pending);
-            bookRef.current = r.book;
-            saveBook(r.book);
+          const res = await inTurn(async (from) => {
+            const r = await confirmEntry(from, next.pending);
+            keepEntry(r.book);
             return r;
           });
           setSlipById(next.pending.id, "saved", { savedId: res.entry?.id });
           setAnnounce(res.message);
         } catch (e) {
-          if (e instanceof NetworkError) break;                       // still no signal: try again later
+          if (e instanceof NetworkError || passing(e)) break;         // still no signal, or the server is busy: keep it, try later
           const msg = (e as Error).message;
           const dup = e instanceof ApiError && e.status === 409 && /already saved|duplicate|pehle hi save|jaisi lagti hai/i.test(msg);
           setSlipById(next.pending.id, dup ? "duplicate" : "failed", { slipNote: msg });
@@ -439,7 +584,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       }
     } finally { flushing.current = false; }
     refreshOverviewRef.current();
-  }, [saveBook, setSlipById, inTurn]);
+  }, [keepEntry, setSlipById, inTurn]);
 
   const refreshOverviewRef = useRef<() => void>(() => undefined);
   useEffect(() => { refreshOverviewRef.current = refreshOverview; }, [refreshOverview]);
@@ -456,15 +601,15 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   /** The ONLY save path in the app: the owner pressed Confirm on a slip. */
   const confirm = useCallback(async (index: number, pending: Pending) => {
     if (!book) return;
-    setSlip(index, "saving");
+    dropUndo("chat", "book");
+    setSlip(index, "saving", { slipNote: undefined });
     try {
-      const res = await inTurn(async () => {
-        const r = await confirmEntry(bookRef.current ?? book, pending);
-        bookRef.current = r.book;
-        saveBook(r.book);
+      const res = await inTurn(async (from) => {
+        const r = await confirmEntry(from ?? book, pending);
+        keepEntry(r.book);
         return r;
       });
-      setSlip(index, "saved", { savedId: res.entry?.id });
+      setSlipById(pending.id, "saved", { savedId: res.entry?.id });
       setAnnounce(res.message);
     } catch (e) {
       const msg = (e as Error).message;
@@ -472,24 +617,43 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         // no signal: keep the owner's Confirm on this phone and send it when the connection is back
         keepOutbox([...outbox().filter((x) => x.pending.id !== pending.id),
                     { shop: currentShop(), pending, at: new Date().toISOString() }]);
-        setSlip(index, "waiting");
+        setSlipById(pending.id, "waiting");
         setAnnounce(chatText(settings.replyLang).slip.waitingNote);
         return;
       }
+      if (e instanceof ApiError && e.status === 409 && /already saved|pehle hi save/i.test(msg) && signedRef.current && shopRef.current) {
+        // an earlier try did save it and only the answer was lost: show the shop's book as it is
+        const now = await shopBook(shopRef.current).catch(() => null);
+        if (now) setBook(now.book);
+        setSlipById(pending.id, "saved");
+        setAnnounce(chatText(settings.replyLang).slip.saved);
+        return;
+      }
       if (e instanceof ApiError && e.status === 409 && /already saved|duplicate|pehle hi save|jaisi lagti hai/i.test(msg)) {
-        setSlip(index, "duplicate", { slipNote: msg });
+        setSlipById(pending.id, "duplicate", { slipNote: msg });
         setAnnounce(msg);
         return;
       }
-      setSlip(index, "failed", { slipNote: msg });
       const ct = chatText(settings.replyLang).chat;
+      if (passing(e) || msg === t.chat.storageFull) {
+        // nothing wrong with the entry: keep Confirm on the slip so it needn't be typed again
+        setSlipById(pending.id, "open", { slipNote: `${ct.notSaved} ${msg}` });
+        setAnnounce(`${ct.notSaved} ${msg}`);
+        return;
+      }
+      setSlipById(pending.id, "failed", { slipNote: msg });
       setMessages((m) => [...m, { role: "error", text: `${ct.notSaved} ${msg}` }]);
       setAnnounce(`${ct.notSaved} ${msg}`);
     }
-  }, [book, saveBook, setSlip, settings.replyLang, inTurn]);
+  }, [book, keepEntry, setSlip, setSlipById, settings.replyLang, inTurn, dropUndo]);
 
   const cancel = useCallback((index: number) => {
     setSlip(index, "cancelled");
+    if (signedRef.current) {
+      const m = messagesRef.current[index];
+      if (m?.role === "assistant" && m.pending)
+        write(CANCELLED_KEY, [...list<string>(read<unknown>(CANCELLED_KEY, [])), m.pending.id].slice(-200));
+    }
     setAnnounce(chatText(settings.replyLang).chat.cancelled);
   }, [setSlip, settings.replyLang]);
 
@@ -512,6 +676,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     const how = via ?? viaRef.current;
     viaRef.current = "typed";
     goToChat();
+    dropUndo("chat");
+    setDone(null);
+    const mine = chatNo.current;
     const history: Turn[] = messages
       .filter((m): m is Exclude<Message, { role: "error" }> => m.role !== "error")
       .map((m) => ({ role: m.role, content: m.text }))
@@ -527,7 +694,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     const ct = chatText(settings.replyLang).chat;
     setAnnounce(ct.workingAnnounce);
     try {
+      await runRemoval("chat");                         // the old chat goes before this question arrives, never with it
       const res = await sendMessage(q, statements, history, book, how);
+      if (mine !== chatNo.current) return;              // New chat was pressed meanwhile
       setMessages((m) => [...m, {
         role: "assistant", text: res.reply, toolCalls: res.tool_calls, mode: res.mode, question: q, outcome: res.outcome,
         pending: res.pending ?? null, pendingState: res.pending ? "open" : undefined,
@@ -536,18 +705,20 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setAnnounce(res.pending ? `${ct.checkSlip} ${first}` : `${ct.answer} ${first}`);
     } catch (e) {
       // the question stays in the conversation with Retry, so nothing typed is lost
+      if (mine !== chatNo.current) return;
       const msg = `${ct.couldNotAnswer} ${(e as Error).message}`;
       setMessages((m) => [...m, { role: "error", text: msg, retry: q }]);
       setAnnounce(msg);
     } finally {
-      setBusy(false);
+      if (mine === chatNo.current) setBusy(false);
     }
-  }, [busy, messages, statements, book, goToChat, settings.replyLang]);
+  }, [busy, messages, statements, book, goToChat, settings.replyLang, dropUndo, runRemoval]);
 
   const badge = provider
     ? (provider === "rules" ? t.mode.free : hybrid ? t.mode.hybrid(provider) : t.mode.ai(provider))
     : null;
-  const closeUndo = useCallback(() => setUndo(null), []);
+  const closeUndo = useCallback(() => { undoOf.current = null; setUndo(null); }, []);
+  const closeDone = useCallback(() => setDone(null), []);
 
   const canSave = account.status !== "signed" || account.role === "owner" || account.role === "staff";
   // Bank statements a person uploaded here as a guest are real data; offer to keep
@@ -602,12 +773,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     settings, updateSettings, setBusinessName, overview, overviewError, refreshOverview,
     lowCount: overview?.attention?.low_stock_count ?? 0,
     ask, prefill, confirm, cancel, onFiles, useSample, removeStatements, newConversation, resetBook,
-    announce, setAnnounce, undo, closeUndo, evidence, setEvidence, focusComposer,
+    announce, setAnnounce, undo, closeUndo, done, closeDone, signInAgain, signedOut, evidence, setEvidence, focusComposer,
     deviceStatements, keepDeviceStatements, dismissDeviceStatements: markOffered, stageImport,
     canChangeBooks, setBooks, waitingCount,
   }), [canChangeBooks, setBooks, waitingCount, stageImport, deviceStatements, keepDeviceStatements, markOffered, ready, book, statements, messages, input, busy, uploading, notice, provider, hybrid, badge, settings,
        updateSettings, setBusinessName, overview, overviewError, refreshOverview, ask, prefill, confirm, cancel,
-       onFiles, useSample, removeStatements, newConversation, resetBook, announce, undo, closeUndo, evidence,
+       onFiles, useSample, removeStatements, newConversation, resetBook, announce, undo, closeUndo, done, closeDone, signInAgain, signedOut, evidence,
        focusComposer, account, canSave, signOut, createShop, switchShop, markVoice]);
 
   return <WorkspaceContext.Provider value={value}>{children}</WorkspaceContext.Provider>;

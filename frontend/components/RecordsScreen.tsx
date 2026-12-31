@@ -70,7 +70,7 @@ function Parties({ r }: { r: Records }) {
           const hit = want === p.party;
           return (
             <li key={p.party} ref={hit ? ref : undefined}>
-              <button type="button" className={`ledger-row${hit ? " highlight" : ""}`} onClick={() => prefill(t.ask.party(p.party))}>
+              <button type="button" className={`ledger-row${hit ? " highlight" : ""}`} onClick={() => prefill(p.kind === "supplier" ? t.ask.supplier(p.party) : t.ask.party(p.party))}>
                 <span>{p.party}
                   <span className={`sub${p.days_overdue > 0 ? " low" : ""}`}>
                     {due ? (p.days_overdue > 0 ? t.today.daysOverdue(p.days_overdue) : word) : t.records.settled}
@@ -153,14 +153,14 @@ function Cash({ r }: { r: Records }) {
       <div className="group">
         <h3>{t.records.statements}</h3>
         <p className="meta" style={{ margin: "0 0 var(--space-2)" }}>{t.records.statementsHelp}</p>
-        <div className="field-row">
+        {w.canSave && <div className="field-row">
           <label className="upload" aria-busy={w.uploading}>
             <input type="file" accept=".csv,.xlsx,.pdf,text/csv,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" multiple className="sr-only" disabled={w.uploading}
                    onChange={(e) => { void w.onFiles(e.target.files); e.target.value = ""; }} />
             {w.uploading ? t.composer.importing : t.records.upload}
           </label>
           {!w.statements.length && <button type="button" className="btn-link" disabled={w.uploading} onClick={() => void w.useSample()}>{t.records.useSample}</button>}
-        </div>
+        </div>}
         <ExportGuides target="statement" />
         {w.notice && <p className="status-error" role="alert">{w.notice}</p>}
         {w.statements.length > 0 && (
@@ -173,7 +173,7 @@ function Cash({ r }: { r: Records }) {
           </ul>
         )}
         {isSample && <p className="meta">{t.records.sampleNote}</p>}
-        {w.statements.length > 0 && <button type="button" className="btn-link" onClick={w.removeStatements}>{t.records.remove}</button>}
+        {w.canSave && w.statements.length > 0 && <button type="button" className="btn-link" onClick={w.removeStatements}>{t.records.remove}</button>}
       </div>
 
       {!c && <div className="empty-state"><p>{t.records.noStatements}</p></div>}
@@ -227,13 +227,14 @@ function Cash({ r }: { r: Records }) {
 
 export function RecordsScreen({ section }: { section: Section }) {
   const w = useWorkspace();
-  const { data, error } = useShopData("records");
+  const { data, error, retry } = useShopData("records");
 
   return (
     <section className="section" aria-labelledby="sec-h">
       <h2 id="sec-h" className="sr-only">{SECTION_LABEL[section]}</h2>
       {!data && !error && <p className="meta" role="status">{t.records.loading}</p>}
-      {error && <p className="status-error" role="alert">{t.records.error}</p>}
+      {error && <p className="status-error" role="alert">{t.records.error}{" "}
+        <button type="button" className="btn btn-secondary btn-sm" onClick={retry}>{t.today.retry}</button></p>}
       {data && section === "stock" && <><Stock r={data} /><ImportSheet kind="items" /></>}
       {data && section === "parties" && <><Parties r={data} /><PartiesImport /></>}
       {data && section === "entries" && <><Entries r={data} />{w.canSave && <ExportForCA />}</>}

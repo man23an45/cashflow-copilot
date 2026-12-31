@@ -2,7 +2,7 @@
 
 // "Where do you keep your books?" One book per shop: either this app is the main book, or the
 // shop's other app stays the main book and this one only reads its reports (no entries saved here).
-import { useState } from "react";
+import { useEffect, useState } from "react";
 
 import type { BooksMode, Software } from "@/lib/api";
 import { appName, setupOf, SOFTWARE } from "@/lib/books";
@@ -16,6 +16,8 @@ export function BooksSetup({ compact = false, onSaved, level = 3 }: { compact?: 
   const [mode, setMode] = useState<BooksMode>(current.mode);
   const [state, setState] = useState<"idle" | "saving" | "saved" | "error">("idle");
   const [error, setError] = useState("");
+  // the book arrives after the first paint: show the choice that is really saved, not the default
+  useEffect(() => { setSoftware(current.software); setMode(current.mode); }, [current.software, current.mode]);
   const app = appName(software);
   const effectiveMode: BooksMode = software === "none" ? "copilot" : mode;
   const changed = software !== current.software || effectiveMode !== current.mode;

@@ -45,6 +45,8 @@ export function PeopleSettings() {
     } finally { setBusy(false); }
   }
 
+  const [asking, setAsking] = useState<string | null>(null);      // one check before someone loses access
+
   async function act(fn: () => Promise<unknown>, done: string) {
     setError("");
     try { await fn(); w.setAnnounce(done); load(); } catch (err) { setError(err instanceof ApiError ? err.message : s.failed); }
@@ -59,12 +61,18 @@ export function PeopleSettings() {
           {data.members.map((m) => (
             <li key={m.user_id}>
               <div className="ledger-row">
-                <span>{m.email || s.unknownEmail}{m.you ? ` ${s.you}` : ""}<span className="sub">{s.roleName[m.role]}</span></span>
-                {owner && !m.you && m.role !== "owner" && (
-                  <button type="button" className="btn btn-secondary btn-sm"
-                          onClick={() => void act(() => removePerson(m.user_id), s.removed(m.email))}
+                <span>{m.email || s.unknownEmail}{m.you ? ` ${s.you}` : ""}<span className="sub">{asking === m.user_id ? s.sure(m.email) : s.roleName[m.role]}</span></span>
+                {owner && !m.you && m.role !== "owner" && (asking === m.user_id ? (
+                  <span className="actions" role="group" aria-label={s.sure(m.email)}>
+                    <button type="button" className="btn btn-primary btn-sm" autoFocus
+                            onClick={() => { setAsking(null); void act(() => removePerson(m.user_id), s.removed(m.email)); }}
+                            aria-label={s.removeLabel(m.email)}>{s.remove}</button>
+                    <button type="button" className="btn btn-secondary btn-sm" onClick={() => setAsking(null)}>{s.keep}</button>
+                  </span>
+                ) : (
+                  <button type="button" className="btn btn-secondary btn-sm" onClick={() => setAsking(m.user_id)}
                           aria-label={s.removeLabel(m.email)}>{s.remove}</button>
-                )}
+                ))}
               </div>
             </li>
           ))}

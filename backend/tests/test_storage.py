@@ -612,3 +612,63 @@ def test_upi_id_owner_sets_members_get_link(client, world, dburl):
             c.execute("update public.book_settings set upi_id = 'not a upi' where business_id = %s", (world["shop_a"],))
     client.post("/api/books/setup", json={**body, "upi_id": None}, headers=_h(world["a"]))
     assert client.get(f"/api/book?business_id={world['shop_a']}", headers=_h(world["a"])).json()["book"]["setup"]["upi_id"] is None
+
+
+def test_a_cancelled_name_can_be_added_again(dburl, client):
+    """31 Dec 2026: the slip said Saved but the customer never appeared, and the item was refused for good."""
+    from app.ledger import book as ledger
+    uid = _user(dburl, "again@example.test")
+    with _as(dburl, uid) as conn:
+        bid = conn.execute("insert into businesses (owner_id, name) values (%s, 'Again') returning id::text", (uid,)).fetchone()[0]
+        conn.commit()
+    c, h = client, _h(uid, "again@example.test")
+
+    def say(message):
+        j = c.post("/api/chat", headers=h, json={"message": message, "business_id": bid, "free_only": True}).json()
+        assert j["pending"], (message, j["reply"])
+        r = c.post("/api/ledger/confirm", headers=h, json={"pending": j["pending"], "business_id": bid})
+        assert r.status_code == 200, r.text
+        return r.json()["entry"]["id"]
+    for first, again in (("Add customer Kiran Stores", "Add customer Kiran Stores 9876543210"),
+                         ("Add item Jaggery, 30 kg bags, 14 in stock, reorder at 10", "Add item Jaggery, 30 kg bags, 15 in stock, reorder at 10")):
+        e = say(first)
+        say(f"cancel {e}")
+        say(again)
+    say("Kiran Stores owes me ₹500 from before")
+    book = c.get(f"/api/book?business_id={bid}", headers=h).json()["book"]
+    now = ledger.effective(ledger.Book.model_validate(book))
+    assert [p.phone for p in now.parties] == ["9876543210"] and [i.name for i in now.items] == ["Jaggery"]
+    assert ledger.stock_of(now, now.items[0].sku) == 15
+    r = c.post("/api/chat", headers=h, json={"message": "How much does Kiran Stores owe me?", "business_id": bid, "free_only": True})
+    assert "₹500.00" in r.json()["reply"]
+
+
+def test_before_the_update_it_says_so_and_saves_nothing(dburl, client):
+    """A shop whose database hasn't had migration 0012 yet gets the truth, not "Saved"."""
+    uid = _user(dburl, "older@example.test")
+    with _as(dburl, uid) as conn:
+        bid = conn.execute("insert into businesses (owner_id, name) values (%s, 'Older') returning id::text", (uid,)).fetchone()[0]
+        conn.commit()
+    h = _h(uid, "older@example.test")
+    with psycopg.connect(dburl, autocommit=True) as c:
+        c.execute("create unique index items_name_uq on public.items (business_id, lower(name)) where business_id = '" + bid + "'")
+    try:
+        def slip(m):
+            return client.post("/api/chat", headers=h, json={"message": m, "business_id": bid, "free_only": True}).json()["pending"]
+        confirm = lambda p: client.post("/api/ledger/confirm", headers=h, json={"pending": p, "business_id": bid})  # noqa: E731
+        e = confirm(slip("Add item Jaggery, 30 kg bags, 14 in stock")).json()["entry"]["id"]
+        confirm(slip(f"cancel {e}"))
+        r = confirm(slip("Add item Jaggery, 30 kg bags, 15 in stock"))
+        assert r.status_code == 409 and "migration 0012" in r.json()["detail"] and "Not saved" in r.json()["detail"]
+        assert len(client.get(f"/api/book?business_id={bid}", headers=h).json()["book"]["log"]) == 2
+    finally:
+        with psycopg.connect(dburl, autocommit=True) as c:
+            c.execute("drop index public.items_name_uq")
+
+
+def test_odd_input_is_refused_plainly(client, world):
+    h = _h(world["a"])
+    shop = world["shop_a"]
+    assert client.post("/api/people/remove", headers=h, json={"business_id": shop, "id": "nope"}).status_code == 422
+    r = client.post("/api/feedback", headers=h, json={"body": "  \x00 ", "business_id": shop})
+    assert r.status_code == 422 and r.json()["detail"] == "Please write something first."

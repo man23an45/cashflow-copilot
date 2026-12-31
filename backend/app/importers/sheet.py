@@ -12,7 +12,7 @@ from __future__ import annotations
 import csv
 import io
 import re
-from decimal import Decimal, InvalidOperation
+from decimal import ROUND_HALF_UP, Decimal, InvalidOperation
 
 MAX_ROWS = 500
 MAX_BYTES = 2_000_000
@@ -196,6 +196,13 @@ def _dec(v: str, what: str) -> Decimal:
         raise SheetError(f"{what} “{v}” isn't a number")
     if d < 0:
         raise SheetError(f"{what} can't be negative")
+    places = Decimal("0.01") if what in ("Old dues", "Amount to get", "Amount to give") else Decimal("0.001")
+    if d > Decimal("100000000") or d.as_tuple().exponent < -9:
+        raise SheetError(f"{what} “{v[:20]}” doesn't look right")
+    if d and d < places:
+        raise SheetError(f"{what} “{v[:20]}” is too small")
+    d = d.quantize(places, rounding=ROUND_HALF_UP)
+    d = d.quantize(Decimal(1)) if d == d.to_integral() else d.normalize()
     return d
 
 

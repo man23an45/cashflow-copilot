@@ -162,6 +162,9 @@ MORE_RULES: list[tuple[str, Repl]] = [
      lambda m: "Main sirf wahi regular paise aage kar sakta hoon jo aapke bank statement mein dikhte hain"
                + (f": {m['n']}." if m["n"] else ", aur abhi aise koi nahi dikhe.") + f" Baaki logon ke liye rakam likhiye, jaise {m['x']}"),
     (r"What's the total for all of them\? For example (?P<x>\*\*.+?\*\*)", r"Sabka total kitna hai? Jaise \g<x>"),
+    (r"This name was added and cancelled before, and the shop's database needs a small update \(migration 0012\) before it can be used again\. Not saved\. For now, please use a slightly different name\.",
+     "Ye naam pehle joda aur cancel kiya gaya tha. Ise phir se use karne ke liye database mein chhota update (migration 0012) chahiye. Save nahi hua. Filhaal thoda alag naam likhiye."),
+    (r"Please give the quantity with at most 3 decimals\.", "Kripya quantity mein point ke baad zyada se zyada 3 ank likhiye."),
     # the correction slip
     (r"Cancels: (?P<e>\S+) \((?P<x>.+)\)", r"Cancel hogi: \g<e> (\g<x>)"),
     (r"Removes from your items: (?P<x>.+)", r"Aapke items se hatega: \g<x>"),

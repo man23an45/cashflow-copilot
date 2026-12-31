@@ -5,6 +5,8 @@
 // book until the owner presses Confirm; then a quiet green "✓ Saved" closes it,
 // the same as on the website. No fake success: it only appears after the save
 // succeeded. The entry's number is in Records → Entries log.
+import { useRef } from "react";
+
 import type { Pending } from "@/lib/api";
 import { t as en } from "@/lib/strings/en";
 import { chatText, type ReplyLang } from "@/lib/strings/hi";
@@ -37,6 +39,9 @@ export function EntrySlip({ pending, state = "open", note, onConfirm, onCancel, 
   onConfirm: () => void; onCancel: () => void;
 }) {
   const id = `slip-${index}`;
+  // the pressed button goes away: keep the keyboard and the screen reader on this slip
+  const box = useRef<HTMLElement>(null);
+  const press = (fn: () => void) => () => { fn(); requestAnimationFrame(() => box.current?.focus({ preventScroll: true })); };
   const words = chatText(lang);
   const t = { ...en, slip: words.slip };
   const title = t.slip.titles[pending.action] ?? t.slip.fallbackTitle;
@@ -49,7 +54,7 @@ export function EntrySlip({ pending, state = "open", note, onConfirm, onCancel, 
   const status = t.slip.status[state];
 
   return (
-    <section className={`slip is-${state}`} aria-labelledby={`${id}-title`}>
+    <section ref={box} tabIndex={-1} className={`slip is-${state}`} aria-labelledby={`${id}-title`}>
       <div className="slip-head">
         <h2 id={`${id}-title`}>{title}</h2>
         {state !== "saved" && <span className="slip-status">{status}</span>}
@@ -69,10 +74,10 @@ export function EntrySlip({ pending, state = "open", note, onConfirm, onCancel, 
       {state === "open" && !canSave && <p className="slip-note status-warning">{t.account.readOnly}</p>}
       {state === "open" && canSave && (
         <>
-          <p className="slip-note meta">{t.slip.check}</p>
+          {note ? <p className="slip-note status-error" role="alert">{note}</p> : <p className="slip-note meta">{t.slip.check}</p>}
           <div className="confirm-bar">
-            <button type="button" className="btn btn-primary btn-sm" onClick={onConfirm}>{t.slip.confirm}</button>
-            <button type="button" className="btn btn-secondary btn-sm" onClick={onCancel}>{t.slip.cancel}</button>
+            <button type="button" className="btn btn-primary btn-sm" onClick={press(onConfirm)}>{t.slip.confirm}</button>
+            <button type="button" className="btn btn-secondary btn-sm" onClick={press(onCancel)}>{t.slip.cancel}</button>
           </div>
         </>
       )}

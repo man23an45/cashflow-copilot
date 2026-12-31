@@ -18,21 +18,31 @@ import re
 from datetime import date, datetime, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal
 from difflib import SequenceMatcher
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, field_validator
+from pydantic import AfterValidator, BaseModel, Field, field_validator
 
 from app.clock import today as _today
 from app.engine.summary import inr
 
 
 # ---------------------------------------------------------------- model --
+def _sane(v: Decimal) -> Decimal:
+    """A number a shop could really have. 1E+999999 is short to send but takes minutes to write out."""
+    if v and (abs(v.adjusted()) > 15 or v.as_tuple().exponent < -15):
+        raise ValueError("That number is too large or too small.")
+    return v
+
+
+Num = Annotated[Decimal, AfterValidator(_sane)]
+
+
 class Item(BaseModel):
     sku: str
     name: str
     unit: str                         # plural, e.g. "cartons"
     unit_note: str = ""               # e.g. "25 kg each"
-    reorder_level: Decimal
+    reorder_level: Num
     aliases: list[str] = Field(default_factory=list)
     added_by: str = ""                # entry that added this item from the chat ("" = set up with the book)
 
@@ -49,7 +59,7 @@ class Movement(BaseModel):
     date: date
     type: Literal["opening", "received", "sold", "adjustment"]
     sku: str
-    qty: Decimal                      # always positive; type gives the direction
+    qty: Num                      # always positive; type gives the direction
     party: str = ""
     note: str = ""
 
@@ -60,13 +70,13 @@ class Invoice(BaseModel):
     party: str
     date: date
     due: date
-    amount: Decimal
+    amount: Num
     note: str = ""
 
 
 class Allocation(BaseModel):
     invoice: str
-    amount: Decimal
+    amount: Num
 
 
 class Payment(BaseModel):
@@ -74,7 +84,7 @@ class Payment(BaseModel):
     date: date
     direction: Literal["in", "out"]   # in = from a customer, out = to a supplier
     party: str
-    amount: Decimal
+    amount: Num
     allocations: list[Allocation] = Field(default_factory=list)
     note: str = ""
 
@@ -86,10 +96,10 @@ class CashSale(BaseModel):
     """Money taken at the counter (cash, UPI, card or bank), with or without item lines."""
     id: str
     date: date
-    amount: Decimal
+    amount: Num
     method: Literal["cash", "upi", "card", "bank"] = "cash"
     sku: str = ""                     # set when the sale names an item (stock goes down)
-    qty: Decimal | None = None
+    qty: Num | None = None
     customer: str = ""
     note: str = ""
 
@@ -97,7 +107,7 @@ class CashSale(BaseModel):
 class Expense(BaseModel):
     id: str
     date: date
-    amount: Decimal
+    amount: Num
     category: str
     paid_from: Literal["cash", "upi", "card", "bank"] = "cash"
     note: str = ""
@@ -204,6 +214,12 @@ def _q(x: Decimal) -> Decimal:
 def _num(x: Decimal) -> str:
     x = Decimal(x)
     return str(int(x)) if x == x.to_integral() else f"{x.normalize()}"
+
+
+def _many(q: Decimal, unit: str) -> str:
+    """'1 bag', '2 bags', '3 kg'."""
+    one = next((k for k, v in UNIT_PLURALS.items() if v == unit and v != k), None)
+    return f"{_num(q)} {one if one and q == 1 else unit}"
 
 
 # ---------------------------------------------------------------- lookups --
@@ -519,6 +535,8 @@ def _qty(value, item: Item, unit_word: str | None) -> Decimal:
         raise LedgerError("The quantity must be more than zero.")
     if q > 100000:
         raise LedgerError("That quantity looks too large. Please check it.")
+    if q != q.quantize(Decimal("0.001")):
+        raise LedgerError("Please give the quantity with at most 3 decimals.")
     q = Decimal(_num(q))                      # 20.0 -> 20
     if unit_word:
         u = unit_word.lower().rstrip("s")
@@ -587,7 +605,7 @@ def prepare_receive(book: Book, item: str, qty, supplier: str = "", unit: str | 
     q = _qty(qty, it, unit)
     day = _on(on)
     now = stock_of(book, it.sku)
-    lines = [f"Goods received: {_num(q)} {it.unit} of {it.name}"
+    lines = [f"Goods received: {_many(q, it.unit)} of {it.name}"
              + (f" ({it.unit_note})" if it.unit_note else ""),
              f"From: {sup.name}" if sup else "From: (no supplier given)",
              f"Date: {day:%d %b %Y}",
@@ -611,7 +629,7 @@ def prepare_sale(book: Book, item: str, qty, customer: str = "", unit: str | Non
     if q > now:
         raise LedgerError(f"Only {_num(now)} {it.unit} of {it.name} in stock, so I can't record "
                           f"a sale of {_num(q)}. Record the goods received first if stock arrived.")
-    lines = [f"Goods sold: {_num(q)} {it.unit} of {it.name}",
+    lines = [f"Goods sold: {_many(q, it.unit)} of {it.name}",
              f"To: {cust.name}" if cust else "To: walk-in / cash customer",
              f"Date: {day:%d %b %Y}",
              f"Stock after saving: {_num(now)} → {_num(now - q)} {it.unit}"]
@@ -751,10 +769,10 @@ def prepare_cash_sale(book: Book, amount=None, item: str = "", qty=None, unit: s
             raise LedgerError(f"Only {_num(now)} {it.unit} of {it.name} in stock, so I can't record "
                               f"a sale of {_num(q)}. Record the goods received first if stock arrived.")
         if amount in (None, "") and rate in (None, ""):
-            raise LedgerError(f"How much did you get for the {_num(q)} {it.unit} of {it.name}? "
+            raise LedgerError(f"How much did you get for the {_many(q, it.unit)} of {it.name}? "
                               f"Give the total or the rate, e.g. “at ₹2,100 each”.")
         total = _amount(amount) if amount not in (None, "") else _q(q * _amount(rate))
-        lines.append(f"Goods sold: {_num(q)} {it.unit} of {it.name}")
+        lines.append(f"Goods sold: {_many(q, it.unit)} of {it.name}")
         data.update({"sku": it.sku, "qty": str(q)})
         lines.append(f"Money received: {inr(total)} by {METHOD_WORD[m]}"
                      + (f" ({_num(q)} × {inr(_amount(rate))})" if amount in (None, "") else ""))
@@ -770,7 +788,7 @@ def prepare_cash_sale(book: Book, amount=None, item: str = "", qty=None, unit: s
     lines.insert(1 if item.strip() else 1, f"Customer: {cust.name}" if cust else "Customer: walk-in")
     lines.insert(2, f"Date: {day:%d %b %Y}")
     data["amount"] = str(total)
-    what = (f"Sold {_num(Decimal(data['qty']))} {it.unit} of {it.name} for {inr(total)}" if item.strip()
+    what = (f"Sold {_many(Decimal(data['qty']), it.unit)} of {it.name} for {inr(total)}" if item.strip()
             else f"Counter sales {inr(total)}")
     return _pending("cash_sale", lines, data, headline=f"{what} by {METHOD_WORD[m]}")
 
@@ -1145,7 +1163,7 @@ def _goods_total(d: dict) -> Decimal:
 def commit(book: Book, pending: Pending, now: datetime | None = None) -> tuple[Book, LogEntry]:
     """Save a confirmed entry. The only function that changes the book."""
     now = now or datetime.now(timezone.utc)
-    if not hmac.compare_digest(pending.signature, _sign(pending)):
+    if not hmac.compare_digest(pending.signature.encode(), _sign(pending).encode()):
         raise LedgerError("This entry was changed after it was checked. Please ask again.")
     if (why := mirror_refusal(book, pending.action)):
         raise LedgerError(why)
@@ -1155,7 +1173,11 @@ def commit(book: Book, pending: Pending, now: datetime | None = None) -> tuple[B
     for e in reversed(book.log):
         if e.id in gone:
             continue                              # cancelled, so recording it again is right
-        at = datetime.fromisoformat(e.at)
+        try:
+            at = datetime.fromisoformat(e.at)
+            at = at if at.tzinfo else at.replace(tzinfo=timezone.utc)
+        except ValueError:                        # a guest's hand-edited file: not a reason to refuse
+            continue
         if now - at > DUPLICATE_WINDOW:
             break
         if e.fingerprint == pending.fingerprint:

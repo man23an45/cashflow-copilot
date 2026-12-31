@@ -367,9 +367,11 @@ class RulesProvider(Provider):
         names = [i["name"] for i in rec.get("items", [])
                  if not (pays_late and i.get("direction") == "outflow")
                  and (i.get("category") != "Salaries & wages" or re.search(r"salar|wage|staff", t))]
-        target = next((n for n in names
-                       if any(re.search(rf"\b{re.escape(w)}\b", t) for w in n.lower().split() if len(w) > 3 and w not in
-                              {"salary", "payment", "challan"})), None)
+        def said(n: str) -> int:        # how much of this name is in the question: "Bank interest" is not "Bank charges"
+            words = [w for w in n.lower().split() if len(w) > 3 and w not in {"salary", "payment", "challan"}]
+            return sum(bool(re.search(rf"\b{re.escape(w)}\b", t)) for w in words) + 5 * (n.lower() in t)
+        target = max(names, key=said, default=None)
+        target = target if target and said(target) else None
         if target is None and pays_late and not re.search(r"\b(rent|gst|emi|salar\w*|wages?|electric\w*)\b", t):
             regular = [i["name"] for i in rec.get("items", []) if i.get("direction") == "inflow"]
             return Reply("I can only delay regular money that shows up in your bank statement"

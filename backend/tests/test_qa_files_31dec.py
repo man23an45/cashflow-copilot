@@ -199,3 +199,35 @@ def test_forecast_says_how_old_the_statement_is():
     t = RulesProvider(ToolRunner(store(old))).respond([{"role": "user", "content": "forecast 30 days"}]).text
     assert "counts from 01 Feb 2020, the last date in your statement" in t
     assert SheetError
+
+
+def test_huge_numbers_are_refused_at_once():
+    import time
+    from fastapi.testclient import TestClient
+    from app.api.main import create_app
+    c = TestClient(create_app())
+    for bad in ("1E+999999", "1E-999999", "NaN"):
+        t0 = time.time()
+        r = c.post("/api/overview", json={"min_balance": bad, "statements": [{"name": "a", "text": A}]})
+        assert r.status_code == 422 and time.time() - t0 < 2
+    assert c.post("/api/overview", json={"min_balance": 50000, "statements": []}).status_code == 200
+
+
+def test_import_numbers_the_book_cannot_hold():
+    r = people("Name,Type,Phone,Old dues\nA,customer,,9999999999999\nB,customer,,0.001\nC,customer,,1e400\nD,customer,,12.505\n")
+    assert [x["status"] for x in r["rows"]] == ["error", "error", "error", "new"] and r["new"][0]["dues"] == "12.51"
+
+
+def test_one_bag_is_a_bag():
+    p = L.prepare_sale(sample_book(), "sugar", 1, "Sharma Stores", rate=2100)
+    assert p.lines[0].startswith("Goods sold: 1 bag of Sugar")
+
+
+def test_what_if_picks_the_named_item():
+    from app.chat.rules import RulesProvider
+    run = ToolRunner(store("Date,Description,Amount,Balance\n" + "".join(
+        f"05/{m:02d}/2026,BANK CHARGES CONSOLIDATED,-100,{10000 - 100 * m}\n20/{m:02d}/2026,BANK INTEREST CREDIT,50,{10050 - 100 * m}\n" for m in (9, 10, 11))))
+    names = [i["name"] for i in run.get_recurring_items()["items"]]
+    want = next((n for n in names if "nterest" in n), None)
+    if want:
+        assert want in RulesProvider(run).respond([{"role": "user", "content": f"What if I skip {want}?"}]).text

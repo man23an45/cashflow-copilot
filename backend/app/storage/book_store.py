@@ -146,10 +146,9 @@ def append_commit(cur: psycopg.Cursor, business_id: str, old: ledger.Book, new: 
             cur.execute("""insert into public.items (business_id, sku, name, unit, unit_note, reorder_level, aliases, entry_id)
                            values (%s,%s,%s,%s,%s,%s,%s,%s)""",
                         (business_id, it.sku, it.name, it.unit, it.unit_note, it.reorder_level, it.aliases, entry.id))
-    for p in new.parties:
-        if (p.name, p.kind) not in have(old.parties, lambda r: (r.name, r.kind)):
-            cur.execute("""insert into public.parties (business_id, name, kind, phone, entry_id)
-                           values (%s,%s,%s,%s,%s)""", (business_id, p.name, p.kind, p.phone, entry.id))
+    for p in new.parties[len(old.parties):]:      # by position: a cancelled party's name may be used again
+        cur.execute("""insert into public.parties (business_id, name, kind, phone, entry_id)
+                       values (%s,%s,%s,%s,%s)""", (business_id, p.name, p.kind, p.phone, entry.id))
     for m in new.movements:
         if m.id not in have(old.movements, lambda r: r.id):
             cur.execute("""insert into public.movements (business_id, id, date, type, sku, qty, party, note, entry_id)

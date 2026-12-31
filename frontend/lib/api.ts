@@ -59,6 +59,12 @@ export class ApiError extends Error {
 let signed: { token: string; businessId: string } | null = null;
 export function setSigned(s: { token: string; businessId: string } | null) { signed = s; }
 export function isSigned() { return signed !== null; }
+/** The shop a tap was made in, to finish that tap later whatever is open by then. */
+export type Where = { token: string; businessId: string };
+export function signedHere(): Where | null { return signed; }
+let renew: (() => Promise<string | null>) | null = null;
+/** How to renew a sign-in that ran out (returns the new token, or null when the person must sign in again). */
+export function onSessionExpired(fn: () => Promise<string | null>) { renew = fn; }
 // The owner's reply language (Settings → Reply language): goes with chat, confirm and import.
 let replyLang: "en" | "hinglish" = "en";
 export function setReplyLang(l: "en" | "hinglish") { replyLang = l; }
@@ -83,10 +89,10 @@ async function fetchWithin(url: string, init: RequestInit, ms = 45000): Promise<
   try { return await fetch(url, { ...init, signal: init.signal ?? ctl.signal }); } finally { clearTimeout(timer); }
 }
 
-async function request<T>(path: string, init?: RequestInit): Promise<T> {
+async function request<T>(path: string, init?: RequestInit, renewed = false): Promise<T> {
   let res: Response;
   const headers = new Headers(init?.headers);
-  if (signed) headers.set("Authorization", `Bearer ${signed.token}`);
+  if (signed && !headers.has("Authorization")) headers.set("Authorization", `Bearer ${signed.token}`);
   // A phone network can drop a connection that was kept open between taps; a fresh one usually works.
   // So a request that cannot save anything twice is tried once more before we give up.
   const once = SAVES.some((p) => path.startsWith(p));
@@ -103,8 +109,20 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   }
   const body = await res.json().catch(() => ({}));
   if (!res.ok) {
-    const detail = body?.detail;
-    throw new ApiError(typeof detail === "string" ? detail : `Request failed (${res.status})`, res.status);
+    // refused before anything was done, so the same request is safe to send again with a renewed sign-in
+    if (res.status === 401 && signed && renew && !renewed) {
+      const shop = signed.businessId, token = await renew();
+      if (token) {
+        if (signed?.businessId === shop) signed = { token, businessId: shop };
+        const again = new Headers(init?.headers);
+        again.set("Authorization", `Bearer ${token}`);
+        return request<T>(path, { ...init, headers: again }, true);
+      }
+    }
+    const detail = typeof body?.detail === "string" ? body.detail : null;
+    throw new ApiError(res.status === 401 ? "Your sign-in has ended. Please sign in again."
+      : res.status >= 500 ? "Something went wrong on our side. Please try again."
+      : detail ?? "That didn't work. Please check it and try again.", res.status);
   }
   return body as T;
 }
@@ -322,20 +340,18 @@ export function saveStatement(name: string, text: string): Promise<{ id: string 
   });
 }
 
-export function removeShopStatements(): Promise<{ removed: number }> {
-  return request("/api/statements/remove", {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ business_id: signed?.businessId }),
-  });
+const inShop = (at: Where): RequestInit => ({
+  method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${at.token}` },
+  body: JSON.stringify({ business_id: at.businessId }),
+});
+export function removeShopStatements(at: Where): Promise<{ removed: number }> {
+  return request("/api/statements/remove", inShop(at));
 }
 
 export function chatHistory(): Promise<{ messages: Record<string, unknown>[] }> {
   return request(`/api/chat/history?business_id=${encodeURIComponent(signed?.businessId ?? "")}`);
 }
 
-export function clearChat(): Promise<{ cleared: number }> {
-  return request("/api/chat/clear", {
-    method: "POST", headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ business_id: signed?.businessId }),
-  });
+export function clearChat(at: Where): Promise<{ cleared: number }> {
+  return request("/api/chat/clear", inShop(at));
 }

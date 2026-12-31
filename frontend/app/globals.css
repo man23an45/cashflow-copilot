@@ -365,7 +365,8 @@ dialog.evidence-dialog .evidence { width: 100%; height: 100%; box-sizing: border
   cursor: pointer;
 }
 .upload:hover { background: var(--color-primary-soft); border-color: var(--color-text); }
-.upload:focus-within { outline: 2px solid var(--color-focus); outline-offset: 2px; }
+.upload, .file-btn, .attach { position: relative; }   /* holds its hidden file input, so focusing it can't scroll the page */
+.upload:focus-within, .file-btn:focus-within { outline: 2px solid var(--color-focus); outline-offset: 2px; }
 .upload[aria-busy="true"] { opacity: 0.6; cursor: progress; }
 
 /* ---- conversation ------------------------------------------------------- */
@@ -577,7 +578,8 @@ dialog.evidence-dialog .evidence { width: 100%; height: 100%; box-sizing: border
   .slip { max-width: none; padding: var(--space-3); }
   .slip .confirm-bar .btn { flex: 1; min-height: var(--target-min); font-size: var(--text-body); }
   .slip .confirm-bar .btn-primary { flex: 2; }
-  .slip-rows dd { overflow-wrap: anywhere; }
+  .slip-rows { grid-template-columns: fit-content(46%) 1fr; }
+  .slip-rows dd { overflow-wrap: break-word; }
   .toast { bottom: calc(5.5rem + env(safe-area-inset-bottom)); }
   .msg-user { max-width: 92%; }
   .composer-hint { display: none; }
@@ -873,7 +875,10 @@ a { color: inherit; text-underline-offset: 0.2em; }
 .composer .round-btn.send:hover:not(:disabled) { background: color-mix(in oklab, var(--color-text) 85%, var(--color-bg)); color: var(--color-bg); }
 .composer .round-btn.send:disabled { background: color-mix(in oklab, var(--color-text) 10%, transparent); color: var(--color-text-secondary); cursor: default; }
 .composer .round-btn.mic.is-listening { color: var(--color-error); background: color-mix(in oklab, var(--color-error) 12%, transparent); box-shadow: 0 0 0 2px var(--color-error); }
-.composer .composer-box .voice-status { position: absolute; left: 16px; bottom: calc(100% + 6px); }
+.composer .composer-box .voice-status {
+  position: absolute; left: 10px; right: 10px; bottom: calc(100% + 6px); width: fit-content;
+  padding: 4px 10px; border-radius: 12px; background: var(--color-surface); border: var(--rule);
+}
 .composer .composer-hint { padding-left: 18px; margin-top: 6px; }
 .composer .spin { animation: composer-spin 0.9s linear infinite; }
 @keyframes composer-spin { to { transform: rotate(360deg); } }
@@ -1047,4 +1052,16 @@ a { color: inherit; text-underline-offset: 0.2em; }
 @media (max-width: 48rem) and (min-height: 30.01rem), (max-width: 48rem) and (orientation: portrait) {
   .tabs.has-mark .tab[aria-current="page"] { border: 1px solid var(--color-border); background: none; }
   .tab-mark { border: 1.5px solid var(--mark); border-radius: 100px; background: color-mix(in oklab, var(--mark) 9%, transparent); }
+}
+
+/* the slip takes the keyboard after Confirm or Cancel; it is not a control, so only keyboard users see where they are */
+.slip:focus { outline: none; }
+.slip:focus-visible { outline: 2px solid var(--color-focus); outline-offset: 3px; }
+.toast-done { padding: var(--space-2) var(--space-4); }
+.not-found { min-height: 60vh; display: grid; align-content: center; justify-items: start; gap: var(--space-3); padding: var(--space-6) var(--space-4); max-width: 34rem; margin: 0 auto; }
+
+/* Windows high contrast removes background colours: mark the current choice and the focused box with lines instead */
+@media (forced-colors: active) {
+  .nav-link[aria-current="page"], .tab[aria-current="page"], .lang-switch label.is-on { outline: 2px solid Highlight; outline-offset: -2px; }
+  .composer .composer-box:focus-within { outline: 2px solid Highlight; }
 }

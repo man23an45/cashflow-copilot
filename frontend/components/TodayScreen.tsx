@@ -7,6 +7,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 
+import { Gate } from "@/components/AccountGate";
 import { BooksSetup, booksAlreadyChosen, markBooksAsked } from "@/components/BooksSetup";
 import { Composer } from "@/components/Composer";
 import { MorningBrief } from "@/components/MorningBrief";
@@ -274,60 +275,8 @@ function Recent({ entries }: { entries: Overview["recent_entries"] }) {
   );
 }
 
-/** Signed in but no shop yet (or the book couldn't load): one short step, nothing else. */
-function AccountGate() {
-  const w = useWorkspace();
-  const [name, setName] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState("");
-  const a = w.account;
-  if (a.status === "loading") return <p className="meta" role="status">{t.today.loading}</p>;
-  if (a.status !== "signed") return null;
-  if (a.error) {
-    return (
-      <div className="empty-state" role="alert">
-        <p>{t.account.loadError}</p>
-        <p className="secondary">{/401|expired|sign in/i.test(a.error) ? t.account.expired : a.error}</p>
-        <div className="field-row">
-          <button type="button" className="btn btn-secondary btn-sm" onClick={() => window.location.reload()}>{t.account.retry}</button>
-          <button type="button" className="btn-link" onClick={() => void w.signOut()}>{t.account.signOut}</button>
-        </div>
-      </div>
-    );
-  }
-  return (
-    <form className="empty-state field" style={{ maxWidth: "none" }} onSubmit={async (e) => {
-      e.preventDefault();
-      if (!name.trim()) return;
-      setBusy(true); setError("");
-      try { await w.createShop(name); } catch (err) { setError((err as Error).message); setBusy(false); }
-    }}>
-      <h2 style={{ margin: 0, fontSize: "var(--text-heading-sm)" }}>{t.account.noShopTitle}</h2>
-      <p className="secondary">{t.account.noShopHelp}</p>
-      <label htmlFor="shop-name">{t.account.shopName}</label>
-      <div className="field-row">
-        <input id="shop-name" type="text" value={name} maxLength={120} autoComplete="organization"
-               onChange={(e) => setName(e.target.value)} />
-        <button type="submit" className="btn btn-primary" disabled={busy || !name.trim()}>{busy ? t.account.creating : t.account.create}</button>
-      </div>
-      {error && <p className="status-error" role="alert">{error}</p>}
-    </form>
-  );
-}
-
 export function TodayScreen() {
-  const w = useWorkspace();
-  const gate = w.account.status === "loading" || (w.account.status === "signed" && (!w.account.shopId || !!w.account.error));
-  if (gate) {
-    return (
-      <div className="screen">
-        <main className="page" aria-label={t.today.title}>
-          <div className="page-inner"><AccountGate /></div>
-        </main>
-      </div>
-    );
-  }
-  return <TodayContent />;
+  return <Gate label={t.today.title}><TodayContent /></Gate>;
 }
 
 function TodayContent() {
@@ -336,10 +285,7 @@ function TodayContent() {
   const business = o?.business ?? w.book?.business ?? "";
   const today = new Date().toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric" });
 
-  function onType(v: string) {
-    w.setInput(v);
-    if (v.trim()) w.prefill(v);   // starting to type moves into Chat; the draft comes along
-  }
+  const mirror = w.book?.setup?.mode === "mirror";     // the shop's other app is the main book: nothing is recorded here
 
   return (
     <div className="screen">
@@ -351,7 +297,7 @@ function TodayContent() {
               <h1 id="today-h" className="page-title">{business ? t.today.namaste(business) : t.today.title}</h1>
             </div>
             <div className="today-composer">
-              <Composer id="today-question" value={w.input} onChange={onType} onSubmit={() => void w.ask(w.input)}
+              <Composer id="today-question" value={w.input} onChange={w.setInput} onSubmit={() => void w.ask(w.input)}
                         busy={w.busy} rows={2} onFiles={(f) => void w.onFiles(f)} uploading={w.uploading} />
             </div>
             {w.notice && <p className="status-error" role="alert" style={{ margin: 0 }}>{w.notice}</p>}
@@ -385,9 +331,9 @@ function TodayContent() {
           {o && (o.has_book || o.has_statements) && <MorningBrief />}
           {o?.counts && (o.counts.items === 0 || o.counts.parties === 0) && <Setup counts={o.counts} />}
           {o?.attention && <Attention o={o.attention} />}
-          {o?.today && <SoFar d={o.today} />}
+          {o?.today && !mirror && <SoFar d={o.today} />}
           {o && <Cash c={o.cash} noBalance={o.has_statements} />}
-          {o?.has_book && <Recent entries={o.recent_entries} />}
+          {o?.has_book && !(mirror && o.recent_entries.length === 0) && <Recent entries={o.recent_entries} />}
           {business.includes("(sample)") && <p className="meta" style={{ margin: 0 }}>{t.today.sample}</p>}
         </div>
       </main>

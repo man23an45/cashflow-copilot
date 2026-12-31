@@ -8,7 +8,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 
-import { UndoToast } from "@/components/UndoToast";
+import { DoneToast, UndoToast } from "@/components/UndoToast";
 import { useWarmTabs } from "@/lib/shopData";
 import { t } from "@/lib/strings/en";
 import { accountsEnabled } from "@/lib/supabase";
@@ -104,7 +104,7 @@ function QuickNav({ onMenu }: { onMenu: () => void }) {
 
 export function AppShell({ children }: { children: ReactNode }) {
   const path = usePathname();
-  const { lowCount, announce, undo, closeUndo } = useWorkspace();
+  const { lowCount, announce, undo, closeUndo, done, closeDone } = useWorkspace();
   const drawerRef = useRef<HTMLDialogElement>(null);
   const menuRef = useRef<HTMLButtonElement>(null);
   useVisibleHeight();
@@ -144,6 +144,7 @@ export function AppShell({ children }: { children: ReactNode }) {
 
       <div className="sr-only" role="status" aria-live="polite">{announce}</div>
       <UndoToast item={undo} onClose={closeUndo} />
+      {!undo && <DoneToast text={done} onClose={closeDone} />}
     </div>
   );
 }

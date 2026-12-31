@@ -31,11 +31,13 @@ async function read<K extends keyof Kinds>(kind: K, w: Work): Promise<Kinds[K]> 
   return value;
 }
 
-export function useShopData<K extends keyof Kinds>(kind: K, delay = 0): { data: Kinds[K] | null; error: boolean } {
+export function useShopData<K extends keyof Kinds>(kind: K, delay = 0):
+    { data: Kinds[K] | null; error: boolean; retry: () => void } {
   const w = useWorkspace();
   const of = ofWork(w);
   const [got, setGot] = useState<{ of: unknown[]; data: Kinds[K] } | null>(null);
   const [error, setError] = useState(false);
+  const [tries, setTries] = useState(0);
   const wanted = w.ready && (kind !== "brief" || !!w.book || w.statements.length > 0);
 
   useEffect(() => {
@@ -48,10 +50,18 @@ export function useShopData<K extends keyof Kinds>(kind: K, delay = 0): { data: 
     }, delay);
     return () => { live = false; clearTimeout(id); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [kind, wanted, ...of]);
+  }, [kind, wanted, tries, ...of]);
+
+  // the figures couldn't be fetched: ask again by itself when the signal is back
+  useEffect(() => {
+    if (!error) return;
+    const again = () => setTries((n) => n + 1);
+    window.addEventListener("online", again);
+    return () => window.removeEventListener("online", again);
+  }, [error]);
 
   const data = got && same(got.of, of) ? got.data : wanted ? recall(kind, of) : null;
-  return { data, error: error && !data };
+  return { data, error: error && !data, retry: () => setTries((n) => n + 1) };
 }
 
 /** Phones and tablets: fetch what the other tabs need while the owner is still reading this one. */

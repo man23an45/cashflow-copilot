@@ -261,7 +261,7 @@ def ledger_reply(provider, question: str, original: str | None = None) -> Reply 
 def _ledger_reply(provider, question: str, original: str, calls: list[dict[str, Any]]) -> Reply | None:
     from app.ledger import book as L
 
-    book = provider.tools.store.book
+    book = L.effective(provider.tools.store.book)        # names that were added and cancelled are not in the book
     kind = reading.event_kind(original, question)
     named_day, question = reading.find_date(question)
     when = named_day.isoformat() if named_day else None
@@ -732,7 +732,9 @@ def _ledger_reply(provider, question: str, original: str, calls: list[dict[str, 
                          f"everyone. If they're new, say **Add customer {unknown}**.", calls)
         if parties:
             out = run("get_balances", {"party": parties[0].name})
-            key = "owes_you" if parties[0].kind == "customer" else "you_owe"
+            if "error" in out:
+                return Reply(out["error"], calls)
+            key = "owes_you" if "owes_you" in out else "you_owe"
             total = out[key]["display"]
             if not out["open_invoices"]:
                 return Reply(f"**{parties[0].name}** has nothing outstanding.", calls)

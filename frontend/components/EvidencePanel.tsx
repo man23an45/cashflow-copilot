@@ -70,7 +70,11 @@ function line(v: unknown): string {
 type Row = { label: string; value: string };
 const isMoney = (v: unknown): v is { display: string } => !!v && typeof v === "object" && "display" in (v as object);
 
+const ISO = /^\d{4}-\d{2}-\d{2}$/;
 function show(v: unknown): string {
+  if (typeof v === "string" && ISO.test(v)) {
+    return new Date(`${v}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
+  }
   if (v === null || v === undefined || v === "") return "—";
   if (typeof v === "boolean") return v ? "Yes" : "No";
   if (isMoney(v)) return v.display;
@@ -80,6 +84,11 @@ function show(v: unknown): string {
   }
   if (typeof v === "object") {
     const o = v as Record<string, unknown>;
+    if ("lowest_balance" in o && "end_balance" in o) {          // a forecast: where it ends and how low it goes
+      return [["Ends at", o.end_balance], ["lowest", o.lowest_balance], ["on", o.lowest_on]].map(([k, x]) => `${k} ${show(x)}`).join(", ")
+        .replace(", on ", " on ");
+    }
+    if ("from" in o && "to" in o) return `${show(o.from)} to ${show(o.to)}`;
     if ("date" in o && "type" in o) {
       const d = new Date(`${o.date}T00:00:00`).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" });
       return [d, `${o.quantity ?? ""} ${o.type}`.trim(), o.party].filter(Boolean).join(" · ");
@@ -111,7 +120,11 @@ function touched(calls: ToolCall[]) {
   return { items: [...items].slice(0, 6), parties: [...parties].slice(0, 6) };
 }
 
-function Content({ question, calls, onClose, hid }: { question?: string; calls: ToolCall[]; onClose: () => void; hid: string }) {
+function Content({ question, calls, onClose, onLeave, hid }: {
+  question?: string; calls: ToolCall[]; onClose: () => void; onLeave: () => void; hid: string;
+}) {
+  // on a phone the panel covers the chat: following one of its links puts it away
+  const leave = () => { if (window.matchMedia("(max-width: 64rem)").matches) onLeave(); };
   const tch = touched(calls);
   return (
     <>
@@ -140,11 +153,11 @@ function Content({ question, calls, onClose, hid }: { question?: string; calls: 
           <h3>{t.evidence.touched}</h3>
           <ul className="ledger">
             {tch.items.map((it) => (
-              <li key={`i-${it}`}><Link className="ledger-row" href={`/records/stock?item=${encodeURIComponent(it)}`}>
+              <li key={`i-${it}`}><Link className="ledger-row" onClick={leave} href={`/records/stock?item=${encodeURIComponent(it)}`}>
                 {t.evidence.inStock(it)} <span aria-hidden="true">→</span></Link></li>
             ))}
             {tch.parties.map((p) => (
-              <li key={`p-${p}`}><Link className="ledger-row" href={`/records/parties?party=${encodeURIComponent(p)}`}>
+              <li key={`p-${p}`}><Link className="ledger-row" onClick={leave} href={`/records/parties?party=${encodeURIComponent(p)}`}>
                 {t.evidence.inParties(p)} <span aria-hidden="true">→</span></Link></li>
             ))}
           </ul>
@@ -155,8 +168,8 @@ function Content({ question, calls, onClose, hid }: { question?: string; calls: 
   );
 }
 
-export function EvidencePanel({ open, question, calls, onClose }: {
-  open: boolean; question?: string; calls: ToolCall[]; onClose: () => void;
+export function EvidencePanel({ open, question, calls, onClose, onLeave }: {
+  open: boolean; question?: string; calls: ToolCall[]; onClose: () => void; onLeave: () => void;
 }) {
   const dialogRef = useRef<HTMLDialogElement>(null);
 
@@ -171,12 +184,13 @@ export function EvidencePanel({ open, question, calls, onClose }: {
   if (!open) return <dialog ref={dialogRef} className="evidence-dialog" />;
   return (
     <>
-      <aside className="evidence desktop" aria-labelledby="evidence-title">
-        <Content question={question} calls={calls} onClose={onClose} hid="evidence-title" />
+      <aside className="evidence desktop" aria-labelledby="evidence-title"
+             onKeyDown={(e) => { if (e.key === "Escape") onClose(); }}>
+        <Content question={question} calls={calls} onClose={onClose} onLeave={onLeave} hid="evidence-title" />
       </aside>
       <dialog ref={dialogRef} className="evidence-dialog" aria-labelledby="evidence-title-d"
               onClose={onClose} onClick={(e) => { if (e.target === dialogRef.current) onClose(); }}>
-        <div className="evidence"><Content question={question} calls={calls} onClose={onClose} hid="evidence-title-d" /></div>
+        <div className="evidence"><Content question={question} calls={calls} onClose={onClose} onLeave={onLeave} hid="evidence-title-d" /></div>
       </dialog>
     </>
   );

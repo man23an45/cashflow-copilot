@@ -22,3 +22,13 @@ export function UndoToast({ item, onClose }: { item: Undo | null; onClose: () =>
     </div>
   );
 }
+
+/** The same quiet line for something that worked ("nov.csv: 42 transactions added."), gone after a few seconds. */
+export function DoneToast({ text, onClose }: { text: string | null; onClose: () => void }) {
+  useEffect(() => {
+    if (!text) return;
+    const id = setTimeout(onClose, 6000);
+    return () => clearTimeout(id);
+  }, [text, onClose]);
+  return text ? <div className="toast toast-done" aria-hidden="true"><span>✓ {text}</span></div> : null;   // announced by the shell
+}

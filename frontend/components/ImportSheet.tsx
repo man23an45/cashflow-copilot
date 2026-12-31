@@ -53,16 +53,18 @@ export function ImportSheet({ kind, move = false, title, help }:
       <p className="secondary">{help ?? (kind === "items" ? s.helpItems : s.helpParties)}{" "}
         <a href={kind === "items" ? "/templates/items-template.csv" : "/templates/people-template.csv"} download>{s.template}</a>
       </p>
-      <label className={`btn btn-secondary btn-sm${busy ? " busy" : ""}`} aria-busy={busy}>
+      <label className={`btn btn-secondary btn-sm file-btn${busy ? " busy" : ""}`} aria-busy={busy}>
         <input ref={input} type="file" accept=".csv,.xlsx,.pdf,text/csv,application/pdf,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
                className="sr-only" disabled={busy} onChange={(e) => void pick(e.target.files)} />
         {busy ? s.checking : s.choose}
       </label>
       <ExportGuides target={kind === "items" ? "items" : "parties"} />
       {error && <p className="status-error" role="alert">{error}</p>}
+      <p className="sr-only" role="status">
+        {preview ? s.summary(preview.counts.new, preview.counts.skip, preview.counts.error, preview.counts.update) : busy ? s.checking : ""}</p>
       {preview && (
         <div className="import-preview" role="region" aria-label={s.previewLabel(file)}>
-          <p role="status">{s.summary(preview.counts.new, preview.counts.skip, preview.counts.error, preview.counts.update)}</p>
+          <p>{s.summary(preview.counts.new, preview.counts.skip, preview.counts.error, preview.counts.update)}</p>
           {preview.kind !== kind && <p className="secondary">{s.otherKind(preview.kind === "items")}</p>}
           <div className="table-wrap" tabIndex={0} role="group" aria-label={s.rowsLabel}>
             <table className="import-table">

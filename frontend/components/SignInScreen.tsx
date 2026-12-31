@@ -6,7 +6,7 @@
 // What the person typed is never cleared on an error.
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 
 import { t } from "@/lib/strings/en";
 import { SITE_URL, accountsEnabled, getSupabase, googleEnabled } from "@/lib/supabase";
@@ -30,6 +30,10 @@ export function SignInScreen() {
   const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+
+  const [resent, setResent] = useState(false);
+  const codeRef = useRef<HTMLInputElement>(null);
+  useEffect(() => { if (step === "code") codeRef.current?.focus(); }, [step]);
 
   // already signed in (e.g. came back from Google): go straight to Today.
   // Coming from the website's sign-up, the session arrives in the URL fragment
@@ -80,11 +84,12 @@ export function SignInScreen() {
   async function sendCode(e?: FormEvent) {
     e?.preventDefault();
     if (!EMAIL.test(email.trim())) { setError(t.auth.errors.invalidEmail); return; }
-    setBusy(true); setError("");
+    const again = step === "code";
+    setBusy(true); setError(""); setResent(false);
     try {
       const { error: err } = await getSupabase().auth.signInWithOtp({ email: email.trim(), options: { shouldCreateUser: true } });
       if (err) throw err;
-      setStep("code");
+      setStep("code"); setResent(again);
     } catch (err) { setError(friendly(err)); }
     finally { setBusy(false); }
   }
@@ -131,9 +136,10 @@ export function SignInScreen() {
         ) : (
           <form className="field" onSubmit={verify}>
             <label htmlFor="code">{t.auth.code}</label>
-            <input id="code" type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={10} value={code}
+            <input id="code" ref={codeRef} type="text" inputMode="numeric" autoComplete="one-time-code" maxLength={10} value={code}
                    aria-describedby="code-help" onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} />
             <span id="code-help" className="meta">{t.auth.codeHelp(email.trim())}</span>
+            <span className="meta" role="status">{resent ? t.auth.resent : ""}</span>
             <button type="submit" className="btn btn-primary" disabled={busy || !/^\d{6,10}$/.test(code)}>
               {busy ? t.auth.verifying : t.auth.verify}
             </button>

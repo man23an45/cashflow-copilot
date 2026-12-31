@@ -68,6 +68,8 @@ export function SettingsScreen() {
   const [alert, setAlert] = useState("");
   const [savedName, setSavedName] = useState(false);
   const [savedAlert, setSavedAlert] = useState(false);
+  const [nameError, setNameError] = useState("");
+  const [alertError, setAlertError] = useState("");
 
   useEffect(() => { if (w.book) setName(w.book.business); }, [w.book]);
   useEffect(() => { setAlert(w.settings.minBalance === null ? "" : String(w.settings.minBalance)); }, [w.settings.minBalance]);
@@ -128,7 +130,8 @@ export function SettingsScreen() {
           )}
 
           {(w.account.status === "guest" || (w.account.status === "signed" && w.account.role === "owner")) && (
-          <form className="field" onSubmit={(e) => { e.preventDefault(); w.setBusinessName(name); setSavedName(true); }}>
+          <form className="field" onSubmit={(e) => { e.preventDefault(); setNameError("");
+            w.setBusinessName(name).then(() => setSavedName(true)).catch((err: Error) => setNameError(err.message)); }}>
             <label htmlFor="biz">{t.settings.business}</label>
             <div className="field-row">
               <input id="biz" type="text" value={name} maxLength={80} aria-describedby="biz-help"
@@ -136,6 +139,7 @@ export function SettingsScreen() {
               <button type="submit" className="btn btn-secondary" disabled={!name.trim() || name.trim() === w.book?.business}>{t.settings.save}</button>
             </div>
             <span id="biz-help" className="meta">{t.settings.businessHelp}</span>
+            <span className="status-error" role="alert">{nameError}</span>
             <span className="meta" role="status">{savedName ? t.settings.saved : ""}</span>
           </form>
           )}
@@ -179,18 +183,21 @@ export function SettingsScreen() {
 
           <form id="alert" className="field" onSubmit={(e) => {
             e.preventDefault();
-            const n = alert.trim() === "" ? null : Number(alert.replace(/[,₹\s]/g, ""));
-            if (n !== null && (!Number.isFinite(n) || n < 0)) return;
+            const clean = alert.replace(/[,₹\s]/g, "");
+            const n = clean === "" ? null : Number(clean);
+            if (n !== null && (!/^\d{1,11}(\.\d{1,2})?$/.test(clean) || !Number.isFinite(n))) { setAlertError(t.settings.alertBad); return; }
             w.updateSettings({ minBalance: n });
             setSavedAlert(true);
           }}>
             <label htmlFor="alert-in">{t.settings.alert} (₹)</label>
             <div className="field-row">
               <input id="alert-in" type="text" inputMode="numeric" value={alert} placeholder={t.settings.alertPlaceholder}
-                     aria-describedby="alert-help" onChange={(e) => { setAlert(e.target.value); setSavedAlert(false); }} />
+                     aria-describedby="alert-help alert-err" aria-invalid={alertError ? true : undefined}
+                     onChange={(e) => { setAlert(e.target.value); setSavedAlert(false); setAlertError(""); }} />
               <button type="submit" className="btn btn-secondary">{t.settings.save}</button>
             </div>
             <span id="alert-help" className="meta">{t.settings.alertHelp}</span>
+            <span id="alert-err" className="status-error" role="alert">{alertError}</span>
             <span className="meta" role="status">{savedAlert ? t.settings.saved : ""}</span>
           </form>
 

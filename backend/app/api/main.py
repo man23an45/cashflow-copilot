@@ -63,8 +63,8 @@ class ChatIn(BaseModel):
 class OverviewIn(BaseModel):
     book: ledger.Book | None = None
     statements: list[Statement] = Field(default_factory=list, max_length=12)
-    as_of: date | None = None                 # defaults to today (tests pin it)
-    min_balance: Decimal | None = None        # the owner's own alert level, if set
+    as_of: date | None = Field(default=None, ge=date(2000, 1, 1), le=date(2100, 1, 1))   # defaults to today
+    min_balance: ledger.Num | None = None     # the owner's own alert level, if set
     business_id: str | None = None
 
 
@@ -91,13 +91,13 @@ class DeleteAccountIn(BaseModel):
 
 class PeopleIdIn(BaseModel):
     business_id: str
-    id: str = Field(max_length=64)
+    id: str = Field(pattern=r"^[0-9a-fA-F]{8}(-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}$")
 
 
 class ImportIn(BaseModel):
     filename: str = Field(max_length=200)
     content_b64: str = Field(max_length=3_000_000)          # ~2 MB file, base64
-    book: dict | None = None                                 # guest: the browser's book
+    book: ledger.Book | None = None                          # guest: the browser's book
     business_id: str | None = None                           # signed in: the shop to import into
     move: bool = False                                       # the one-time move of old balances
     lang: Literal["en", "hinglish"] = "en"
@@ -245,7 +245,7 @@ def _setup_problem(exc: Exception) -> str:
     if pe is not None:
         if isinstance(exc, (pe.UndefinedTable, pe.UndefinedFunction, pe.UndefinedColumn)):
             return ("Setup: the database is missing part of its tables or functions. "
-                    "Run migrations 0001 to 0005 in order in Supabase's SQL Editor.")
+                    "Run the migrations in supabase/migrations in order in Supabase's SQL Editor.")
         if isinstance(exc, pe.InvalidPassword) or "password authentication failed" in msg:
             return "Setup: the database password in SUPABASE_DB_URL is wrong."
         if isinstance(exc, pe.InsufficientPrivilege):
@@ -263,6 +263,17 @@ def _setup_problem(exc: Exception) -> str:
         first = re.sub(r'"[^"]*"', '"…"', msg.strip().splitlines()[0][:200]) if msg.strip() else ""
         return f"Server error ({type(exc).__name__}): {first}"
     return f"Server error ({type(exc).__name__})."
+
+
+def _unusable_input(exc: Exception) -> bool:
+    """The request itself held something no shop would send (odd characters, a number out of range)."""
+    if isinstance(exc, (RecursionError, UnicodeError)):
+        return True
+    try:
+        import psycopg
+    except ImportError:
+        return False
+    return isinstance(exc, (psycopg.DataError, psycopg.errors.CheckViolation, psycopg.errors.NotNullViolation))
 
 
 def _lines_hinglish(pending: "ledger.Pending") -> "ledger.Pending":
@@ -314,6 +325,8 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
         the full error goes to the server log."""
         from fastapi.responses import JSONResponse
         log.exception("unhandled error on %s", request.url.path)
+        if _unusable_input(exc):
+            return JSONResponse({"detail": "Something in that couldn't be read. Please check it and try again."}, status_code=422)
         return JSONResponse({"detail": _setup_problem(exc)}, status_code=500)
 
     def use_hybrid() -> bool:
@@ -386,7 +399,12 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
                 book_store.append_commit(cur, body.business_id, old, new_book, entry)
         except ledger.LedgerError as exc:
             raise HTTPException(409, str(exc)) from exc
-        except psycopg.errors.UniqueViolation as exc:     # the same slip confirmed twice at once
+        except psycopg.errors.UniqueViolation as exc:
+            if (exc.diag.constraint_name or "") in ("items_name_uq", "parties_pkey"):    # before migration 0012
+                raise HTTPException(409, "This name was added and cancelled before, and the shop's database needs a small "
+                                         "update (migration 0012) before it can be used again. Not saved. For now, please "
+                                         "use a slightly different name.") from exc
+            # the same slip confirmed twice at once
             raise HTTPException(409, "Already saved: this entry was confirmed once. Not saved again.") from exc
         _record(user, body.business_id, kind="confirmed", outcome="saved", intent=body.pending.action)
         return {"book": new_book.model_dump(mode="json"), "entry": entry.model_dump(),
@@ -455,7 +473,7 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
                 _member(cur, body.business_id, write=True)
                 book = book_store.load_book(cur, body.business_id)
         elif body.book is not None:
-            book = ledger.Book.model_validate(body.book)
+            book = body.book
         else:
             raise HTTPException(400, "No book to import into.")
         try:
@@ -766,11 +784,14 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
         """Settings > Send feedback (signed in). Stored as written, for the pilot review."""
         from app.storage import db
         user = _need_user(request)
+        words = body.body.replace("\x00", "").strip()
+        if not words:
+            raise HTTPException(422, "Please write something first.")
         with db.as_user(user.id, user.email) as cur:
             if body.business_id:
                 _member(cur, body.business_id)
             cur.execute("insert into public.feedback (business_id, body) values (%s, %s)",
-                        (body.business_id, body.body.strip()))
+                        (body.business_id, words))
         return {"ok": True}
 
     def _answer(body: ChatIn, store: TransactionStore) -> ChatOut:

@@ -12,7 +12,7 @@ const day = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString("en-
 
 export function InsightsScreen() {
   const w = useWorkspace();
-  const { data, error } = useShopData("insights");
+  const { data, error, retry } = useShopData("insights");
 
   const Row = ({ label, sub, fig, ask }: { label: string; sub?: string; fig?: string; ask?: string }) => (
     <li>
@@ -35,7 +35,8 @@ export function InsightsScreen() {
             <p className="secondary">{s.lede}</p>
           </div>
           {!data && !error && <p className="meta" role="status">{s.loading}</p>}
-          {error && <p className="status-error" role="alert">{s.error}</p>}
+          {error && <p className="status-error" role="alert">{s.error}{" "}
+            <button type="button" className="btn btn-secondary btn-sm" onClick={retry}>{t.today.retry}</button></p>}
           {data && !data.has_book && <div className="empty-state"><p>{s.noBook}</p></div>}
           {data?.has_book && data.week && (
             <>
