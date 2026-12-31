@@ -6,7 +6,8 @@
 // Feature moments play once as they come into view: the voice question and its matching figures,
 // the morning summary travelling to WhatsApp, the pay card and its QR, the try-it cards. On scroll: section labels open their
 // braces, headings rise word by word, "Dukaan ka ek din" runs down a timeline with a clock that keeps
-// up (wide screens), the rules light up as you read them, the lit shapes drift.
+// up (wide screens) and a chalk shop whose shutter opens and closes with it, the rules are ticked off
+// as you read them, the lit shapes drift.
 // With prefers-reduced-motion nothing moves, and without JavaScript everything is simply visible:
 // every hidden start state is set here, never in CSS.
 import { useEffect } from "react";
@@ -110,14 +111,14 @@ export function Motion() {
         sp.from(".sp-wave i", { scaleY: 0.12, duration: 0.35, stagger: { each: 0.03, repeat: 4, yoyo: true }, ease: "sine.inOut" }, 0)
           .from(".sp-listening", { opacity: 0, duration: 0.3 }, 0)
           .from(".sp-ask", { clipPath: "inset(0 100% 0 0)", duration: 0.9, ease: "power2.inOut" }, 0.6)
-          .to(".sp-listening", { opacity: 0, duration: 0.3 }, 1.5)
-          .from(".sp-en", { y: 26, opacity: 0, duration: 0.7, ease: "power3.out", clearProps: CLEAR }, 1.4)
-          .from(".sp-hi", { y: 26, opacity: 0, duration: 0.7, ease: "power3.out", clearProps: CLEAR }, 1.65);
+          .to(".sp-listening", { opacity: 0, duration: 0.3 }, 1.2)
+          .from(".sp-en", { y: 26, opacity: 0, duration: 0.7, ease: "power3.out", clearProps: CLEAR }, 1.1)
+          .from(".sp-hi", { y: 26, opacity: 0, duration: 0.7, ease: "power3.out", clearProps: CLEAR }, 1.25);
         const figs = Array.from(new Set(Array.from(document.querySelectorAll<HTMLElement>(".sp-stage .fig")).map((f) => f.dataset.fig)));
         figs.forEach((n, k) => {
-          sp.call(() => document.querySelectorAll(`.sp-stage .fig[data-fig="${n}"]`).forEach((el) => el.classList.add("is-lit")), [], 2.5 + k * 0.45);
+          sp.call(() => document.querySelectorAll(`.sp-stage .fig[data-fig="${n}"]`).forEach((el) => el.classList.add("is-lit")), [], 1.9 + k * 0.35);
         });
-        sp.from(".sp-same", { opacity: 0, y: 10, duration: 0.6 }, 2.5 + figs.length * 0.45);
+        sp.from(".sp-same", { opacity: 0, y: 10, duration: 0.6 }, 1.9 + figs.length * 0.35);
 
         // 3d. morning summary: the card fills in line by line, Send is pressed, the message travels to WhatsApp
         const sm = gsap.timeline({ scrollTrigger: { trigger: ".sum-stage", start: "top 72%", once: true } });
@@ -144,12 +145,11 @@ export function Motion() {
           });
         });
 
-        // 5. the rules light up as you read down (muted → cream, following the scroll)
-        gsap.utils.toArray<HTMLElement>("[data-light]").forEach((el) => {
-          gsap.fromTo(el, { color: "#7c7c6f" }, {
-            color: "#fffce1", ease: "none",
-            scrollTrigger: { trigger: el, start: "top 88%", end: "top 55%", scrub: true },
-          });
+        // 5. the khata page: each rule is ticked in pen as you reach it
+        gsap.set(".rule-tick path", { strokeDasharray: 1, strokeDashoffset: 1 });
+        gsap.utils.toArray<HTMLElement>(".rule").forEach((el) => {
+          gsap.to(el.querySelector(".rule-tick path"), { strokeDashoffset: 0, duration: 0.5, ease: "power2.out",
+            scrollTrigger: { trigger: el, start: "top 72%", once: true } });
         });
 
         // 6. join card
@@ -165,16 +165,27 @@ export function Motion() {
         const when = document.querySelector<HTMLElement>(".day-clock-when");
         if (!flow || !time || !when) return;
         flow.classList.add("is-live");
+        // the shutter: up as you arrive, half down while the galla is counted, shut once the day is over
+        const shop = flow.querySelector<HTMLElement>(".shop-day");
+        const shutter = flow.querySelector<SVGElement>(".shop-day .shop-shutter");
+        gsap.set(shutter, { y: 0 });
+        let open = false, over = false;
+        const roll = () => gsap.to(shutter, { y: over || !open ? 0 : current === cards.length - 1 ? -112 : -192,
+                                              duration: over ? 0.9 : 1.2, ease: "power2.inOut", overwrite: true });
         const cards = gsap.utils.toArray<HTMLElement>(".day-card");
         const dots = gsap.utils.toArray<HTMLElement>(".day-dots li");
         let current = -1;
+        let flip: ReturnType<typeof gsap.timeline> | undefined;
         const show = (k: number) => {
           if (k === current) return;
           current = k;
           const c = cards[k];
+          if (shop) { shop.dataset.now = c.dataset.cat; shop.classList.toggle("is-night", k >= 3); }
+          if (open) roll();
           cards.forEach((x, j) => x.classList.toggle("is-active", j === k));
           dots.forEach((x, j) => { x.classList.toggle("is-active", j === k); x.classList.toggle("is-past", j < k); });
-          gsap.timeline()
+          flip?.kill();
+          flip = gsap.timeline()
             .to([time, when], { opacity: 0, y: -8, duration: 0.15, ease: "power1.in" })
             .add(() => {
               time.innerHTML = `${c.dataset.time} <span>${c.dataset.ampm}</span>`;
@@ -184,18 +195,24 @@ export function Motion() {
         };
         show(0);
         cards.forEach((card, k) => {
-          ScrollTrigger.create({ trigger: card, start: "top 55%", end: "bottom 55%",
-                                 onToggle: (st) => { if (st.isActive) show(k); } });
+          // on enter / on leaving back (not "while active"), so a fast flick never skips a moment
+          ScrollTrigger.create({ trigger: card, start: "top 55%", onEnter: () => show(k),
+                                 onLeaveBack: () => show(Math.max(0, k - 1)) });
           gsap.from(card.querySelectorAll(".day-ask, .slip, .day-answer"), {
             y: 20, opacity: 0, duration: 0.6, stagger: 0.1, ease: "power3.out",
             scrollTrigger: { trigger: card, start: "top 80%", once: true },
           });
         });
+        ScrollTrigger.create({ trigger: flow, start: "top 62%", onEnter: () => { open = true; roll(); } });
+        ScrollTrigger.create({ trigger: cards[cards.length - 1], start: "top 24%",
+                               onEnter: () => { over = true; roll(); }, onLeaveBack: () => { over = false; roll(); } });
         gsap.fromTo(".day-rail span", { scaleY: 0 }, { scaleY: 1, ease: "none",
           scrollTrigger: { trigger: ".day-list", start: "top 55%", end: "bottom 55%", scrub: true } });
         return () => { flow.classList.remove("is-live"); cards.forEach((x) => x.classList.remove("is-active")); };
       });
       mm.add("(max-width: 1023.98px)", () => {
+        gsap.fromTo(".shop-small .shop-shutter", { y: 0 }, { y: -192, duration: 1.3, ease: "power2.inOut",
+          scrollTrigger: { trigger: ".shop-small", start: "top 78%", once: true } });
         gsap.utils.toArray<HTMLElement>(".day-card").forEach((card) => {
           gsap.from(card, { y: 30, opacity: 0, duration: 0.7, ease: "power3.out", clearProps: CLEAR,
                             scrollTrigger: { trigger: card, start: "top 88%", once: true } });

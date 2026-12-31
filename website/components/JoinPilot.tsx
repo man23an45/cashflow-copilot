@@ -72,7 +72,7 @@ export function JoinPilot({ standalone = false, lang = "hi" }: { standalone?: bo
             <>
               <h3 className="join-card-title">{j.closedTitle}</h3>
               <p role="status">{j.closed}</p>
-              {APP_URL ? <a href={APP_URL} className="btn btn-cta btn-lg">{j.closedAction}</a> : null}
+              {APP_URL ? <a href={APP_URL} className="btn btn-solid btn-lg">{j.closedAction}</a> : null}
             </>
           ) : step === "email" ? (
             <form onSubmit={sendCode} noValidate>
@@ -84,7 +84,7 @@ export function JoinPilot({ standalone = false, lang = "hi" }: { standalone?: bo
               {APP_URL ? (
                 <p className="field-help">{j.agreeA}<a href={`${APP_URL}/terms`}>{j.terms}</a>{j.agreeB}<a href={`${APP_URL}/privacy`}>{j.privacy}</a>{j.agreeC}.</p>
               ) : null}
-              <button type="submit" className="btn btn-cta btn-lg btn-block" disabled={busy}>{busy ? j.sending : j.sendCode}</button>
+              <button type="submit" className="btn btn-solid btn-lg btn-block" disabled={busy}>{busy ? j.sending : j.sendCode}</button>
             </form>
           ) : step === "code" ? (
             <form onSubmit={verify} noValidate>
@@ -93,7 +93,7 @@ export function JoinPilot({ standalone = false, lang = "hi" }: { standalone?: bo
                      onChange={(e) => setCode(e.target.value.replace(/\D/g, ""))} aria-describedby="join-code-help join-error"
                      aria-invalid={Boolean(error)} className="code-input" />
               <p id="join-code-help" className="field-help">{j.codeHelp}</p>
-              <button type="submit" className="btn btn-cta btn-lg btn-block" disabled={busy}>{busy ? j.verifying : j.verify}</button>
+              <button type="submit" className="btn btn-solid btn-lg btn-block" disabled={busy}>{busy ? j.verifying : j.verify}</button>
               <div className="join-alt">
                 <button type="button" className="text-link" onClick={() => sendCode()} disabled={busy}>{j.resend}</button>
                 <button type="button" className="text-link" onClick={() => { setStep("email"); setError(""); }}>{j.changeEmail}</button>

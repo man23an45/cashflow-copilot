@@ -14,17 +14,19 @@ import { Rich } from "./Rich";
 type P = Site["phone3d"];
 type Step = P["script"][number];
 type Bot = { kind: "slip" | "answer"; step: Step; state: "open" | "pressing" | "saved" };
-type Msg = { kind: "user"; text: string } | { kind: "typing" } | Bot;
+type Msg = { kind: "user"; text: string } | { kind: "typing" } | { kind: "seed"; lines: string[] } | Bot;
 type Frame = { msgs: Msg[]; typed: string; hinglish: boolean; tapLang: boolean; wait: number };
 
 function frames(p: P): Frame[] {
   const out: Frame[] = [];
-  let msgs: Msg[] = [];
+  // the morning's question is already answered, so the screen is never empty
+  const seed: Msg[] = [{ kind: "user", text: p.seed.ask }, { kind: "seed", lines: p.seed.lines }];
+  let msgs: Msg[] = seed;
   const add = (f: Partial<Frame> & { wait: number }) =>
     out.push({ msgs, typed: "", hinglish: p.replyHinglish, tapLang: false, ...f });
-  out.push({ msgs: [], typed: "", hinglish: false, tapLang: false, wait: 900 });
+  out.push({ msgs: seed, typed: "", hinglish: false, tapLang: false, wait: 900 });
   if (p.replyHinglish) {
-    out.push({ msgs: [], typed: "", hinglish: false, tapLang: true, wait: 260 });    // the owner taps "Hinglish"
+    out.push({ msgs: seed, typed: "", hinglish: false, tapLang: true, wait: 260 });    // the owner taps "Hinglish"
     add({ wait: 500 });
   }
   for (const s of p.script) {
@@ -127,6 +129,7 @@ export function Phone3D({ lang = "hi" }: { lang?: Lang }) {
             <div className="app-thread" ref={log}>
               {f.msgs.map((m, k) => m.kind === "user" ? <p key={k} className="app-me">{m.text}</p>
                 : m.kind === "typing" ? <p key={k} className="app-typing"><span /><span /><span /></p>
+                : m.kind === "seed" ? <div key={k} className="app-answer"><Rich lines={m.lines} /></div>
                 : m.kind === "slip" && m.step.kind === "slip" ? <AppSlip key={k} s={m.step} state={m.state} p={p} />
                 : m.step.kind === "answer" ? (
                   <div key={k} className="app-answer">
@@ -138,9 +141,12 @@ export function Phone3D({ lang = "hi" }: { lang?: Lang }) {
                 ) : null)}
             </div>
             <div className="app-composer">
-              <span className="app-attach">{p.statement}</span>
-              <span className={`app-input${f.typed ? " has-text" : ""}`}>{f.typed || p.placeholder}{f.typed && <i className="app-caret" />}</span>
-              <span className={`app-send${f.typed ? " is-ready" : ""}`}>{p.send}</span>
+              <div className="app-box">
+                <svg className="app-ico" viewBox="0 0 24 24"><path d="M21 11.5 12.5 20a5.5 5.5 0 0 1-7.8-7.8l8.6-8.5a3.7 3.7 0 0 1 5.2 5.2l-8.6 8.5a1.8 1.8 0 0 1-2.6-2.6l7.9-7.8" /></svg>
+                <span className={`app-input${f.typed ? " has-text" : ""}`}>{f.typed || p.placeholder}{f.typed && <i className="app-caret" />}</span>
+                <svg className="app-ico" viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3Zm-7 9a7 7 0 0 0 14 0M12 19v3" /></svg>
+                <span className={`app-send${f.typed ? " is-ready" : ""}`}><svg viewBox="0 0 24 24"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5" /></svg></span>
+              </div>
             </div>
           </div>
           <div className="p3d-glare" />

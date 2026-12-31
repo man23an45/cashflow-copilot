@@ -25,6 +25,22 @@ const TITLES: Record<Reply, Record<string, string>> = {
 const CONFIRM = ["Please check this entry. **Nothing is saved until you press Confirm.**",
                  "Kripya ye entry check kar lijiye. **Jab tak aap Confirm nahi dabayenge, kuch save nahi hoga.**"];
 
+// The sample shop's book was written as if today were 3 Dec 2026, the day the rest of this page
+// shows. Move every date by the same number of days, so the demo shop always looks like this morning
+// (Reddy is 8 days late, not 8 months) and agrees with the phone and the morning summary.
+const SHOP_DAY = Date.UTC(2026, 11, 3), DAY = 86_400_000;
+const p2 = (n: number) => String(n).padStart(2, "0");
+export function freshen(text: string, now = new Date()): string {
+  const by = Math.round((Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()) - SHOP_DAY) / DAY);
+  const move = (y: number, m: number, d: number) => new Date(Date.UTC(y, m - 1, d) + by * DAY);
+  return text
+    .replace(/\b(20\d\d)-(\d\d)-(\d\d)\b/g, (_, y, m, d) => move(+y, +m, +d).toISOString().slice(0, 10))
+    .replace(/(^|,)(\d\d)\/(\d\d)\/(\d\d)(?=,)/gm, (_, pre, d, m, y) => {
+      const t = move(2000 + +y, +m, +d);
+      return `${pre}${p2(t.getUTCDate())}/${p2(t.getUTCMonth() + 1)}/${p2(t.getUTCFullYear() % 100)}`;
+    });
+}
+
 type Pending = { id: string; action: string; lines: string[] } & Record<string, unknown>;
 type Bot = { role: "bot"; text: string; pending?: Pending; lang: Reply;
              state?: "open" | "saving" | "saved" | "cancelled" | "failed"; saved?: string; note?: string };
@@ -53,21 +69,25 @@ export function TryIt({ lang: site_lang = "hi" }: { lang?: Lang }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [announce, setAnnounce] = useState("");
+  const [picked, setPicked] = useState("");
   const logRef = useRef<HTMLDivElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
+  const touched = useRef(false);          // the visitor has done something, or the first answer has played
 
   const load = useCallback(async () => {
     setOffline(false);
     try {
       const [b, s] = await Promise.all([call("/ledger/sample"), call<{ name: string; text: string }>("/sample")]);
-      setBook(b); setStatements([{ name: s.name, text: s.text }]);
+      setBook(JSON.parse(freshen(JSON.stringify(b)))); setStatements([{ name: s.name, text: freshen(s.text) }]);
     } catch { setOffline(true); }
   }, []);
   useEffect(() => { void load(); }, [load]);
   useEffect(() => { const el = logRef.current; if (el) el.scrollTo({ top: el.scrollHeight, behavior: "smooth" }); }, [msgs]);
 
-  async function ask(text: string) {
+  async function ask(text: string, byItself = false) {
     const q = text.trim();
     if (!q || busy || !book) return;
+    touched.current = true; setPicked(q);
     setBusy(true); setError("");
     setMsgs((m) => [...m, { role: "user", text: q }, { role: "typing" }]);
     try {
@@ -75,14 +95,30 @@ export function TryIt({ lang: site_lang = "hi" }: { lang?: Lang }) {
       const text = r.reply.split("\n").filter((l) => !CONFIRM.includes(l.trim())).join("\n");
       setMsgs((m) => [...m.filter((x) => x.role !== "typing"),
         { role: "bot", text, pending: r.pending ?? undefined, state: r.pending ? "open" : undefined, lang }]);
-      setAnnounce(r.pending ? d.slipOpen : text.split("\n")[0].replace(/\*\*/g, "").slice(0, 160));
+      if (!byItself) setAnnounce(r.pending ? d.slipOpen : text.split("\n")[0].replace(/\*\*/g, "").slice(0, 160));
       setInput("");
     } catch {
       setMsgs((m) => m.filter((x) => x.role !== "typing").slice(0, -1));
+      if (byItself) return;              // nobody asked: stay on the "pick a moment" screen
       setInput(q);
       setError(d.error);
     } finally { setBusy(false); }
   }
+
+  // the first moment answers itself once, when the chat comes into view, so it's never an empty box
+  const first = useRef(ask);
+  first.current = ask;
+  useEffect(() => {
+    const el = panelRef.current;
+    if (!el || !book || touched.current) return;
+    const io = new IntersectionObserver(([e]) => {
+      if (!e.isIntersecting) return;
+      io.disconnect();
+      if (!touched.current) void first.current(t.situations[0].ask, true);
+    }, { threshold: 0.45 });
+    io.observe(el);
+    return () => io.disconnect();
+  }, [book, t]);
 
   function patch(i: number, x: Partial<Bot>) {
     setMsgs((m) => m.map((y, j) => (j === i && y.role === "bot" ? { ...y, ...x } : y)));
@@ -101,14 +137,19 @@ export function TryIt({ lang: site_lang = "hi" }: { lang?: Lang }) {
   return (
     <section id="try" className="band try-sec" aria-labelledby="try-title">
       <div className="wrap">
-        <Brace>{en.eyebrows.try}</Brace>
-        <h2 id="try-title" className="h-lg" data-split>{t.title}</h2>
-        <p className="lede">{t.lede}</p>
+        <div className="sp-head">
+          <div>
+            <Brace>{en.eyebrows.try}</Brace>
+            <h2 id="try-title" className="h-lg" data-split>{t.title}</h2>
+          </div>
+          <p className="lede">{t.lede}</p>
+        </div>
 
+        <div className="try-layout">
         <ul className="try-grid">
           {t.situations.map((s) => (
             <li key={s.ask}>
-              <button type="button" className={`try-card cat-edge-${s.cat}`} disabled={busy || !book} onClick={() => void ask(s.ask)}>
+              <button type="button" className={`try-card cat-edge-${s.cat}${picked === s.ask ? " is-picked" : ""}`} disabled={busy || !book} onClick={() => void ask(s.ask)}>
                 <span className="try-when"><CatLabel cat={s.cat} lang={site_lang} /> · {s.when}</span>
                 <span className="try-label">{s.label}</span>
                 <span className="try-ask">“{s.ask}”</span>
@@ -117,7 +158,7 @@ export function TryIt({ lang: site_lang = "hi" }: { lang?: Lang }) {
           ))}
         </ul>
 
-        <div className="try-panel">
+        <div className="try-panel" ref={panelRef}>
           <div className="try-panel-top">
             <p className="try-panel-title">{t.panel}</p>
             <fieldset className="try-lang">
@@ -156,12 +197,18 @@ export function TryIt({ lang: site_lang = "hi" }: { lang?: Lang }) {
             <label htmlFor="try-input" className="sr-only">{t.own}</label>
             <input id="try-input" value={input} onChange={(e) => setInput(e.target.value)} placeholder={t.placeholder}
                    autoComplete="off" maxLength={300} />
-            <button type="submit" className="btn btn-cta btn-sm" disabled={busy || !book || !input.trim()}>{d.send}</button>
-            {msgs.length > 0 && <button type="button" className="btn btn-sm" disabled={busy} onClick={() => { setMsgs([]); void load(); }}>{d.reset}</button>}
+            <button type="submit" className="try-send" aria-label={d.send} title={d.send} disabled={busy || !book || !input.trim()}>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M5.5 11.5 12 5l6.5 6.5" /></svg>
+            </button>
           </form>
           {error && <p className="phone-error" role="alert">{error}</p>}
           <p className="sr-only" aria-live="polite">{announce}</p>
-          <p className="muted small">{d.footnote}</p>
+          <div className="try-foot">
+            <p className="muted small">{d.footnote}</p>
+            {msgs.length > 0 && <button type="button" className="text-link small" disabled={busy}
+                                        onClick={() => { touched.current = true; setPicked(""); setMsgs([]); void load(); }}>{d.reset}</button>}
+          </div>
+        </div>
         </div>
       </div>
     </section>

@@ -67,8 +67,10 @@ export async function SummarySpotlight({ lang = "hi" }: { lang?: Lang }) {
     <section id="summary" className="band sp-summary" aria-labelledby="summary-title">
       <div className="wrap">
         <div className="sp-head">
-          <Brace>{en.eyebrows.summary}</Brace>
-          <h2 id="summary-title" className="h-lg" data-split>{s.title}</h2>
+          <div>
+            <Brace>{en.eyebrows.summary}</Brace>
+            <h2 id="summary-title" className="h-lg" data-split>{s.title}</h2>
+          </div>
           <p className="lede">{s.lede}</p>
         </div>
         <div className="sum-stage">
@@ -98,14 +100,18 @@ export async function SummarySpotlight({ lang = "hi" }: { lang?: Lang }) {
             <p className="muted">{s.payLede}</p>
           </div>
           <div className="pay-demo" aria-label={s.pay.label}>
-            <p className="pay-small">{s.pay.label}</p>
-            <p className="pay-shop">{s.pay.shop}</p>
-            <p className="pay-amt">{s.pay.amount}</p>
-            <p className="pay-small">{s.pay.note}</p>
-            <span className="pay-open" aria-hidden="true">{s.pay.open}</span>
-            <div className="pay-qr" role="img" aria-label={s.pay.qrNote} dangerouslySetInnerHTML={{ __html: qr }} />
-            <p className="pay-small">{s.pay.qrNote}</p>
-            <p className="pay-id"><span>UPI ID</span> <strong>{s.pay.upi}</strong></p>
+            <div className="pay-main">
+              <p className="pay-small">{s.pay.label}</p>
+              <p className="pay-shop">{s.pay.shop}</p>
+              <p className="pay-amt">{s.pay.amount}</p>
+              <p className="pay-small">{s.pay.note}</p>
+              <span className="pay-open" aria-hidden="true">{s.pay.open}</span>
+              <p className="pay-id"><span>UPI ID</span> <strong>{s.pay.upi}</strong></p>
+            </div>
+            <div className="pay-scan">
+              <div className="pay-qr" role="img" aria-label={s.pay.qrNote} dangerouslySetInnerHTML={{ __html: qr }} />
+              <p className="pay-small">{s.pay.qrNote}</p>
+            </div>
           </div>
         </div>
         <p className="muted small">{s.note}</p>

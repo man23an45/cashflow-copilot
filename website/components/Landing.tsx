@@ -7,9 +7,9 @@ import { SiteFooter } from "@/components/SiteFooter";
 import { SiteHeader } from "@/components/SiteHeader";
 import { site, type Lang } from "@/lib/strings";
 
-// The advert, in either language: the chalkboard with the app in a 3D phone, Hinglish and voice,
-// a day at the counter, the morning summary and pay links, try it yourself, what it works with,
-// the rules, questions, joining. / renders it in Hinglish, /en in English.
+// The advert, in either language: the chalkboard with the app in a 3D phone, try it yourself, Hinglish
+// and voice, a day at the shop, the morning summary and pay links, what it works with, the rules on a
+// khata page, questions, joining. / renders it in Hinglish, /en in English.
 export function Landing({ lang }: { lang: Lang }) {
   const s = site(lang);
   return (
@@ -18,10 +18,10 @@ export function Landing({ lang }: { lang: Lang }) {
       <SiteHeader lang={lang} />
       <main id="main">
         <Hero lang={lang} />
+        <TryIt lang={lang} />
         <SpeakSpotlight lang={lang} />
         <DayStory lang={lang} />
         <SummarySpotlight lang={lang} />
-        <TryIt lang={lang} />
         <Works lang={lang} />
         <Trust lang={lang} />
         <Faq lang={lang} />

@@ -3,6 +3,7 @@ import { site, type Lang } from "@/lib/strings";
 import { Brace } from "./Brace";
 import { Phone3D } from "./Phone3D";
 import { Rich, slipRows } from "./Rich";
+import { ShopScene } from "./ShopScene";
 
 type Cat = keyof ReturnType<typeof site>["cats"];
 
@@ -52,7 +53,7 @@ export function Hero({ lang = "hi" }: { lang?: Lang }) {
           </h1>
           <p className="hero-lede" data-rise>{h.lede}</p>
           <div className="cta-row" data-rise>
-            <a href="#join" className="btn btn-cta btn-lg">{h.primary}</a>
+            <a href="#join" className="btn btn-solid btn-lg">{h.primary}</a>
             <a href="#try" className="btn btn-ghost btn-lg">{h.secondary}</a>
           </div>
           <p className="hero-promise" data-rise>
@@ -115,8 +116,8 @@ function Reply({ m, saved }: { m: Moment; saved: string }) {
   return <div className="day-answer"><Rich lines={m.lines} /></div>;
 }
 
-/** "Dukaan ka ek din": a real sequence, so the times are the structure. On wide screens the day
- *  scrolls sideways while the section is pinned; otherwise it's a plain list. */
+/** "Dukaan ka ek din": a real sequence, so the times are the structure. On wide screens the shop and
+ *  a clock stay beside you and change with the moment you're reading; otherwise it's a plain list. */
 export function DayStory({ lang = "hi" }: { lang?: Lang }) {
   const en = site(lang);
   const d = en.day;
@@ -126,19 +127,21 @@ export function DayStory({ lang = "hi" }: { lang?: Lang }) {
         <Brace>{en.eyebrows.day}</Brace>
         <h2 id="day-title" className="h-lg" data-split>{d.title}</h2>
         <p className="lede">{d.lede}</p>
+        <ShopScene id="m" name={en.tryit.sign} className="shop-small" />
       </div>
       <div className="wrap day-flow">
         <div className="day-clock" aria-hidden="true">
+          <ShopScene id="d" name={en.tryit.sign} className="shop-day" />
           <p className="day-clock-time chalk-text">{d.moments[0].time} <span>{d.moments[0].ampm}</span></p>
           <p className="day-clock-when">{d.moments[0].when}</p>
           <ol className="day-dots">
-            {d.moments.map((m) => <li key={m.time + m.ampm} className={`cat-edge-${m.cat}`}><i />{m.time} {m.ampm}</li>)}
+            {d.moments.map((m) => <li key={m.time + m.ampm} className={`cat-edge-${m.cat}`}><i />{m.time}</li>)}
           </ol>
         </div>
         <div className="day-rail" aria-hidden="true"><span /></div>
         <ol className="day-list">
           {d.moments.map((m) => (
-            <li key={m.time + m.ampm} className={`day-card cat-edge-${m.cat}`} data-time={m.time} data-ampm={m.ampm} data-when={m.when}>
+            <li key={m.time + m.ampm} className={`day-card cat-edge-${m.cat}`} data-cat={m.cat} data-time={m.time} data-ampm={m.ampm} data-when={m.when}>
               <div className="day-head">
                 <p className="day-time chalk-text"><time>{m.time}</time> <span>{m.ampm}</span></p>
                 <CatLabel cat={m.cat} lang={lang} />
@@ -160,44 +163,36 @@ export function Works({ lang = "hi" }: { lang?: Lang }) {
   const w = en.works;
   return (
     <section id="works" className="band" aria-labelledby="works-title">
-      <div className="wrap">
-        <Brace>{en.eyebrows.works}</Brace>
-        <h2 id="works-title" className="h-lg" data-split>{w.title}</h2>
-        <p className="lede">{w.lede}</p>
-        <div className="tag-rows">
-          {w.groups.map((g) => (
-            <div key={g.head} className="tag-row" data-tags>
-              <h3 className="tag-head">{g.head}</h3>
-              <ul className="tags">{g.items.map((x) => <li key={x} className="tag">{x}</li>)}</ul>
-            </div>
-          ))}
+      <div className="wrap split-wrap">
+        <div>
+          <Brace>{en.eyebrows.works}</Brace>
+          <h2 id="works-title" className="h-lg h-side" data-split>{w.title}</h2>
+          <p className="lede">{w.lede}</p>
+          <p className="muted works-help">{w.guides}</p>
         </div>
-        <div className="guides">
-          <h3 className="h-sm">{w.guidesTitle}</h3>
-          <p className="muted">{w.guidesLede}</p>
-          <div className="guide-list">
-            {w.guides.map((g) => (
-              <details key={g.app} className="guide">
-                <summary><span>{g.app}</span><span className="plus" aria-hidden="true" /></summary>
-                <ol>{g.steps.map((x) => <li key={x}>{x}</li>)}</ol>
-                <p className="muted small">{g.file}</p>
-              </details>
+        <div>
+          <div className="tag-rows">
+            {w.groups.map((g) => (
+              <div key={g.head} className="tag-row" data-tags>
+                <h3 className="tag-head">{g.head}</h3>
+                <ul className="tags">{g.items.map((x) => <li key={x} className="tag">{x}</li>)}</ul>
+              </div>
             ))}
           </div>
-          <p className="muted small">{w.guidesFallback}</p>
+          <p className="muted small works-note">{w.soon} {w.note}</p>
         </div>
-        <p className="muted small">{w.soon} {w.note}</p>
       </div>
     </section>
   );
 }
 
-/** The shop's rules: four plain statements, lit up as you read down. Not a sequence, so no numbers. */
+/** The shop's rules, on a page of the khata: ruled paper, a red margin, and each rule ticked in pen as
+ *  you read down. Not a sequence, so no numbers. */
 export function Trust({ lang = "hi" }: { lang?: Lang }) {
   const en = site(lang);
   const tr = en.trust;
   return (
-    <section id="trust" className="band" aria-labelledby="trust-title">
+    <section id="trust" className="band khata-page" aria-labelledby="trust-title">
       <div className="wrap">
         <Brace>{en.eyebrows.trust}</Brace>
         <h2 id="trust-title" className="h-lg" data-split>{tr.title}</h2>
@@ -205,7 +200,8 @@ export function Trust({ lang = "hi" }: { lang?: Lang }) {
         <ul className="rules">
           {tr.rows.map((r) => (
             <li key={r.head} className="rule">
-              <h3 className="rule-head" data-light>{r.head}</h3>
+              <svg className="rule-tick" viewBox="0 0 40 32" aria-hidden="true"><path pathLength={1} d="M4 18 L15 27 L36 4" /></svg>
+              <h3 className="rule-head">{r.head}</h3>
               <p className="rule-body">{r.body}</p>
             </li>
           ))}
@@ -220,7 +216,7 @@ export function Faq({ lang = "hi" }: { lang?: Lang }) {
   const f = en.faq;
   return (
     <section id="faq" className="band" aria-labelledby="faq-title">
-      <div className="wrap faq-wrap">
+      <div className="wrap split-wrap">
         <div>
           <Brace>{en.eyebrows.faq}</Brace>
           <h2 id="faq-title" className="h-lg" data-split>{f.title}</h2>

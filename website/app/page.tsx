@@ -1,13 +1,9 @@
 import type { Metadata } from "next";
 
 import { Landing } from "@/components/Landing";
-import { site } from "@/lib/strings";
+import { pageMetadata } from "@/lib/share";
 
-const s = site("hi");
-export const metadata: Metadata = {
-  title: s.meta.title, description: s.meta.description,
-  alternates: { canonical: "/", languages: { "hi-Latn": "/", en: "/en" } },
-};
+export const metadata: Metadata = pageMetadata("hi");
 
 export default function HomePage() {
   return <Landing lang="hi" />;
