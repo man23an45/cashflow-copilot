@@ -16,6 +16,7 @@ export const english: Site = {
   skip: "Skip to content",
   nav: {
     label: "Main",
+    menu: "Menu",
     demo: "Try it",
     day: "A day at the shop",
     works: "Works with",

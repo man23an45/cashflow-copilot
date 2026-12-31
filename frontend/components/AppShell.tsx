@@ -63,6 +63,35 @@ function NavPanel({ onNavigate, className, closeSlot }: { onNavigate?: () => voi
   );
 }
 
+/** Phones: a tab bar under the thumb. Tablets and phones held sideways: a slim rail on the left.
+ *  Desktop keeps the full sidebar (this is hidden there). Same five places, same order. */
+function QuickNav({ onMenu }: { onMenu: () => void }) {
+  const path = usePathname();
+  const { lowCount } = useWorkspace();
+  return (
+    <div className="quick-nav">
+      <button type="button" className="quick-menu" aria-label={t.nav.menu} aria-haspopup="dialog" onClick={onMenu}>
+        <Menu aria-hidden="true" />
+      </button>
+      <nav aria-label={t.nav.quick}>
+        <ul>
+          {NAV.map(({ href, label, Icon, match }) => (
+            <li key={href}>
+              <Link href={href} aria-current={match(path) ? "page" : undefined}>
+                <span className="quick-icon"><Icon aria-hidden="true" strokeWidth={2} />
+                  {href.startsWith("/records") && lowCount > 0 && <span className="quick-count" aria-hidden="true">{lowCount}</span>}
+                </span>
+                <span>{label}</span>
+                {href.startsWith("/records") && lowCount > 0 && <span className="sr-only">, {t.nav.low(lowCount)}</span>}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      </nav>
+    </div>
+  );
+}
+
 export function AppShell({ children }: { children: ReactNode }) {
   const path = usePathname();
   const { lowCount, announce, undo, closeUndo } = useWorkspace();
@@ -101,6 +130,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </dialog>
 
       <div className="app-main">{children}</div>
+      <QuickNav onMenu={openDrawer} />
 
       <div className="sr-only" role="status" aria-live="polite">{announce}</div>
       <UndoToast item={undo} onClose={closeUndo} />

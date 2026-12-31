@@ -159,7 +159,7 @@ export function Motion() {
 
       // 7. "Dukaan ka ek din": a timeline down the page. On wide screens the clock on the left stays
       //    put and changes to the moment you are reading; the rail fills as the day goes on.
-      mm.add("(min-width: 1024px)", () => {
+      mm.add("(min-width: 1024px), (min-width: 720px) and (min-height: 600px)", () => {
         const flow = document.querySelector<HTMLElement>(".day-flow");
         const time = document.querySelector<HTMLElement>(".day-clock-time");
         const when = document.querySelector<HTMLElement>(".day-clock-when");
@@ -210,7 +210,7 @@ export function Motion() {
           scrollTrigger: { trigger: ".day-list", start: "top 55%", end: "bottom 55%", scrub: true } });
         return () => { flow.classList.remove("is-live"); cards.forEach((x) => x.classList.remove("is-active")); };
       });
-      mm.add("(max-width: 1023.98px)", () => {
+      mm.add("(max-width: 719.98px), (max-width: 1023.98px) and (max-height: 599.98px)", () => {
         gsap.fromTo(".shop-small .shop-shutter", { y: 0 }, { y: -192, duration: 1.3, ease: "power2.inOut",
           scrollTrigger: { trigger: ".shop-small", start: "top 78%", once: true } });
         gsap.utils.toArray<HTMLElement>(".day-card").forEach((card) => {

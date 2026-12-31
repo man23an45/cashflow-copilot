@@ -55,6 +55,7 @@ export function Phone3D({ lang = "hi" }: { lang?: Lang }) {
   const [i, setI] = useState(0);
   const [paused, setPaused] = useState(false);
   const [still, setStill] = useState(false);
+  const [away, setAway] = useState(false);          // scrolled out of sight: rest, to save the battery
   const stage = useRef<HTMLDivElement>(null);
   const log = useRef<HTMLDivElement>(null);
 
@@ -67,10 +68,18 @@ export function Phone3D({ lang = "hi" }: { lang?: Lang }) {
   }, []);
 
   useEffect(() => {
-    if (paused || still) return;
+    if (paused || still || away) return;
     const id = window.setTimeout(() => setI((n) => (n + 1) % all.current.length), all.current[i].wait);
     return () => window.clearTimeout(id);
-  }, [i, paused, still]);
+  }, [i, paused, still, away]);
+
+  useEffect(() => {
+    const el = stage.current;
+    if (!el) return;
+    const io = new IntersectionObserver(([e]) => setAway(!e.isIntersecting));
+    io.observe(el);
+    return () => io.disconnect();
+  }, []);
 
   // keep the newest message in view, like the app does
   useEffect(() => { const el = log.current; if (el) el.scrollTop = el.scrollHeight; }, [i]);

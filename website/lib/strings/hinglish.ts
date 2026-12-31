@@ -18,6 +18,7 @@ export const hinglish = {
   skip: "Seedha content par jaayein",
   nav: {
     label: "Main",
+    menu: "Menu",
     demo: "Try kijiye",
     day: "Dukaan ka din",
     works: "Kiske saath chalta hai",

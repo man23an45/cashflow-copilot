@@ -11,7 +11,13 @@ export function useVisibleHeight() {
     const vv = window.visualViewport;
     if (!vv) return;
     const root = document.documentElement;
+    // the on-screen keyboard is open when the view is much shorter than it has been at this width:
+    // the tab bar steps aside so the message box and the conversation keep the space
+    let width = 0, tallest = 0;
     const update = () => {
+      if (vv.width !== width) { width = vv.width; tallest = 0; }
+      tallest = Math.max(tallest, vv.height);
+      root.toggleAttribute("data-keyboard", window.matchMedia("(pointer: coarse)").matches && vv.height < tallest - 140);
       root.style.setProperty("--app-height", `${Math.round(vv.height)}px`);
       // iOS can scroll the page under the keyboard; keep the shell pinned.
       if (window.scrollY !== 0) window.scrollTo(0, 0);

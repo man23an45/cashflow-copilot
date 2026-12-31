@@ -357,7 +357,7 @@ function TodayContent() {
             {w.notice && <p className="status-error" role="alert" style={{ margin: 0 }}>{w.notice}</p>}
             {!(o?.counts && (o.counts.items === 0 || o.counts.parties === 0)) && <div className="prompt-groups">
               <div className="prompt-group">
-                <h3 id="t-check">{t.today.check}</h3>
+                <h2 id="t-check">{t.today.check}</h2>
                 <ul className="suggestions" aria-labelledby="t-check">
                   {t.suggestions.check.slice(0, 2).map((q) => (
                     <li key={q}><button type="button" className="chip" disabled={!w.ready || w.busy} onClick={() => void w.ask(q, "suggestion")}>{q}</button></li>
@@ -365,7 +365,7 @@ function TodayContent() {
                 </ul>
               </div>
               <div className="prompt-group">
-                <h3 id="t-record">{t.today.record}</h3>
+                <h2 id="t-record">{t.today.record}</h2>
                 <ul className="suggestions" aria-labelledby="t-record">
                   {t.suggestions.record.map((q) => (
                     <li key={q}><button type="button" className="chip" disabled={!w.ready || w.busy} onClick={() => void w.ask(q, "suggestion")}>{q}</button></li>

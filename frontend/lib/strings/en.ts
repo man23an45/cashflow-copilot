@@ -11,6 +11,7 @@ export const en = {
     insights: "Insights",
     settings: "Settings",
     menu: "Menu",
+    quick: "Go to",
     close: "Close",
     low: (n: number) => `${n} low`,
     newChat: "New chat",
