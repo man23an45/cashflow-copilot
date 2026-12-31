@@ -150,6 +150,49 @@ def find_date(text: str) -> tuple[date | None, str]:
     return None, text
 
 
+_LAST = r"(?:last|past|pichhle|pichle|pichhli|pichli|guzre)"
+_LAST_N = re.compile(rf"\b(?:in\s+|over\s+|for\s+)?(?:the\s+)?{_LAST}\s+(\d{{1,3}})\s*(days?|din|weeks?|hafte|hafton|months?|mahine|mahino)\b(?:\s+(?:mein|me|ka|ki|ke)\b)?",
+                     re.IGNORECASE)
+_NAMED = [("last_week", rf"{_LAST}\s+(?:week|hafte|hafta)"), ("this_week", r"(?:this|is|iss)\s+(?:week|hafte|hafta)"),
+          ("last_month", rf"{_LAST}\s+(?:month|mahine|mahina)"), ("this_month", r"(?:this|is|iss)\s+(?:month|mahine|mahina)"),
+          ("last_year", rf"{_LAST}\s+(?:year|saal)"), ("this_year", r"(?:this|is|iss)\s+(?:year|saal)")]
+# "may", "mar" and "march" are also ordinary words: they are months only beside "in", "mein", "sales" or a year
+_MONTH_NAME = re.compile(rf"\b(?:in|during|for|of)\s+(?:the\s+month\s+of\s+)?({_MON})\b\.?(?:,?\s*(20\d\d)\b)?|"
+                         rf"\b({_MON})\b\.?(?:,?\s*(20\d\d)\b|(?=\s+(?:mein|me|ka|ki|ke|mahine|month|sales?|expenses?|bikri|kharch\w*)\b))|"
+                         rf"\b((?!may\b|mar\b|march\b)(?:{_MON}))\b", re.IGNORECASE)
+# 2026 on its own may well be rupees ("sale 2026"), so a year needs "in" or "mein" beside it
+_YEAR = re.compile(r"\bin\s+(20[1-4]\d)\b(?=\s*(?:\?|$))|\b(20[1-4]\d)\s+(?:mein|me)\b", re.IGNORECASE)
+
+
+def find_period(text: str) -> tuple[dict[str, str], str] | None:
+    """The stretch of time a question is about, as arguments for the tools, and the question without it."""
+    now = _today()
+
+    def cut(m: re.Match) -> str:
+        return text[:m.start()] + " " + text[m.end():]
+
+    def between(s: date, e: date) -> dict[str, str]:
+        return {"start_date": s.isoformat(), "end_date": e.isoformat()}
+    if (m := _LAST_N.search(text)):
+        n = int(m[1]) * {"d": 1, "w": 7, "h": 7, "m": 30}[m[2][0].lower()]
+        return between(now - timedelta(days=max(n, 1) - 1), now), cut(m)
+    for name, rx in _NAMED:
+        if (m := re.search(rf"\b(?:in\s+)?{rx}\b(?:'s)?(?:\s+(?:mein|me|ka|ki|ke)\b)?", text, re.IGNORECASE)):
+            return {"period": name}, cut(m)
+    day, rest = find_date(text)
+    if day is not None:
+        if (m := re.search(r"\b(?:today|aaj|yesterday|kal)\b(?:'s)?", text, re.IGNORECASE)) and rest == text:
+            rest = cut(m)
+        return between(day, day), rest
+    if (m := _MONTH_NAME.search(text)):
+        mon, y = MONTHS[(m[1] or m[3] or m[5]).lower()], m[2] or m[4]
+        year = int(y) if y else now.year - (mon > now.month)
+        return between(date(year, mon, 1), date(year, mon, calendar.monthrange(year, mon)[1])), cut(m)
+    if (m := _YEAR.search(text)):
+        return between(date(int(m[1] or m[2]), 1, 1), date(int(m[1] or m[2]), 12, 31)), cut(m)
+    return None
+
+
 # ------------------------------------------- did it happen, or is it a question or plan? --
 _COMMAND = re.compile(r"^\s*(?:please\s+)?(?:record|add|enter|log|note|save)\b", re.IGNORECASE)
 _QUESTION = re.compile(r"\?\s*$|^\s*(?:kya|has|did|does|do|is|are|was|were|when|why|who|whom|which|how|what|where|"

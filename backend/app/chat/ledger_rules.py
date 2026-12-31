@@ -352,6 +352,15 @@ def _ledger_reply(provider, question: str, original: str, calls: list[dict[str, 
 
     asking = HYPOTHETICAL.search(question) or "?" in question
 
+    # ---- how much in December, on 22 Dec, in the last 30 days -------------------------------
+    if not HYPOTHETICAL.search(question):
+        from app.chat.hinglish import normalise
+        from app.chat.period_rules import period_reply
+        done = period_reply(book, question, original, lambda x: L.parties_in_text(book, x), lambda x: _unknown_name(book, normalise(x)),
+                            lambda x: L.items_in_text(book, normalise(x)), run, bool(provider.tools.store.transactions), calls)
+        if done:
+            return done
+
     # ---- corrections: "cancel E0003", "undo the last entry", "galti ho gayi, last entry hatao" ------
     ent = re.search(r"\b(e\d{1,5})\b", t)
     last_word = re.search(r"^\s*undo\s*(that|it|this)?\s*[.!]*\s*$|\b(last|pichli|pichhli|previous|aakhri|akhri) (entry|one|wali|sale|bikri|payment|expense|kharcha|return)\b|\blast entry\b", t)
@@ -680,7 +689,9 @@ def _ledger_reply(provider, question: str, original: str, calls: list[dict[str, 
     profit_q = near and re.search(r"\b(profit|munafa|kamai|earn(ed|ing)?s?)\b", t)
     if profit_q:
         sales_q = exp_q = True
-    if (is_question or profit_q or not has_figure) and not hypo and money is None and (sales_q or exp_q) and not items \
+    asked = reading.find_period(original)               # a past month the book has nothing for isn't today either
+    elsewhen = asked and "start_date" in asked[0] and asked[0]["start_date"] != asked[0]["end_date"]
+    if (profit_q or not has_figure) and not elsewhen and not hypo and money is None and (sales_q or exp_q) and not items \
             and not (parties or unknown):
         period = ("yesterday" if re.search(r"yesterday|\bkal\b", t) else
                   "last_week" if re.search(r"last week|pichhle hafte|pichle hafte", t) else
@@ -757,11 +768,13 @@ def _ledger_reply(provider, question: str, original: str, calls: list[dict[str, 
             out = run("get_stock", {"item": it.name})
             last = out["last_movement"]
             line = f"**{out['item']}**: {out['quantity']} {out['unit']} in stock"
-            if out["unit_note"]:
+            if L.size_unsaid(out["item"], out["unit_note"]):
                 line += f" ({out['unit_note']})"
             line += "."
             if last:
                 verb = {"sold": "sold to", "received": "received from"}.get(last["type"], last["type"])
+                if not last["party"] and last["type"] in ("sold", "received"):       # a counter sale has no name to give
+                    verb, last = ("sold at the counter" if last["type"] == "sold" else "received"), last | {"type": "taken home"}
                 name = last["party"] or ("a customer" if last["type"] == "returned by" else "—")
                 line += (f" Last movement: {last['quantity']} {out['unit']} {verb}"
                          f"{'' if last['type'] in ('damaged or lost', 'taken home') else ' ' + name} on {date.fromisoformat(last['date']):%d %b %Y}.")

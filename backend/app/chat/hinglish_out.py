@@ -53,6 +53,8 @@ def _stock_rest(rest: str) -> str:
             out.append(f"Pichhli entry: {m['d']} ko {n} {'ne' if m['w'] == 'by' else 'ko'} {m['q']} {m['u']} wapas kiye.")
         elif m := re.fullmatch(rf"Last movement: (?P<q>{N}) (?P<u>\S+) (?P<w>damaged or lost|taken home) on (?P<d>{D})\.", p):
             out.append(f"Pichhli entry: {m['d']} ko {m['q']} {m['u']} {'kharab ya gum hue' if m['w'][0] == 'd' else 'ghar ke liye liye'}.")
+        elif m := re.fullmatch(rf"Last movement: (?P<q>{N}) (?P<u>\S+) (?P<w>sold at the counter|received) on (?P<d>{D})\.", p):
+            out.append(f"Pichhli entry: {m['d']} ko {m['q']} {m['u']} {'counter par bike' if m['w'][0] == 's' else 'aaye'}.")
         elif m := re.fullmatch(rf"⚠ Below the reorder level of (?P<r>{N})\.", p):
             out.append(f"⚠ Reorder level {m['r']} se neeche.")
         else:
@@ -256,7 +258,18 @@ MORE_RULES: list[tuple[str, Repl]] = [
                + ". Kripya lambe samay ka statement CSV ya Excel mein download kijiye."),
 ]
 _PERIOD = {"today": "Aaj", "yesterday": "Kal", "this week": "Is hafte", "last week": "Pichhle hafte", "this month": "Is mahine", "last month": "Pichhle mahine"}
-_PERIODS = "|".join(_PERIOD)
+_PERIODS = ("|".join(_PERIOD) + r"|this year|on \d{1,2} [A-Z][a-z]{2} \d{4}|in the last \d+ days|in [A-Z][a-z]+ \d{4}|in \d{4}"
+            r"|from \d{2} [A-Z][a-z]{2} to \d{2} [A-Z][a-z]{2} \d{4}")
+
+
+def _span(p: str) -> str:
+    """A period, ready for "ki bikri" or "ka kharcha" after it."""
+    if m := re.fullmatch(r"in the last (\d+) days", p):
+        return f"Pichhle {m[1]} din"
+    if m := re.fullmatch(r"from (.+) to (.+)", p):
+        return f"{m[1]} se {m[2]} tak"
+    return _PERIOD.get(p) or ("Is saal" if p == "this year" else re.sub(r"^(?:on|in) ", "", p))
+
 
 # (pattern for one whole line, after any "- " bullet) → Hinglish. Order matters: specific first.
 RULES: list[tuple[str, Repl]] = [
@@ -342,8 +355,19 @@ RULES: list[tuple[str, Repl]] = [
     (rf"You owe \*\*(?P<n>.+?)\*\* \*\*(?P<a>{A})\*\*:", r"**\g<n>** ko aapko **\g<a>** dene hain:"),
     (r"\*\*(?P<n>.+?)\*\* has nothing outstanding\.", r"**\g<n>** ka kuch baaki nahi hai."),
     # ---- the shop's own sales and expenses ----
-    (rf"Sales (?P<p>{_PERIODS}): \*\*(?P<a>{A})\*\*", lambda m: f"{_PERIOD[m['p']]} ki bikri: **{m['a']}**"),
-    (rf"Expenses (?P<p>{_PERIODS}): \*\*(?P<a>{A})\*\*", lambda m: f"{_PERIOD[m['p']]} ka kharcha: **{m['a']}**"),
+    (rf"Sales (?P<p>{_PERIODS}): \*\*(?P<a>{A})\*\*", lambda m: f"{_span(m['p'])} ki bikri: **{m['a']}**"),
+    (rf"Sales to \*\*(?P<n>.+?)\*\* (?P<p>{_PERIODS}): \*\*(?P<a>{A})\*\*", lambda m: f"{_span(m['p'])} mein **{m['n']}** ko bikri: **{m['a']}**"),
+    (rf"Paid to suppliers (?P<p>{_PERIODS}): \*\*(?P<a>{A})\*\*", lambda m: f"{_span(m['p'])} mein suppliers ko diye: **{m['a']}**"),
+    (rf"Nothing is recorded in your book (?P<p>{_PERIODS})\.", lambda m: f"{_span(m['p'])} ka aapke khaate mein kuch darj nahi hai."),
+    (r"From entries saved in your book\.", "Ye aapke khaate mein save hui entries se hai."),
+    (r"That's still to come, so nothing is recorded for it yet\.", "Wo samay abhi aana baaki hai, isliye abhi kuch darj nahi hai."),
+    (rf"\*\*(?P<i>.+?)\*\*: none sold(?: to \*\*(?P<n>.+?)\*\*)? (?P<p>{_PERIODS})\.",
+     lambda m: f"**{m['i']}**: {_span(m['p'])} mein " + (f"**{m['n']}** ko " if m["n"] else "") + "kuch nahi bika."),
+    (rf"\*\*(?P<i>.+?)\*\*: (?P<q>{N}) (?P<u>\S+) sold(?: to \*\*(?P<n>.+?)\*\*)? (?P<p>{_PERIODS})\.(?: (?P<b>{N}) \S+ came back\.)?",
+     lambda m: f"**{m['i']}**: {_span(m['p'])} mein " + (f"**{m['n']}** ko " if m["n"] else "") + f"{m['q']} {m['u']} bike."
+               + (f" {m['b']} {m['u']} wapas aaye." if m["b"] else "")),
+    (rf"Expenses (?P<p>{_PERIODS}): \*\*(?P<a>{A})\*\*", lambda m: f"{_span(m['p'])} ka kharcha: **{m['a']}**"),
+    (rf"(?P<c>[A-Z][\w&, ]+?) (?P<p>{_PERIODS}): \*\*(?P<a>{A})\*\*", lambda m: f"{m['c']} ({_span(m['p'])}): **{m['a']}**"),
     (r"Paid on the spot: (?P<a>.+)", r"Turant mile: \g<a>"),
     (r"On credit \(invoices\): (?P<a>.+)", r"Udhaar par (bill): \g<a>"),
     (r"These are from entries saved in your book; bank-statement spending is separate\.",

@@ -306,9 +306,9 @@ def items_in_text(book: Book, text: str) -> list[Item]:
     return found
 
 
-def _size_unsaid(item: Item) -> bool:
+def size_unsaid(name: str, note: str) -> bool:
     """"Milk 500 ml" already says 500 ml, so its size isn't said again beside the name."""
-    return bool(item.unit_note) and item.unit_note.lower().replace(" ", "") not in item.name.lower().replace(" ", "")
+    return bool(note) and note.lower().replace(" ", "") not in name.lower().replace(" ", "")
 
 
 def _some(names: list[str], most: int = 8) -> str:
@@ -629,7 +629,7 @@ def _qty(value, item: Item, unit_word: str | None) -> Decimal:
             return Decimal(_num(q))
         single = own not in _HOLDS_MANY                      # "6 pieces" of eggs counted in trays is not 6 trays
         if u != own and not (u == "unit" or (single and u in ("piece", "pack"))):
-            note = f" ({item.unit_note})" if _size_unsaid(item) else ""
+            note = f" ({item.unit_note})" if size_unsaid(item.name, item.unit_note) else ""
             raise LedgerError(f"{item.name} is counted in {item.unit}{note}. How many {item.unit}?")
     return q
 
@@ -693,7 +693,7 @@ def prepare_receive(book: Book, item: str, qty, supplier: str = "", unit: str | 
     day = _on(on)
     now = stock_of(book, it.sku)
     lines = [f"Goods received: {_many(q, it.unit)} of {it.name}"
-             + (f" ({it.unit_note})" if _size_unsaid(it) else ""),
+             + (f" ({it.unit_note})" if size_unsaid(it.name, it.unit_note) else ""),
              f"From: {sup.name}" if sup else "From: (no supplier given)",
              f"Date: {day:%d %b %Y}",
              f"Stock after saving: {_num(now)} → {_num(now + q)} {it.unit}"]
@@ -900,8 +900,25 @@ def _period(period: str | None, start: date | None = None, end: date | None = No
             today: date | None = None) -> tuple[date, date, str]:
     today = today or _today()
     p = (period or "").lower().replace(" ", "_")
+    if p in ("this_year", "last_year"):
+        y = today.year - (p == "last_year")
+        return date(y, 1, 1), min(date(y, 12, 31), today), "this year" if p == "this_year" else str(y)
     if start and end:
-        return start, end, f"{start:%d %b} to {end:%d %b %Y}"
+        if start > today:
+            raise LedgerError("That's still to come, so nothing is recorded for it yet.")
+        end = min(end, today)
+        after = end + timedelta(days=1)
+        if start == end:
+            label = {0: "today", 1: "yesterday"}.get((today - start).days, f"{start.day} {start:%b %Y}")
+        elif start.day == 1 and (start.year, start.month) == (end.year, end.month) and (after.day == 1 or end == today):
+            label = f"{start:%B %Y}"
+        elif (start.month, start.day) == (1, 1) and start.year == end.year and (after.year > start.year or end == today):
+            label = str(start.year)
+        elif end == today:
+            label = f"the last {(end - start).days + 1} days"
+        else:
+            label = f"{start:%d %b} to {end:%d %b %Y}"
+        return start, end, label
     if p in ("", "today"):
         return today, today, "today"
     if p == "yesterday":
@@ -958,6 +975,36 @@ def sales_and_expenses(book: Book, period: str | None = "today", start: date | N
                    "returns": len(back), "taken_home": len(home)},
         "note": "From entries saved in this book only; bank-statement spending is separate.",
     }
+
+
+def sold_in(book: Book, sku: str = "", party: str = "", period: str | None = None, start: date | None = None,
+            end: date | None = None, today: date | None = None) -> dict:
+    """How much of one item was sold, or how much one customer bought, in a period. Entries saved in the book only."""
+    s, e, label = _period(period, start, end, today)
+    out: dict = {"period": label, "from": s.isoformat(), "to": e.isoformat(), "party": party}
+    if sku:
+        it = next(i for i in book.items if i.sku == sku)
+        mine = lambda x: s <= x.date <= e and x.sku == sku and (not party or x.party == party)  # noqa: E731
+        sold = sum((m.qty for m in book.movements if m.type == "sold" and mine(m)), Decimal("0"))
+        back = sum((a.qty or 0 for a in book.adjustments if a.kind == "sales_return" and mine(a)), Decimal("0"))
+        return out | {"item": it.name, "unit": it.unit, "quantity_sold": _num(sold), "quantity_returned": _num(back)}
+    mine = lambda x, who: s <= x.date <= e and who == party  # noqa: E731
+    credit = sum((i.amount for i in book.invoices if i.kind == "sale" and not i.id.startswith("OB") and mine(i, i.party)), Decimal("0"))
+    paid = sum((c.amount for c in book.cash_sales if mine(c, c.customer)), Decimal("0"))
+    back = sum((a.amount or 0 for a in book.adjustments if a.kind == "sales_return" and mine(a, a.party)), Decimal("0"))
+    return out | {"sales_total": _money(credit + paid), "sales_on_credit": _money(credit), "sales_paid_now": _money(paid),
+                  "returned_total": _money(back)}
+
+
+def paid_to_suppliers(book: Book, period: str | None = None, start: date | None = None, end: date | None = None,
+                      today: date | None = None) -> dict:
+    s, e, label = _period(period, start, end, today)
+    by: dict[str, Decimal] = {}
+    for p in book.payments:
+        if p.direction == "out" and s <= p.date <= e:
+            by[p.party] = by.get(p.party, Decimal("0")) + p.amount
+    return {"period": label, "from": s.isoformat(), "to": e.isoformat(), "paid_total": _money(sum(by.values(), Decimal("0"))),
+            "suppliers": [{"party": k, "paid": _money(v)} for k, v in sorted(by.items(), key=lambda kv: -kv[1])]}
 
 
 # ---------------------------------------------------- new parties, old dues, corrections --

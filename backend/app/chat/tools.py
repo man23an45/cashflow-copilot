@@ -191,7 +191,24 @@ LEDGER_TOOLS: list[dict[str, Any]] = [
                     "in the book; bank-statement spending is separate.",
      "input_schema": {"type": "object", "properties": {
          "period": {"type": "string", "enum": ["today", "yesterday", "this_week", "last_week",
-                                               "this_month", "last_month"], "default": "today"}}}},
+                                               "this_month", "last_month", "this_year", "last_year"]},
+         "start_date": {"type": "string", "description": "YYYY-MM-DD, with end_date, instead of period"},
+         "end_date": {"type": "string"}}}},
+    {"name": "get_sold",
+     "description": "How much of one item was sold, or what one customer bought, in a period. Entries in the book only.",
+     "input_schema": {"type": "object", "properties": {
+         "item": {"type": "string"}, "party": {"type": "string", "description": "customer name"},
+         "period": {"type": "string", "enum": ["today", "yesterday", "this_week", "last_week",
+                                               "this_month", "last_month", "this_year", "last_year"]},
+         "start_date": {"type": "string", "description": "YYYY-MM-DD, with end_date, instead of period"},
+         "end_date": {"type": "string"}}}},
+    {"name": "get_supplier_payments",
+     "description": "Money paid to suppliers in a period, by supplier. Entries in the book only.",
+     "input_schema": {"type": "object", "properties": {
+         "period": {"type": "string", "enum": ["today", "yesterday", "this_week", "last_week",
+                                               "this_month", "last_month", "this_year", "last_year"]},
+         "start_date": {"type": "string", "description": "YYYY-MM-DD, with end_date, instead of period"},
+         "end_date": {"type": "string"}}}},
     {"name": "get_activity_log",
      "description": "Entries saved through the chat (newest first).",
      "input_schema": {"type": "object", "properties": {"limit": {"type": "integer", "default": 10}}}},
@@ -262,6 +279,8 @@ class ToolRunner:
             "draft_reminder": self.draft_reminder,
             "get_activity_log": self.get_activity_log,
             "get_sales_and_expenses": self.get_sales_and_expenses,
+            "get_sold": self.get_sold,
+            "get_supplier_payments": self.get_supplier_payments,
             "prepare_entry": self.prepare_entry,
         }
 
@@ -438,9 +457,29 @@ class ToolRunner:
         b = self._book()
         return {"entries": [e.model_dump() for e in reversed(b.log[-max(1, min(int(limit), 50)):])]}
 
-    def get_sales_and_expenses(self, period: str = "today") -> dict[str, Any]:
+    @staticmethod
+    def _days(period: str | None, start_date: str | None, end_date: str | None) -> dict[str, Any]:
+        from datetime import date as d
+        if start_date or end_date:
+            return {"period": None, "start": d.fromisoformat(start_date or end_date or ""), "end": d.fromisoformat(end_date or start_date or "")}
+        return {"period": period}
+
+    def get_sold(self, item: str = "", party: str = "", period: str = "this_month", start_date: str | None = None,
+                 end_date: str | None = None) -> dict[str, Any]:
         from app.ledger import book as L
-        out = L.sales_and_expenses(self._book(), period)
+        book = self._book()
+        who = L.find_party(book, party, "customer").name if party else ""
+        if not item and not who:
+            raise ValueError("Which item or customer?")
+        return L.sold_in(book, L.find_item(book, item).sku if item else "", who, **self._days(period, start_date, end_date))
+
+    def get_supplier_payments(self, period: str = "this_month", start_date: str | None = None, end_date: str | None = None) -> dict[str, Any]:
+        from app.ledger import book as L
+        return L.paid_to_suppliers(self._book(), **self._days(period, start_date, end_date))
+
+    def get_sales_and_expenses(self, period: str = "today", start_date: str | None = None, end_date: str | None = None) -> dict[str, Any]:
+        from app.ledger import book as L
+        out = L.sales_and_expenses(self._book(), **self._days(period, start_date, end_date))
         if not out["counts"]["returns"]:                 # nothing came back: no zero lines to explain
             del out["returned_total"], out["sales_after_returns"], out["counts"]["returns"]
         if not out["counts"]["taken_home"]:
