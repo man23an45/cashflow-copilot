@@ -1,9 +1,6 @@
-import type { Metadata } from "next";
+import { redirect } from "next/navigation";
 
-import { ChatScreen } from "@/components/ChatScreen";
-
-export const metadata: Metadata = { title: "Chat · Cashflow Copilot" };
-
-export default function ChatPage() {
-  return <ChatScreen />;
+// Chat moved to the home page; old links and bookmarks to /chat land there.
+export default function OldChatPage() {
+  redirect("/");
 }

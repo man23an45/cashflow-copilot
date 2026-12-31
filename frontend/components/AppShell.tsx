@@ -15,8 +15,8 @@ import { useVisibleHeight } from "@/lib/viewport";
 import { useWorkspace } from "@/lib/workspace";
 
 const NAV = [
-  { href: "/", label: t.nav.today, Icon: House, match: (p: string) => p === "/" },
-  { href: "/chat", label: t.nav.chat, Icon: MessageSquare, match: (p: string) => p.startsWith("/chat") },
+  { href: "/", label: t.nav.chat, Icon: MessageSquare, match: (p: string) => p === "/" || p.startsWith("/chat") },
+  { href: "/today", label: t.nav.today, Icon: House, match: (p: string) => p.startsWith("/today") },
   { href: "/records/stock", label: t.nav.records, Icon: BookOpen, match: (p: string) => p.startsWith("/records") },
   { href: "/insights", label: t.nav.insights, Icon: Lightbulb, match: (p: string) => p.startsWith("/insights") },
   { href: "/settings", label: t.nav.settings, Icon: SlidersHorizontal, match: (p: string) => p.startsWith("/settings") },

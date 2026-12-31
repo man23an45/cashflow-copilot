@@ -461,7 +461,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, [setSlip, settings.replyLang]);
 
   const goToChat = useCallback(() => {
-    if (pathname !== "/chat") startTransition(() => router.push("/chat"));
+    if (pathname !== "/") startTransition(() => router.push("/"));
   }, [pathname, router]);
 
   /** Put a question in the composer (not sent) and open Chat. */
@@ -560,7 +560,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     if (!p.pending) return;
     setMessages((m) => [...m, { role: "assistant", text: p.reply, toolCalls: [], mode: "free", pending: p.pending,
                                 pendingState: "open" } as Message]);
-    router.push("/chat");
+    router.push("/");
   }, [router]);
 
   const value = useMemo<Ctx>(() => ({

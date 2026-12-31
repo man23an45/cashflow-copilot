@@ -104,3 +104,18 @@ def test_at_least_60_everyday():
 @pytest.mark.parametrize("q, exp", EVERYDAY + GUARDS, ids=[c[0][:40] for c in EVERYDAY + GUARDS])
 def test_everyday(q, exp):
     check(q, exp)
+
+
+import pytest as _pytest
+from app.chat.hinglish import normalise as _norm
+
+@_pytest.mark.parametrize("msg,want", [
+    ("aaj kis se paise lene hain", "Who should I follow up with today?"),
+    ("Aaj kisse paise lene hai?", "Who should I follow up with today?"),
+    ("aaj kiske paise aane hain", "Who should I follow up with today?"),
+    ("kis se paise lene hain", "Who owes me money?"),
+    ("kiska paisa baaki hai", "Who owes me money?"),
+    ("kis se paisa lena hai", "Who owes me money?"),
+])
+def test_who_to_collect_from_everyday(msg, want):
+    assert _norm(msg) == want

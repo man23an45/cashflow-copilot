@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
 
-import { TodayScreen } from "@/components/TodayScreen";
+import { ChatScreen } from "@/components/ChatScreen";
 
-export const metadata: Metadata = { title: "Today · Cashflow Copilot" };
+// The app opens on Chat: asking is the main thing owners do. Today lives at /today.
+export const metadata: Metadata = { title: "Chat · Cashflow Copilot" };
 
-export default function TodayPage() {
-  return <TodayScreen />;
+export default function ChatPage() {
+  return <ChatScreen />;
 }

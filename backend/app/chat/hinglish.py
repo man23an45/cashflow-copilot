@@ -94,6 +94,11 @@ RULES: list[tuple[str, str]] = [
     (r"^\s*kitn[ae]\s+(.+?)\s+(?:bacha|bachi|bache)\b.*$", r"how much \1 is left?"),
     (r"^\s*(?:kisne|kis kis ne|kaun kaun)\s+(?:paise|paisa)?\s*dene\s+hain?\b.*$", "Who owes me money?"),
     (r"^\s*(?:mujhe|hume|humko)\s+kitna\s+lena\s+hai\b(?!.*supplier).*$", "Who owes me money?"),
+    # "aaj kis se paise lene hain" / "aaj kiske paise aane hain": today's collections
+    (r"^\s*(?:aaj|abhi)\s+(?:kis kis se|kis se|kisse|kiske|kis ke|kiska|kis ka)\s+(?:paise|paisa|payment|rupaye|rupay)\s+(?:lene|lena|aane|aana|baaki|baki)\s*(?:hain?|h)?\b.*$",
+     "Who should I follow up with today?"),
+    (r"^\s*(?:kis kis se|kis se|kisse|kiske|kis ke|kiska|kis ka)\s+(?:paise|paisa|payment|rupaye|rupay)\s+(?:lene|lena|aane|aana|baaki|baki)\s*(?:hain?|h)?\b.*$",
+     "Who owes me money?"),
     (r"^\s*kis kis se\s+(?:paise|paisa)?\s*lene\s+hain?\b.*$", "Who owes me money?"),
     (r"^\s*(?:mujhe|hume|humko)\s+kitna\s+dena\s+hai\b.*$", "How much do I owe suppliers?"),
     (r"^\s*(.+?)\s+(?:ka|ke|se|pe|par)\s+kitna\s+(?:baki|baaki|lena|udhaar|udhar)\s*(?:hai)?\s*\??\s*$", r"How much does \1 owe me?"),
