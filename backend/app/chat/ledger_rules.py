@@ -61,6 +61,7 @@ REDIRECT = (
 )
 
 
+SHOP_HELP = "I can help with your stock and payments. Try:"
 SETUP_HELP = (
     "Let's set up your shop. Tell me what you have, the way you'd say it; each step shows a slip "
     "and nothing is saved until you press Confirm:\n"
@@ -79,7 +80,7 @@ def ledger_help(book) -> str:
     cust = next((p.name for p in book.parties if p.kind == "customer"), "a customer")
     sup = next((p.name for p in book.parties if p.kind == "supplier"), "a supplier")
     return (
-        "I can help with your stock and payments. Try:\n"
+        SHOP_HELP + "\n"
         f"- **How much {item} is left?**\n"
         "- **Which items are running low?**\n"
         f"- **Record 20 cartons received from {sup}**\n"

@@ -306,6 +306,11 @@ def items_in_text(book: Book, text: str) -> list[Item]:
     return found
 
 
+def _size_unsaid(item: Item) -> bool:
+    """"Milk 500 ml" already says 500 ml, so its size isn't said again beside the name."""
+    return bool(item.unit_note) and item.unit_note.lower().replace(" ", "") not in item.name.lower().replace(" ", "")
+
+
 def _some(names: list[str], most: int = 8) -> str:
     """A shop with 70 items: name a few and say how many more."""
     return ", ".join(names) if len(names) <= most + 2 else ", ".join(names[:most]) + f" and {len(names) - most} more"
@@ -624,7 +629,7 @@ def _qty(value, item: Item, unit_word: str | None) -> Decimal:
             return Decimal(_num(q))
         single = own not in _HOLDS_MANY                      # "6 pieces" of eggs counted in trays is not 6 trays
         if u != own and not (u == "unit" or (single and u in ("piece", "pack"))):
-            note = f" ({item.unit_note})" if item.unit_note else ""
+            note = f" ({item.unit_note})" if _size_unsaid(item) else ""
             raise LedgerError(f"{item.name} is counted in {item.unit}{note}. How many {item.unit}?")
     return q
 
@@ -688,7 +693,7 @@ def prepare_receive(book: Book, item: str, qty, supplier: str = "", unit: str | 
     day = _on(on)
     now = stock_of(book, it.sku)
     lines = [f"Goods received: {_many(q, it.unit)} of {it.name}"
-             + (f" ({it.unit_note})" if it.unit_note else ""),
+             + (f" ({it.unit_note})" if _size_unsaid(it) else ""),
              f"From: {sup.name}" if sup else "From: (no supplier given)",
              f"Date: {day:%d %b %Y}",
              f"Stock after saving: {_num(now)} → {_num(now + q)} {it.unit}"]
@@ -1225,7 +1230,7 @@ def prepare_import(book: Book, kind: str, rows: list[dict], filename: str = "",
                          + (f", reorder at {_num(Decimal(r['reorder']))}" if Decimal(r['reorder']) else ""))
     else:
         cust = [r for r in rows if r["kind"] == "customer"]
-        lines.append(f"New customers: {len(cust)}, new suppliers: {len(rows) - len(cust)}")
+        lines += [f"New customers: {len(cust)}", f"New suppliers: {len(rows) - len(cust)}"]
         owed_in = sum((Decimal(r["dues"]) for r in cust), Decimal("0"))
         owed_out = sum((Decimal(r["dues"]) for r in rows if r["kind"] == "supplier"), Decimal("0"))
         if owed_in:

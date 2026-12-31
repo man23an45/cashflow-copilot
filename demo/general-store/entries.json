@@ -340,7 +340,7 @@
   "lang": "hinglish",
   "expect": {
    "refuse": true,
-   "why": "500 g of a pack item with no clear count: must ask, never guess"
+   "why": "500 g of an item counted in 100 g packs: must ask how many packs, never guess"
   }
  },
  {

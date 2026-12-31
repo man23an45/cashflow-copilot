@@ -139,6 +139,7 @@ class ChatOut(BaseModel):
     mode: str = "ai"          # "free" (answered by free mode), "ai", or "fallback" (AI failed)
     pending: ledger.Pending | None = None    # an entry waiting for the user's Confirm
     outcome: str = "answered"  # answered, entry_prepared, not_understood, out_of_scope, chat, ai_failed
+    lost: bool = False         # true only when all we could say was the general help; a question back to the owner is not that
 
 
 class FeedbackIn(BaseModel):
@@ -282,6 +283,13 @@ def _unusable_input(exc: Exception) -> bool:
 def _lines_hinglish(pending: "ledger.Pending") -> "ledger.Pending":
     """Only the slip's display lines change; what is signed and saved (data, summary) stays as is."""
     return pending.model_copy(update={"lines": [to_hinglish(x) for x in pending.lines]})
+
+
+def _lost(text: str, outcome: str) -> bool:
+    """No idea what was meant (only the general help to show), as opposed to "How many bags?" or "That date doesn't exist"."""
+    from app.chat.ledger_rules import SETUP_HELP, SHOP_HELP
+    from app.chat.rules import HELP
+    return outcome == "not_understood" and text.startswith((SHOP_HELP, SETUP_HELP[:40], HELP[:40]))
 
 
 def _outcome(text: str, tool_calls: list, pending, confident: bool) -> str:
@@ -809,9 +817,9 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
         if body.free_only:
             runner = ToolRunner(store)
             reply = RulesProvider(runner).respond(history)
+            outcome = _outcome(reply.text, reply.tool_calls, runner.pending, reply.confident)
             return ChatOut(reply=reply.text, tool_calls=reply.tool_calls, provider="rules",
-                           mode="free", pending=runner.pending,
-                           outcome=_outcome(reply.text, reply.tool_calls, runner.pending, reply.confident))
+                           mode="free", pending=runner.pending, outcome=outcome, lost=_lost(reply.text, outcome))
         if use_hybrid():
             quick_runner = ToolRunner(store)
             quick = RulesProvider(quick_runner).respond_if_confident(history)
@@ -841,7 +849,7 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
         outcome = "ai_failed" if mode == "fallback" else _outcome(
             reply.text, reply.tool_calls, pending, getattr(reply, "confident", True))
         return ChatOut(reply=reply.text, tool_calls=reply.tool_calls, provider=name, mode=mode,
-                       pending=pending, outcome=outcome)
+                       pending=pending, outcome=outcome, lost=_lost(reply.text, outcome))
 
     app.include_router(api)
     return app

@@ -34,6 +34,7 @@ CATEGORY_WORDS = [
     (r"interest", "Interest income"),
     (r"refund", "Refunds & reversals"),
     (r"office|supplies|amazon|flipkart", "Office & supplies"),
+    (r"\b(?:spen[dt]|paid|pay|payments?|cost)\b.*(?:suppliers?\b|wholesale|distributors?\b)", "Stock & suppliers"),
 ]
 
 # "can I afford to lend 50k", "is it okay if I buy a laptop for 1.2L", "if we receive 2L"...

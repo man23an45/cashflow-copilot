@@ -254,11 +254,16 @@ def _take_day(text: str) -> tuple[str, str]:
     return re.sub(r"\s{2,}", " ", rest).strip(), f" on {day.day} {day:%b %Y}"
 
 
+# "Imran Bhai ko 500 g jeera udhaar": the way it's written in a khata, with the "diya" left out
+_NO_VERB = re.compile(rf"^(\s*\S.*?\bko\s+{_QTY_UNIT}.*\budhaa?r(?:\s+(?:₹\s*|rs\.?\s*)?\d[\d,.]*\s*(?:ka|ki|ke|wal[aei]))?)\s*[.!]*\s*$", re.IGNORECASE)
+
+
 def normalise(text: str) -> str:
     """Rewrite common Hinglish into the English the rules understand. English passes through."""
     text = fix_spelling(drop_remark(expand_numbers(transliterate(text))))
     if not text or not HINDI_HINT.search(text):
         return text
+    text = _NO_VERB.sub(r"\1 diya", text)
     out, day = _take_day(text)
     if _GOODS.search(out):                                   # keep "udhaar" when goods were given on credit
         out = re.sub(r"\b(?:udhaar|udhar|udhari)\s*(?:pe|par|me|mein)?\b(?=.*\d)|(?<=\w)\s+(?:udhaar|udhar|udhari)\s*(?:pe|par|me|mein)?\b",

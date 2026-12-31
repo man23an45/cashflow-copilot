@@ -54,9 +54,12 @@ DEFAULT_RULES: list[Rule] = [
                                   "ICICI LOMBARD", "STAR HEALTH")),
     Rule("Travel & transport", "outflow", ("UBER", "OLA", "RAPIDO", "IRCTC", "MAKEMYTRIP",
                                            "INDIGO", "GOIBIGO", "AIR INDIA", "FASTAG", "PETROL",
-                                           "FUEL", "HPCL", "BPCL", "IOCL")),
+                                           "FUEL", "HPCL", "BPCL", "IOCL", "TRAVELS", "TRAVEL AGENCY", "TOURS")),
     Rule("Food & meals", "outflow", ("SWIGGY", "ZOMATO", "RESTAURANT", "CAFE", "BLINKIT", "ZEPTO")),
     Rule("Office & supplies", "outflow", ("AMAZON", "FLIPKART", "STATIONERY", "OFFICE", "DMART")),
+    # who a shop buys its goods from: by far its largest cost, so it gets its own line, not "Other"
+    Rule("Stock & suppliers", "outflow", ("WHOLESALE", "WHOLESALER", "WHOLESALERS", "DISTRIBUTOR", "DISTRIBUTORS", "TRADERS",
+                                          "TRADING CO", "AGENCY", "AGENCIES", "STOCK PURCHASE", "PURCHASE OF STOCK", "MANDI")),
     # --- inflows ---
     Rule("Interest income", "inflow", ("INT.PD", "INT PD", "INTEREST", "INT CR", "INT.CR",
                                        "SB INT", "FD INT")),

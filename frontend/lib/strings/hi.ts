@@ -45,6 +45,10 @@ export const hi = {
                   "Sharma Stores ka purana baaki ₹12,000 hai"],
     check: ["Basmati rice kitna bacha hai?", "Kya kya mangwana hai?", "Kiska kitna baaki hai?", "Aaj kisse paise maangne hain?"],
     record: ["Patel Traders se 20 cartons Basmati rice aaye", "Sharma Stores ne ₹15,000 diye"],
+    own: {
+      stockIn: (qty: string, unit: string, item: string, from: string) => `${from} se ${qty} ${unit} ${item} aaye`,
+      paid: (rupees: string, from: string) => `${from} ne ${rupees} diye`,
+    },
     statement: ["Abhi mere paas kitna cash hai?", "Agle 60 din mein balance ₹5 lakh se neeche jaayega kya?",
                 "Agar Acme 20 din der se de to?"],
     miss: { forecast: "Agle 30 din ka andaaza", spent: "Paisa kahan gaya?", cancelLast: "Pichhli entry cancel karni hai",

@@ -58,3 +58,45 @@ def test_units_people_say(item, qty, unit, want):
 def test_a_unit_that_means_something_else_is_asked_about(item, unit):
     with pytest.raises(LedgerError, match="counted in"):
         _qty(6, _book().items[item], unit)
+
+
+# ---- a question back to the owner must reach them (the app shows "I didn't get that" only when `lost`)
+@pytest.fixture
+def ask(monkeypatch):
+    from fastapi.testclient import TestClient
+    from app.api.main import create_app
+    monkeypatch.setenv("LEDGER_SECRET", "test-only-test-only-test-only-test")
+    api, book = TestClient(create_app()), {**_book().model_dump(mode="json"), "movements": [{"id": "O1", "date": "2026-12-01", "type": "opening", "sku": "I1", "qty": 50}]}
+    return lambda m: api.post("/api/chat", json={"message": m, "book": book, "history": []}).json()
+
+
+@pytest.mark.parametrize("message, says", [("Sharma ji paid 500 on 31 Feb", "date doesn't exist"), ("Add customer", "name"),
+                                           ("Sold 2 kg of Sugar (loose) on credit at 60 each", "Who took it"),
+                                           ("Sharma ji ko 500 g Sugar 1 kg pack udhaar", "How many packs")])
+def test_a_helpful_question_is_not_marked_lost(ask, message, says):
+    r = ask(message)
+    assert says in r["reply"] and r["pending"] is None and r["lost"] is False
+
+
+@pytest.mark.parametrize("message", ["asdf", "Sharma ji ne paise nahi diye", "kal Sharma ji 5000 dega"])
+def test_only_the_general_help_is_lost(ask, message):
+    r = ask(message)
+    assert r["lost"] is True and r["outcome"] == "not_understood"
+
+
+def test_udhaar_without_a_verb_is_goods_given(ask):
+    for m in ("Sharma ji ko 2 kg Sugar (loose) 60 wali udhaar", "Sharma ji ko 2 kg Sugar (loose) udhaar 60 wali"):
+        r = ask(m)
+        assert r["reply"] and (r["pending"] or {}).get("action") == "sell_goods", r["reply"]
+    assert ask("Sharma ji ko 2 kg Sugar (loose) udhaar?")["pending"] is None
+
+
+def test_paying_suppliers_has_its_own_line():
+    from datetime import date
+    from decimal import Decimal
+    from app.importers.categoriser import categorise
+    from app.models import Transaction
+    say = lambda d, a="-100": categorise(Transaction(date=date(2026, 12, 1), description=d, amount=Decimal(a)))  # noqa: E731
+    assert say("NEFT MAHAVIR WHOLESALE") == say("UPI FRESH DAIRY AGENCY") == say("DIWALI STOCK PURCHASE") == "Stock & suppliers"
+    assert say("SHARMA TRAVEL AGENCY") == "Travel & transport"
+    assert say("NEFT PATEL TRADERS", "500") == "Customer receipts"

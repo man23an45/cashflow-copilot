@@ -11,6 +11,7 @@ A made-up kirana/general store used to test Cashflow Copilot. No real person, sh
 | `entries.json` | 103 messages in English and Hinglish with the exact result each must give, including the ones that must be refused |
 | `prices.csv` | Rough cost and selling prices (the app doesn't keep prices) |
 | `rehearse.py` | Plays everything through the app in memory and compares stock and dues with its own count |
+| `ui_check.py` | Opens the app with the full shop on a phone and a desktop size and checks the busy screens (run `rehearse.py --save` first) |
 
 `python demo/general-store/rehearse.py` must end with "Everything matches." It also runs with the backend tests.
 

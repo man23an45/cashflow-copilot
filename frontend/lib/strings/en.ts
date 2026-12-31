@@ -126,6 +126,10 @@ export const en = {
       "Record 20 cartons received from Patel Traders",
       "Record ₹15,000 received from Sharma Stores",
     ],
+    own: {
+      stockIn: (qty: string, unit: string, item: string, from: string) => `Received ${qty} ${unit} of ${item} from ${from}`,
+      paid: (rupees: string, from: string) => `Record ${rupees} received from ${from}`,
+    },
     statement: [
       "How much cash do I have right now?",
       "Will I run short below ₹5 lakh in the next 60 days?",
@@ -214,6 +218,7 @@ export const en = {
     outstanding: "Outstanding",
     ask: "Ask about this",
     noEntries: "No entries saved yet. Entries appear here after you press Confirm on a slip.",
+    findItem: "Find an item", findItemHelp: "Type a name, like sugar", findParty: "Find a person or business", findPartyHelp: "Type a name, like Sharma", noName: "No name matches that.",
     findEntry: "Find an entry", findHelp: "A name, an item or an entry number", noMatch: "No entry matches that.", found: (n: number) => `${n} found`, usually: (s: string) => `usually from ${s}`, today: "Today", yesterday: "Yesterday",
     cancelEntry: "Cancel this entry", askCancel: (id: string) => `Cancel ${id}`,
     whereWent: "Where the money went", showAll: (n: number) => `Show all ${n}`,

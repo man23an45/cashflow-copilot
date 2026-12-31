@@ -41,22 +41,46 @@ function useHighlight(key: string) {
   return { want, ref };
 }
 
+/** A long list gets a box to find a name in; a short one doesn't need it. */
+function useFind(id: string, total: number, words: { label: string; help: string }) {
+  const [find, setFind] = useState("");
+  const q = total > 10 ? find.trim().toLowerCase() : "";
+  const has = (name: string) => q.split(/\s+/).every((x) => name.toLowerCase().includes(x));
+  const box = (shown: number) => total > 10 && (
+    <>
+      <div className="field">
+        <label htmlFor={id}>{words.label}</label>
+        <input id={id} type="search" value={find} placeholder={words.help} autoComplete="off" onChange={(e) => setFind(e.target.value)} />
+        <span className="sr-only" role="status">{q ? t.records.found(shown) : ""}</span>
+      </div>
+      {q && !shown && <p className="secondary">{t.records.noName}</p>}
+    </>
+  );
+  return { q, has, box };
+}
+/** "Milk 500 ml" already says 500 ml: the size is shown beside a name only when the name doesn't. */
+const sizeBeside = (name: string, note?: string) => !!note && !name.toLowerCase().replace(/\s/g, "").includes(note.toLowerCase().replace(/\s/g, ""));
+
 function Stock({ r }: { r: Records }) {
   const { prefill } = useWorkspace();
   const { want, ref } = useHighlight("item");
   const low = new Map(useWorkspace().overview?.attention?.low_stock.map((x) => [x.item, x.usual_supplier]));
   const words = useRowWords();
   const { book } = useWorkspace();
+  const { has, box } = useFind("find-item", r.stock.length, { label: t.records.findItem, help: t.records.findItemHelp });
   if (!r.stock.length) return <div className="empty-state"><p>{isMirror(book) ? t.records.noItemsMirror : t.records.noItems}</p></div>;
+  const shown = r.stock.filter((s) => has(s.item));
   return (
+    <>
+    {box(shown.length)}
     <ul className="ledger">
-      {[...r.stock.filter((s) => s.below_reorder_level), ...r.stock.filter((s) => !s.below_reorder_level)].map((s) => {
+      {[...shown.filter((s) => s.below_reorder_level), ...shown.filter((s) => !s.below_reorder_level)].map((s) => {
         const last = s.last_movement;
         const hit = want === s.item;
         return (
           <li key={s.sku} ref={hit ? ref : undefined}>
             <button type="button" className={`ledger-row${hit ? " highlight" : ""}`} onClick={() => prefill(words.item(s.item))}>
-              <span>{s.item}{s.unit_note ? <span className="meta"> ({s.unit_note})</span> : null}
+              <span>{s.item}{sizeBeside(s.item, s.unit_note) ? <span className="meta"> ({s.unit_note})</span> : null}
                 <span className="sub">
                   {t.records.reorder} {s.reorder_level}
                   {low.get(s.item) ? ` · ${t.records.usually(low.get(s.item)!)}` : last && <> · {last.quantity} {last.type === "returned by" || last.type === "returned to" ? "returned" : last.type} {shortDay(last.date)}
@@ -71,6 +95,7 @@ function Stock({ r }: { r: Records }) {
         );
       })}
     </ul>
+    </>
   );
 }
 
@@ -84,12 +109,14 @@ function Parties({ r }: { r: Records }) {
   const { prefill } = useWorkspace();
   const words = useRowWords();
   const { want, ref } = useHighlight("party");
-  const group = (kind: "customer" | "supplier", title: string, word: string) => (
+  const { q, has, box } = useFind("find-party", r.parties.length, { label: t.records.findParty, help: t.records.findPartyHelp });
+  const shown = r.parties.filter((p) => has(p.party));
+  const group = (kind: "customer" | "supplier", title: string, word: string) => (!q || shown.some((p) => p.kind === kind)) && (
     <div className="group">
       <h3>{title}</h3>
       {!r.parties.some((p) => p.kind === kind) && <p className="secondary" style={{ margin: 0 }}>{t.records.noParties(kind)}</p>}
       <ul className="ledger">
-        {r.parties.filter((p) => p.kind === kind).map((p) => {
+        {shown.filter((p) => p.kind === kind).map((p) => {
           const due = Number(p.balance.value) > 0;
           const hit = want === p.party;
           const one = p.open_invoices.length === 1 ? p.open_invoices[0] : null;      // one bill says it all on the row itself
@@ -135,6 +162,7 @@ function Parties({ r }: { r: Records }) {
           <li><div className="ledger-row"><span>{t.today.toPay}</span><span className="fig"><Amount>{r.dues.to_pay.display}</Amount></span></div></li>
         </ul>
       )}
+      {box(shown.length)}
       {group("customer", t.records.customers, t.records.owesYou)}
       {group("supplier", t.records.suppliers, t.records.youOwe)}
     </>

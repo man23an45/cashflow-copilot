@@ -17,7 +17,7 @@ import { Suggestions } from "@/components/Suggestions";
 import type { Overview } from "@/lib/api";
 import { t } from "@/lib/strings/en";
 import { chatText } from "@/lib/strings/hi";
-import { CHECK_JOBS, lines, RECORD_JOBS } from "@/lib/suggest";
+import { CHECK_JOBS, lines, recordLines, RECORD_JOBS } from "@/lib/suggest";
 import { isMirror } from "@/lib/books";
 import { daysSince } from "@/lib/dates";
 import { useWorkspace } from "@/lib/workspace";
@@ -354,7 +354,7 @@ function TodayContent() {
             <section className="section" aria-labelledby="ideas-h">
               <h2 id="ideas-h">{t.today.ideas}</h2>
               <Suggestions labelledby="ideas-h" disabled={!w.ready || w.busy} onAsk={(q) => void w.ask(q, "suggestion")}
-                           items={[...lines(t.suggestions.check, CHECK_JOBS, w.book).slice(0, 2), ...(mirror ? lines(t.suggestions.check, CHECK_JOBS, w.book).slice(2) : lines(t.suggestions.record, RECORD_JOBS, w.book))]} />
+                           items={[...lines(t.suggestions.check, CHECK_JOBS, w.book).slice(0, 2), ...(mirror ? lines(t.suggestions.check, CHECK_JOBS, w.book).slice(2) : recordLines(t.suggestions.record, RECORD_JOBS, t.suggestions.own, w.book, w.overview))]} />
             </section>
           )}
         </div>

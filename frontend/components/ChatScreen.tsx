@@ -21,7 +21,7 @@ import { sendFeedback, type Pending, type ToolCall } from "@/lib/api";
 import { isMirror } from "@/lib/books";
 import { t as en } from "@/lib/strings/en";
 import { chatText } from "@/lib/strings/hi";
-import { aboutCash, CHECK_JOBS, didYouMean, isNewShop, lines, RECORD_JOBS, SETUP_CHECK_JOBS, SETUP_RECORD_JOBS } from "@/lib/suggest";
+import { aboutCash, CHECK_JOBS, didYouMean, isNewShop, lines, recordLines as ownRecordLines, RECORD_JOBS, SETUP_CHECK_JOBS, SETUP_RECORD_JOBS } from "@/lib/suggest";
 import { OFFLINE_NOTICE, useWorkspace } from "@/lib/workspace";
 
 /** When an entry slip is shown, drop the lines it already lists from the reply text. */
@@ -162,7 +162,7 @@ function Chat() {
   const mirror = isMirror(book);           // the other app is the book: offer its reports, never an entry that would be refused
   const checkLines = newShop ? lines(mirror ? t.suggestions.setupCheck.slice(0, 1) : t.suggestions.setupCheck, SETUP_CHECK_JOBS, book)
     : [...lines(t.suggestions.check, CHECK_JOBS, book), ...(statements.length ? lines(ownStatement(t.suggestions.statement), [], book) : [])];
-  const recordLines = mirror ? [] : newShop ? lines(t.suggestions.setupRecord, SETUP_RECORD_JOBS, book) : lines(t.suggestions.record, RECORD_JOBS, book);
+  const recordLines = mirror ? [] : newShop ? lines(t.suggestions.setupRecord, SETUP_RECORD_JOBS, book) : ownRecordLines(t.suggestions.record, RECORD_JOBS, t.suggestions.own, book, w.overview);
   const askLine = (q: string) => {
     void w.ask(q, "suggestion");
     // the pressed button goes away: a computer's keyboard carries on from the message box
@@ -285,7 +285,7 @@ function Chat() {
                 const chart = chartFrom(m.toolCalls);
                 const draft = m.toolCalls.find((c) => c.name === "draft_reminder" && typeof c.output.draft === "string");
                 const owing = toRemind(m.toolCalls), remind = isLast && !busy ? owing : [];
-                const missed = m.outcome === "not_understood" && !m.pending;           // say so, and offer lines to tap, not a list to retype
+                const missed = !!m.lost && !m.pending;           // say so, and offer lines to tap, not a list to retype
                 const needsStatement = missed && isLast && !statements.length && aboutCash(m.question ?? "");
                 const add = isLast && !busy && w.canSave ? toAdd(m.text, m.outcome) : null;
                 const held = isLast && !busy ? heldUp(i) : null;

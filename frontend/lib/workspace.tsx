@@ -27,7 +27,7 @@ export type Message =
   | { role: "user"; text: string }
   | { role: "assistant"; text: string; toolCalls: ToolCall[]; mode?: "free" | "ai" | "fallback";
       pending?: Pending | null; pendingState?: SlipState; savedId?: string; slipNote?: string; againOf?: string; question?: string;
-      outcome?: string }
+      outcome?: string; lost?: boolean }
   | { role: "error"; text: string; retry?: string };
 
 export type Theme = "system" | "light" | "dark";
@@ -728,7 +728,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       const res = await sendMessage(q, statements, history, book, how);
       if (mine !== chatNo.current) return;              // New chat was pressed meanwhile
       setMessages((m) => [...m, {
-        role: "assistant", text: res.reply, toolCalls: res.tool_calls, mode: res.mode, question: q, outcome: res.outcome,
+        role: "assistant", text: res.reply, toolCalls: res.tool_calls, mode: res.mode, question: q, outcome: res.outcome, lost: res.lost,
         pending: res.pending ?? null, pendingState: res.pending ? "open" : undefined,
       }]);
       const first = plainText(res.reply).split("\n")[0].slice(0, 160);
