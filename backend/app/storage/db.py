@@ -17,11 +17,21 @@ def _url() -> str:
     return url
 
 
+def _connect() -> psycopg.Connection:
+    """A connection that never comes (seen just after a deploy) is given up after 5 seconds and tried once more.
+    Nothing has been sent by then, so trying again can't save anything twice."""
+    # prepare_threshold=None: the Supabase transaction pooler doesn't keep prepared statements
+    how = dict(autocommit=False, prepare_threshold=None, row_factory=dict_row, connect_timeout=5)
+    try:
+        return psycopg.connect(_url(), **how)
+    except psycopg.errors.ConnectionTimeout:
+        return psycopg.connect(_url(), **how)
+
+
 @contextmanager
 def as_user(user_id: str, email: str = "") -> Iterator[psycopg.Cursor]:
     """A transaction that sees only what this user may see (RLS), committed on success."""
-    # prepare_threshold=None: the Supabase transaction pooler doesn't keep prepared statements
-    with psycopg.connect(_url(), autocommit=False, prepare_threshold=None, row_factory=dict_row) as conn:
+    with _connect() as conn:
         with conn.cursor() as cur:
             cur.execute("set local role cashflow_api")
             cur.execute("select set_config('request.jwt.claims', %s, true)",
