@@ -157,4 +157,4 @@ def test_overview_shows_today_sales_and_expenses():
     b = L.commit(b, L.prepare_expense(b, 2000, "electricity"), now=datetime.now(timezone.utc) + timedelta(minutes=20))[0]
     d = build_overview(b, [])["today"]
     assert d["sales_total"]["display"] == "₹3,500.00" and d["expenses_total"]["display"] == "₹2,000.00"
-    assert d["counts"] == {"counter_sales": 1, "credit_invoices": 0, "expenses": 1}
+    assert d["counts"] == {"counter_sales": 1, "credit_invoices": 0, "expenses": 1, "returns": 0, "taken_home": 0}

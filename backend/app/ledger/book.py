@@ -113,6 +113,28 @@ class Expense(BaseModel):
     note: str = ""
 
 
+ADJUSTMENTS = ("sales_return", "purchase_return", "stock_loss", "own_use")
+
+
+class Adjustment(BaseModel):
+    """Goods or money that moved without a sale, purchase or expense:
+    sales_return     a customer brought goods back (stock up unless damaged; dues down, or money given back)
+    purchase_return  goods sent back to a supplier (stock down; what you owe down, or money received back)
+    stock_loss       damaged, expired or lost goods (stock down, no money)
+    own_use          goods or money the owner took for home (never an expense or a sale)"""
+    id: str
+    date: date
+    kind: Literal["sales_return", "purchase_return", "stock_loss", "own_use"]
+    sku: str = ""
+    qty: Num | None = None
+    restock: bool = True              # sales_return only: False when the goods came back damaged
+    party: str = ""
+    amount: Num | None = None         # None: no money changed
+    method: Literal["", "cash", "upi", "card", "bank"] = ""      # "" with an amount: taken off the dues
+    allocations: list[Allocation] = Field(default_factory=list)
+    note: str = ""
+
+
 class Reversal(BaseModel):
     """A correction: entry `id` cancels entry `reverses`. Nothing is edited or deleted;
     every figure is worked out without the cancelled entry (see effective())."""
@@ -187,6 +209,7 @@ class Book(BaseModel):
     payments: list[Payment] = Field(default_factory=list)
     cash_sales: list[CashSale] = Field(default_factory=list)
     expenses: list[Expense] = Field(default_factory=list)
+    adjustments: list[Adjustment] = Field(default_factory=list)
     reversals: list[Reversal] = Field(default_factory=list)
     log: list[LogEntry] = Field(default_factory=list)
 
@@ -195,7 +218,8 @@ class Pending(BaseModel):
     """A validated entry waiting for the user's Confirm."""
     id: str
     action: Literal["receive_goods", "sell_goods", "payment_in", "payment_out", "cash_sale", "expense",
-                    "add_party", "opening_due", "correction", "add_item", "import_rows"]
+                    "add_party", "opening_due", "correction", "add_item", "import_rows",
+                    "sales_return", "purchase_return", "stock_loss", "own_use"]
     summary: str                      # what the user sees before confirming
     lines: list[str]                  # the summary as bullet lines
     data: dict                        # exactly what will be saved
@@ -359,11 +383,34 @@ def stock_of(book: Book, sku: str) -> Decimal:
         if m.sku != sku:
             continue
         total += -m.qty if m.type == "sold" else m.qty
+    for a in book.adjustments:
+        if a.sku == sku and a.qty:
+            total += (a.qty if a.restock else 0) if a.kind == "sales_return" else -a.qty
     return total
 
 
-def last_movement(book: Book, sku: str) -> Movement | None:
-    ms = [m for m in book.movements if m.sku == sku and m.type != "opening"]
+class StockChange(BaseModel):
+    id: str
+    date: date
+    type: str
+    sku: str
+    qty: Decimal
+    party: str = ""
+
+
+ADJ_WORD = {"sales_return": "returned by", "purchase_return": "returned to", "stock_loss": "damaged or lost",
+            "own_use": "taken home"}
+
+
+def stock_changes(book: Book) -> list[StockChange]:
+    """Everything that moved stock after it was first counted, whichever kind of entry it came from."""
+    return ([StockChange(**m.model_dump(exclude={"note"})) for m in book.movements if m.type != "opening"]
+            + [StockChange(id=a.id, date=a.date, type=ADJ_WORD[a.kind], sku=a.sku, qty=a.qty, party=a.party)
+               for a in book.adjustments if a.sku and a.qty])
+
+
+def last_movement(book: Book, sku: str) -> StockChange | None:
+    ms = [m for m in stock_changes(book) if m.sku == sku]
     return max(ms, key=lambda m: (m.date, m.id)) if ms else None
 
 
@@ -402,8 +449,13 @@ def paid_on(book: Book, invoice_id: str) -> Decimal:
                Decimal("0"))
 
 
+def returned_on(book: Book, invoice_id: str) -> Decimal:
+    """How much of this bill was settled by goods coming back, not by money."""
+    return sum((a.amount for r in book.adjustments for a in r.allocations if a.invoice == invoice_id), Decimal("0"))
+
+
 def outstanding(book: Book, inv: Invoice) -> Decimal:
-    return _q(inv.amount - paid_on(book, inv.id))
+    return _q(inv.amount - paid_on(book, inv.id) - returned_on(book, inv.id))
 
 
 def open_invoices(book: Book, kind: str = "sale", party: str | None = None,
@@ -418,7 +470,8 @@ def open_invoices(book: Book, kind: str = "sale", party: str | None = None,
             continue
         rows.append({"invoice": inv.id, "party": inv.party, "date": inv.date.isoformat(),
                      "due": inv.due.isoformat(), "amount": _money(inv.amount),
-                     "paid": _money(inv.amount - left), "outstanding": _money(left),
+                     "paid": _money(paid_on(book, inv.id)), "outstanding": _money(left),
+                     **({"returned": _money(back)} if (back := returned_on(book, inv.id)) else {}),
                      "days_overdue": max((as_of - inv.due).days, 0)})
     return rows
 
@@ -852,15 +905,23 @@ def sales_and_expenses(book: Book, period: str | None = "today", start: date | N
     paid = sum((c.amount for c in counter), Decimal("0"))
     on_credit = sum((i.amount for i in credit), Decimal("0"))
     spent = sum((x.amount for x in exps), Decimal("0"))
+    adj = [a for a in book.adjustments if inside(a.date)]
+    back = [a for a in adj if a.kind == "sales_return" and a.amount]
+    returned = sum((a.amount for a in back), Decimal("0"))
+    home = [a for a in adj if a.kind == "own_use" and a.amount]
     return {
         "period": label, "from": s.isoformat(), "to": e.isoformat(),
         "sales_paid_now": _money(paid), "sales_on_credit": _money(on_credit),
         "sales_total": _money(paid + on_credit),
         "paid_by_method": {k: _money(v) for k, v in sorted(by_method.items())},
+        # sales stay as recorded; what came back is shown beside them, never hidden inside
+        "returned_total": _money(returned), "sales_after_returns": _money(paid + on_credit - returned),
+        "taken_home": _money(sum((a.amount for a in home), Decimal("0"))),
         "expenses_total": _money(spent),
         "expenses_by_category": [{"category": k, "amount": _money(v)}
                                  for k, v in sorted(by_cat.items(), key=lambda kv: -kv[1])],
-        "counts": {"counter_sales": len(counter), "credit_invoices": len(credit), "expenses": len(exps)},
+        "counts": {"counter_sales": len(counter), "credit_invoices": len(credit), "expenses": len(exps),
+                   "returns": len(back), "taken_home": len(home)},
         "note": "From entries saved in this book only; bank-statement spending is separate.",
     }
 
@@ -882,6 +943,7 @@ def effective(book: Book) -> Book:
     b.payments = [p for p in b.payments if keep(p)]
     b.cash_sales = [c for c in b.cash_sales if keep(c)]
     b.expenses = [x for x in b.expenses if keep(x)]
+    b.adjustments = [a for a in b.adjustments if keep(a)]
     b.parties = [p for p in b.parties if p.added_by not in gone]
     b.items = [i for i in b.items if i.added_by not in gone]
     return b
@@ -1004,13 +1066,18 @@ def prepare_correction(book: Book, entry_id: str, reason: str = "") -> Pending:
             if _owned_by(al.invoice, e.id) and not _owned_by(p.id, e.id):
                 raise LedgerError(f"Payment {p.id} is applied to {al.invoice} from {e.id}. "
                                   f"Cancel that payment first.")
+    for r in cur.adjustments:
+        for al in r.allocations:
+            if _owned_by(al.invoice, e.id) and r.id != e.id:
+                raise LedgerError(f"Return {r.id} is applied to {al.invoice} from {e.id}. "
+                                  f"Cancel that return first.")
     items_added = [i for i in cur.items if i.added_by == e.id]
     for it in items_added:
-        if any(m.sku == it.sku and not _owned_by(m.id, e.id) for m in cur.movements):
+        if any(m.sku == it.sku and not _owned_by(m.id, e.id) for m in [*cur.movements, *cur.adjustments]):
             raise LedgerError(f"{it.name} already has stock entries, so the entry that added it can't be cancelled.")
     parties_added = [p for p in cur.parties if p.added_by == e.id]
     for pa in parties_added:
-        if any(x.party == pa.name for x in [*cur.movements, *cur.invoices, *cur.payments] if not _owned_by(x.id, e.id)):
+        if any(x.party == pa.name for x in [*cur.movements, *cur.invoices, *cur.payments, *cur.adjustments] if not _owned_by(x.id, e.id)):
             raise LedgerError(f"{pa.name} already has other entries, so the entry that added them can't be cancelled.")
     lines = [f"Cancels: {e.id} ({e.summary.split(';')[0]})"]
     if items_added:
@@ -1038,6 +1105,10 @@ def prepare_correction(book: Book, entry_id: str, reason: str = "") -> Pending:
     t1 = sales_and_expenses(after, start=date.min, end=date.max)
     if t0["sales_paid_now"] != t1["sales_paid_now"]:
         lines.append(f"Sales paid now (all time): {t0['sales_paid_now']['display']} → {t1['sales_paid_now']['display']}")
+    if t0["returned_total"] != t1["returned_total"]:
+        lines.append(f"Goods returned by customers (all time): {t0['returned_total']['display']} → {t1['returned_total']['display']}")
+    if t0["taken_home"] != t1["taken_home"]:
+        lines.append(f"Taken for home (all time): {t0['taken_home']['display']} → {t1['taken_home']['display']}")
     if t0["expenses_total"] != t1["expenses_total"]:
         lines.append(f"Expenses (all time): {t0['expenses_total']['display']} → {t1['expenses_total']['display']}")
     if reason.strip():
@@ -1153,15 +1224,199 @@ def prepare_import(book: Book, kind: str, rows: list[dict], filename: str = "",
                                           "date": _today().isoformat()}, headline=headline)
 
 
+# ---------------------------------------------------- returns, losses and home use --
+def _small_unit(it: Item, qty, unit: str | None) -> tuple[Decimal, str]:
+    """"2 kg" of an item counted in 50 kg bags is 0.04 bags, when that comes out exactly."""
+    m = re.fullmatch(r"(\d+(?:\.\d+)?)\s*(kg|g|l|litres?|ml)\s+each", (it.unit_note or "").strip().lower())
+    if m and unit:
+        same = {"kgs": "kg", "kilo": "kg", "kilos": "kg", "kilogram": "kg", "kilograms": "kg", "litre": "l", "litres": "l",
+                "liter": "l", "liters": "l", "ltr": "l", "ltrs": "l"}
+        u, big = same.get(unit.lower(), unit.lower()), same.get(m.group(2), m.group(2))
+        if u == big and u not in (it.unit.lower(), it.unit.lower().rstrip("s")):
+            q = Decimal(str(qty)) / Decimal(m.group(1))
+            if q == q.quantize(Decimal("0.001")):
+                return _qty(q, it, None), f"{_num(Decimal(str(qty)))} {big} is {_num(q)} {it.unit} ({it.unit_note})"
+            raise LedgerError(f"{it.name} is counted in {it.unit} ({it.unit_note}). How many {it.unit}?")
+    return _qty(qty, it, unit), ""
+
+
+def _take_out(book: Book, it: Item, q: Decimal, what: str) -> Decimal:
+    now = stock_of(book, it.sku)
+    if q > now:
+        raise LedgerError(f"Only {_num(now)} {it.unit} of {it.name} in stock, so I can't record {_num(q)} {what}.")
+    return now
+
+
+def last_price(book: Book, sku: str, party: str = "", bought: bool = False) -> tuple[Decimal, date] | None:
+    """The price for each in the latest sale (or purchase) of this item, to that party when named."""
+    found: list[tuple[date, str, Decimal]] = []
+    for m in book.movements:
+        if m.sku != sku or m.type != ("received" if bought else "sold") or (party and m.party != party):
+            continue
+        total = next((i.amount for i in book.invoices if _owned_by(i.id, m.id)), None) or \
+            next((c.amount for c in book.cash_sales if c.id == m.id), None)
+        if total and m.qty and _q(total / m.qty) * m.qty == total:
+            found.append((m.date, m.id, _q(total / m.qty)))
+    return (max(found)[2], max(found)[0]) if found else None
+
+
+def prepare_return(book: Book, kind: str, party: str = "", item: str = "", qty=None, unit: str | None = None,
+                   rate=None, total=None, method: str | None = None, damaged: bool = False, no_money: bool = False,
+                   on: str | date | None = None) -> Pending:
+    """Goods back from a customer (sales_return) or sent back to a supplier (purchase_return).
+    `method` says money was handed over; without it the amount comes off the dues."""
+    from_customer = kind == "sales_return"
+    who = "customer" if from_customer else "supplier"
+    p = find_party(book, party, who) if party.strip() else None
+    if p is None and not from_customer:
+        raise LedgerError("Which supplier did you send it back to?")
+    day = _on(on)
+    lines: list[str] = []
+    data: dict = {"party": p.name if p else "", "date": day.isoformat(), "restock": not damaged}
+    warn: list[str] = []
+    it = find_item(book, item) if item.strip() else None
+    if it is not None:
+        if qty in (None, ""):
+            raise LedgerError(f"How many {it.unit} of {it.name}?")
+        q, small = _small_unit(it, qty, unit)
+        lines.append(f"Goods returned: {_many(q, it.unit)} of {it.name}")
+        data.update({"sku": it.sku, "qty": str(q)})
+        now = stock_of(book, it.sku) if from_customer else _take_out(book, it, q, "sent back")
+        after = now + q if from_customer and not damaged else now if from_customer else now - q
+        if small:
+            warn.append(small)
+        if from_customer and damaged:
+            warn.append("They came back damaged, so they aren't added to your stock.")
+        else:
+            warn.insert(0, f"Stock after saving: {_num(now)} → {_num(after)} {it.unit}")
+        had = sum((m.qty for m in book.movements if m.sku == it.sku and p and m.party == p.name
+                   and m.type == ("sold" if from_customer else "received")), Decimal("0")) - sum(
+                  (a.qty for a in book.adjustments if a.sku == it.sku and a.kind == kind and p and a.party == p.name), Decimal("0"))
+        if p and q > had:
+            warn.append(f"⚠ Your book shows only {_num(max(had, Decimal('0')))} {it.unit} "
+                        f"{'sold to' if from_customer else 'received from'} {p.name}")
+        if not from_customer and after < it.reorder_level:
+            warn.append(_low_note(it, now))
+    amount = None
+    if not no_money:
+        if total not in (None, ""):
+            amount = _amount(total)
+        elif rate not in (None, "") and it is not None:
+            amount = _q(q * _amount(rate))
+        elif it is None:
+            raise LedgerError("How much money was given back?")
+        else:
+            was = last_price(book, it.sku, p.name if p else "", bought=not from_customer)
+            hint = f" The last price in your book is {inr(was[0])} each, on {was[1]:%d %b %Y}." if was else ""
+            raise LedgerError(f"What were the {_many(q, it.unit)} of {it.name} worth?{hint} Please say it again with the "
+                              f"price, for example “… at ₹2,100 each”, or with “no money” if none changed.")
+    lines.append((f"{'To' if from_customer == (it is None) else 'From'}: {p.name}") if p else f"{'From' if it else 'To'}: walk-in customer")
+    lines.append(f"Date: {day:%d %b %Y}")
+    if amount is None:
+        lines.append("No money changes; only your stock does." if not damaged or not from_customer
+                     else "No money and no stock changes; this only keeps a note of it.")
+    elif method:
+        m = _method(method)
+        lines.append(f"{'Money given back' if from_customer else 'Money received back'}: {inr(amount)} by {METHOD_WORD[m]}")
+        data["method"] = m
+    else:
+        if p is None:
+            raise LedgerError("Did you give the money back? Please say how, for example “refund ₹500 cash”.")
+        owed = _owed(book, p)
+        if amount > owed:
+            raise LedgerError((f"{p.name} owes you {inr(owed)}" if from_customer else f"You owe {p.name} {inr(owed)}")
+                              + f", less than the {inr(amount)} returned. If money was given back, please say how, for example "
+                              f"“refund {inr(amount).removesuffix('.00')} cash”.")
+        data["allocations"] = _allocate(book, p, amount, None)
+        lines.append(f"Taken off their dues: {inr(amount)}" if from_customer else f"Taken off what you owe: {inr(amount)}")
+        lines.append("Applied to: " + ", ".join(f"{x['invoice']} ({inr(Decimal(x['amount']))})" for x in data["allocations"]))
+        lines.append(f"{'They owe you' if from_customer else 'You owe them'} after saving: {inr(owed)} → {inr(owed - amount)}")
+    if amount is not None:
+        data["amount"] = str(amount)
+    if it is None:
+        lines.append("No item named, so stock doesn't change.")
+    goods = f"{_many(Decimal(data['qty']), it.unit)} of {it.name}" if it else "Money back"
+    tail = f" ({inr(amount)})" if amount is not None else ""
+    side = f"returned by {p.name if p else 'a customer'}" if from_customer else f"returned to {p.name}"
+    head = f"{goods} {side}{tail}" if it else f"{'Refund to' if from_customer else 'Refund from'} {p.name if p else 'a customer'}{tail}"
+    return _pending(kind, lines + warn, data, headline=head)
+
+
+LOSS_REASONS = [(r"expir", "Expired"), (r"stolen|theft|chori", "Stolen"), (r"\blost\b|missing|gum\b|gayab", "Lost"),
+                (r"broke|toot|leak", "Broken")]
+
+
+def prepare_loss(book: Book, item: str, qty, unit: str | None = None, reason: str = "",
+                 on: str | date | None = None) -> Pending:
+    """Damaged, expired or lost goods: stock goes down and no money moves."""
+    it = find_item(book, item)
+    if qty in (None, ""):
+        raise LedgerError(f"How many {it.unit} of {it.name}?")
+    q, small = _small_unit(it, qty, unit)
+    now = _take_out(book, it, q, "as damaged or lost")
+    day = _on(on)
+    why = next((w for rx, w in LOSS_REASONS if re.search(rx, reason.lower())), "Damaged")
+    lines = [f"Damaged or lost: {_many(q, it.unit)} of {it.name}", f"What happened: {why}", f"Date: {day:%d %b %Y}",
+             f"Stock after saving: {_num(now)} → {_num(now - q)} {it.unit}"]
+    if small:
+        lines.append(small)
+    if now - q < it.reorder_level:
+        lines.append(_low_note(it, now))
+    lines.append("No money changes. This isn't a sale or an expense.")
+    return _pending("stock_loss", lines, {"sku": it.sku, "qty": str(q), "date": day.isoformat(), "reason": why},
+                    headline=f"{_many(q, it.unit)} of {it.name} {why.lower()}")
+
+
+def prepare_own_use(book: Book, item: str = "", qty=None, unit: str | None = None, amount=None,
+                    method: str | None = "cash", on: str | date | None = None) -> Pending:
+    """Goods from the shop, or money from the counter or bank, that the owner took for home."""
+    day = _on(on)
+    if item.strip():
+        it = find_item(book, item)
+        if qty in (None, ""):
+            raise LedgerError(f"How many {it.unit} of {it.name}?")
+        q, small = _small_unit(it, qty, unit)
+        now = _take_out(book, it, q, "taken home")
+        lines = [f"Taken for home: {_many(q, it.unit)} of {it.name}", f"Date: {day:%d %b %Y}",
+                 f"Stock after saving: {_num(now)} → {_num(now - q)} {it.unit}"]
+        if small:
+            lines.append(small)
+        if now - q < it.reorder_level:
+            lines.append(_low_note(it, now))
+        lines.append("No money changes. This isn't a sale or an expense.")
+        return _pending("own_use", lines, {"sku": it.sku, "qty": str(q), "date": day.isoformat()},
+                        headline=f"{_many(q, it.unit)} of {it.name} taken for home")
+    if amount in (None, ""):
+        raise LedgerError("How much did you take for home? Please give the amount in rupees.")
+    a = _amount(amount)
+    m = _method(method)
+    lines = [f"Taken for home: {inr(a)}", f"Date: {day:%d %b %Y}", f"Taken from: {METHOD_WORD[m]}",
+             "This is your own money, so it isn't counted as a shop expense."]
+    return _pending("own_use", lines, {"amount": str(a), "method": m, "date": day.isoformat()},
+                    headline=f"{inr(a)} taken for home ({METHOD_WORD[m]})")
+
+
 DUPLICATE_WINDOW = timedelta(minutes=10)
+# Two of these really can happen minutes apart (two customers each buying one bag), so the owner may
+# save the second one after being asked again. The others (a new name, an import) can't.
+CAN_REPEAT = {"receive_goods", "sell_goods", "payment_in", "payment_out", "cash_sale", "expense", *ADJUSTMENTS}
+
+
+class DuplicateEntry(LedgerError):
+    """The same entry was saved a few minutes ago. `entry_id` is the earlier one; passing it back as
+    `again` to commit() is the owner's second yes."""
+    def __init__(self, message: str, entry_id: str):
+        super().__init__(message)
+        self.entry_id = entry_id
 
 
 def _goods_total(d: dict) -> Decimal:
     return _q(Decimal(d["total"])) if d.get("total") else _q(Decimal(d["qty"]) * Decimal(d["rate"]))
 
 
-def commit(book: Book, pending: Pending, now: datetime | None = None) -> tuple[Book, LogEntry]:
-    """Save a confirmed entry. The only function that changes the book."""
+def commit(book: Book, pending: Pending, now: datetime | None = None, again: str | None = None) -> tuple[Book, LogEntry]:
+    """Save a confirmed entry. The only function that changes the book.
+    `again`: the owner was shown that it matches this earlier entry, and said it really happened twice."""
     now = now or datetime.now(timezone.utc)
     if not hmac.compare_digest(pending.signature.encode(), _sign(pending).encode()):
         raise LedgerError("This entry was changed after it was checked. Please ask again.")
@@ -1181,9 +1436,13 @@ def commit(book: Book, pending: Pending, now: datetime | None = None) -> tuple[B
         if now - at > DUPLICATE_WINDOW:
             break
         if e.fingerprint == pending.fingerprint:
-            raise LedgerError(f"This looks like a duplicate of entry {e.id} saved at "
-                              f"{at.astimezone(timezone(timedelta(hours=5, minutes=30))):%H:%M}: "
-                              f"“{e.summary.split(';')[0]}”. Not saved.")
+            seen = (f"This looks like a duplicate of entry {e.id}, saved at "
+                    f"{at.astimezone(timezone(timedelta(hours=5, minutes=30))):%H:%M}: “{e.summary.split(';')[0]}”.")
+            if pending.action not in CAN_REPEAT:
+                raise LedgerError(f"{seen} Not saved.")
+            if again != e.id:                     # the newest match: a third one asks again
+                raise DuplicateEntry(f"{seen} Not saved yet. Did it really happen twice?", e.id)
+            break
     d = pending.data
     new = book.model_copy(deep=True)
     view = effective(new)                      # checks see the book as corrected
@@ -1281,6 +1540,20 @@ def commit(book: Book, pending: Pending, now: datetime | None = None) -> tuple[B
         new.invoices.append(Invoice(id=f"OB-{entry_id}", kind="sale" if d["kind"] == "customer" else "purchase",
                                     party=d["party"], date=day, due=day, amount=Decimal(d["amount"]),
                                     note="Opening balance (owed from before)"))
+    elif pending.action in ADJUSTMENTS:
+        if d.get("sku"):
+            if not any(i.sku == d["sku"] for i in view.items):
+                raise LedgerError("That item no longer exists.")
+            if pending.action != "sales_return" and Decimal(d["qty"]) > stock_of(view, d["sku"]):
+                raise LedgerError("Not enough stock any more. Please check and try again.")
+        for a in d.get("allocations", []):
+            inv = next((i for i in view.invoices if i.id == a["invoice"]), None)
+            if inv is None or outstanding(view, inv) < Decimal(a["amount"]):
+                raise LedgerError("The balance changed since this was checked. Please ask again.")
+        new.adjustments.append(Adjustment(
+            id=entry_id, date=day, kind=pending.action, sku=d.get("sku", ""), qty=Decimal(d["qty"]) if d.get("sku") else None,
+            restock=d.get("restock", True), party=d.get("party", ""), amount=Decimal(d["amount"]) if d.get("amount") else None,
+            method=d.get("method", ""), allocations=[Allocation(**a) for a in d.get("allocations", [])], note=d.get("reason", "")))
     elif pending.action == "correction":
         target = d["reverses"]
         if target in reversed_by(new):

@@ -26,7 +26,7 @@ import { chatText } from "@/lib/strings/hi";
 export type Message =
   | { role: "user"; text: string }
   | { role: "assistant"; text: string; toolCalls: ToolCall[]; mode?: "free" | "ai" | "fallback";
-      pending?: Pending | null; pendingState?: SlipState; savedId?: string; slipNote?: string; question?: string;
+      pending?: Pending | null; pendingState?: SlipState; savedId?: string; slipNote?: string; againOf?: string; question?: string;
       outcome?: string }
   | { role: "error"; text: string; retry?: string };
 
@@ -48,7 +48,7 @@ const BOOK_KEY = "cashflow-copilot:book:v1";
 // checked slip; it is sent, in order, when the connection is back. The server's duplicate check
 // (same slip id, and the 10-minute fingerprint) makes a second send of the same slip harmless.
 const OUTBOX_KEY = "cashflow-copilot:outbox:v1";
-type Waiting = { shop: string; pending: Pending; at: string };
+type Waiting = { shop: string; pending: Pending; at: string; again?: string };
 const SETTINGS_KEY = "cashflow-copilot:settings:v1";
 const SHOP_KEY = "cashflow-copilot:shop";
 
@@ -135,7 +135,7 @@ type Ctx = {
   /** the composer's text came from the mic: the next ask is counted as spoken (pilot, #44) */
   markVoice: () => void;
   prefill: (q: string) => void;
-  confirm: (index: number, pending: Pending) => Promise<void>;
+  confirm: (index: number, pending: Pending, again?: string) => Promise<void>;
   cancel: (index: number) => void;
   onFiles: (files: FileList | null) => Promise<void>;
   useSample: () => Promise<void>;
@@ -532,11 +532,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const updateSettings = useCallback((s: Partial<Settings>) => setSettings((old) => ({ ...old, ...s })), []);
 
   // ---- the conversation -----------------------------------------------------------
-  const setSlip = useCallback((index: number, state: SlipState, extra: { savedId?: string; slipNote?: string } = {}) => {
+  const setSlip = useCallback((index: number, state: SlipState, extra: { savedId?: string; slipNote?: string; againOf?: string } = {}) => {
     setMessages((ms) => ms.map((m, i) => (i === index && m.role === "assistant" ? { ...m, pendingState: state, ...extra } : m)));
   }, []);
   /** the same, found by the slip's own id (its place in the chat can change while it waits) */
-  const setSlipById = useCallback((pendingId: string, state: SlipState, extra: { savedId?: string; slipNote?: string } = {}) => {
+  const setSlipById = useCallback((pendingId: string, state: SlipState, extra: { savedId?: string; slipNote?: string; againOf?: string } = {}) => {
     setMessages((ms) => ms.map((m) => (m.role === "assistant" && m.pending?.id === pendingId
       ? { ...m, pendingState: state, ...extra } : m)));
   }, []);
@@ -571,7 +571,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         if (!next || !bookRef.current) break;
         try {
           const res = await inTurn(async (from) => {
-            const r = await confirmEntry(from, next.pending);
+            const r = await confirmEntry(from, next.pending, next.again);
             keepEntry(r.book);
             return r;
           });
@@ -581,7 +581,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           if (e instanceof NetworkError || passing(e)) break;         // still no signal, or the server is busy: keep it, try later
           const msg = (e as Error).message;
           const dup = e instanceof ApiError && e.status === 409 && /already saved|duplicate|pehle hi save|jaisi lagti hai/i.test(msg);
-          setSlipById(next.pending.id, dup ? "duplicate" : "failed", { slipNote: msg });
+          setSlipById(next.pending.id, dup ? "duplicate" : "failed", { slipNote: msg, againOf: dup ? (e as ApiError).duplicateOf : undefined });
           setAnnounce(msg);
         }
         keepOutbox(outbox().filter((x) => x.pending.id !== next.pending.id));
@@ -603,13 +603,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, [ready, flushOutbox, account]);
 
   /** The ONLY save path in the app: the owner pressed Confirm on a slip. */
-  const confirm = useCallback(async (index: number, pending: Pending) => {
+  const confirm = useCallback(async (index: number, pending: Pending, again?: string) => {
     if (!book) return;
     dropUndo("chat", "book");
-    setSlip(index, "saving", { slipNote: undefined });
+    setSlip(index, "saving", { slipNote: undefined, againOf: undefined });
     try {
       const res = await inTurn(async (from) => {
-        const r = await confirmEntry(from ?? book, pending);
+        const r = await confirmEntry(from ?? book, pending, again);
         keepEntry(r.book);
         return r;
       });
@@ -620,7 +620,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       if (e instanceof NetworkError) {
         // no signal: keep the owner's Confirm on this phone and send it when the connection is back
         keepOutbox([...outbox().filter((x) => x.pending.id !== pending.id),
-                    { shop: currentShop(), pending, at: new Date().toISOString() }]);
+                    { shop: currentShop(), pending, at: new Date().toISOString(), again }]);
         setSlipById(pending.id, "waiting");
         setAnnounce(chatText(settings.replyLang).slip.waitingNote);
         return;
@@ -634,14 +634,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         return;
       }
       if (e instanceof ApiError && e.status === 409 && /already saved|duplicate|pehle hi save|jaisi lagti hai/i.test(msg)) {
-        setSlipById(pending.id, "duplicate", { slipNote: msg });
+        setSlipById(pending.id, "duplicate", { slipNote: msg, againOf: e.duplicateOf });
         setAnnounce(msg);
         return;
       }
       const ct = chatText(settings.replyLang).chat;
       if (passing(e) || msg === t.chat.storageFull) {
         // nothing wrong with the entry: keep Confirm on the slip so it needn't be typed again
-        setSlipById(pending.id, "open", { slipNote: `${ct.notSaved} ${msg}` });
+        setSlipById(pending.id, again ? "duplicate" : "open", { slipNote: `${ct.notSaved} ${msg}`, againOf: again });
         setAnnounce(`${ct.notSaved} ${msg}`);
         return;
       }

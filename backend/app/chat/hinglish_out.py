@@ -48,6 +48,11 @@ def _stock_rest(rest: str) -> str:
             out.append(f"Pichhli entry: {m['d']} ko {m['n']} se {m['q']} {m['u']} aaye.")
         elif m := re.fullmatch(rf"Last movement: (?P<q>{N}) (?P<u>\S+) sold to (?P<n>.+) on (?P<d>{D})\.", p):
             out.append(f"Pichhli entry: {m['d']} ko {m['n']} ko {m['q']} {m['u']} beche.")
+        elif m := re.fullmatch(rf"Last movement: (?P<q>{N}) (?P<u>\S+) returned (?P<w>by|to) (?P<n>.+) on (?P<d>{D})\.", p):
+            n = "grahak" if m["n"] == "a customer" else m["n"]
+            out.append(f"Pichhli entry: {m['d']} ko {n} {'ne' if m['w'] == 'by' else 'ko'} {m['q']} {m['u']} wapas kiye.")
+        elif m := re.fullmatch(rf"Last movement: (?P<q>{N}) (?P<u>\S+) (?P<w>damaged or lost|taken home) on (?P<d>{D})\.", p):
+            out.append(f"Pichhli entry: {m['d']} ko {m['q']} {m['u']} {'kharab ya gum hue' if m['w'][0] == 'd' else 'ghar ke liye liye'}.")
         elif m := re.fullmatch(rf"⚠ Below the reorder level of (?P<r>{N})\.", p):
             out.append(f"⚠ Reorder level {m['r']} se neeche.")
         else:
@@ -57,7 +62,74 @@ def _stock_rest(rest: str) -> str:
 
 # Questions back to the owner, and what the app says instead of guessing (31 Dec 2026 test round).
 _WHO = {"customer": "grahak", "supplier": "supplier", "customer or supplier": "grahak ya supplier"}
+_GOODS_LINE = rf"(?P<q>{N}) (?P<u>\S+) of (?P<i>.+?)"
+_WHY = {"Damaged": "Kharab ho gaya", "Expired": "Expire ho gaya", "Stolen": "Chori ho gaya", "Lost": "Gum ho gaya", "Broken": "Toot gaya"}
 MORE_RULES: list[tuple[str, Repl]] = [
+    # ---- returns, damaged goods, home use, and the second yes ----
+    (rf"Goods returned: {_GOODS_LINE}", r"Wapas hua maal: \g<i>, \g<q> \g<u>"),
+    (rf"Damaged or lost: {_GOODS_LINE}", r"Nuksaan: \g<i>, \g<q> \g<u>"),
+    (rf"Taken for home: {_GOODS_LINE}", r"Ghar ke liye liya: \g<i>, \g<q> \g<u>"),
+    (rf"Taken for home: (?P<a>{A})", r"Ghar ke liye liye: \g<a>"),
+    (r"What happened: (?P<w>\w+)", lambda m: f"Kya hua: {_WHY.get(m['w'], m['w'])}"),
+    (r"Taken from: (?P<m>.+)", r"Kahan se: \g<m>"),
+    (r"From: walk-in customer", "Kisse: walk-in grahak"), (r"To: walk-in customer", "Kisko: walk-in grahak"),
+    (rf"Money given back: (?P<a>{A}) by (?P<m>cash|UPI|card|bank transfer)", lambda m: f"Paise wapas diye: {m['a']}, {_how(m['m'])}"),
+    (rf"Money received back: (?P<a>{A}) by (?P<m>cash|UPI|card|bank transfer)", lambda m: f"Paise wapas mile: {m['a']}, {_how(m['m'])}"),
+    (rf"Taken off their dues: (?P<a>{A})", r"Inke baaki mein se kam: \g<a>"),
+    (rf"Taken off what you owe: (?P<a>{A})", r"Aapko jo dena hai usme se kam: \g<a>"),
+    (r"No money changes; only your stock does\.", "Paise nahi badlenge, sirf stock badlega."),
+    (r"No money and no stock changes; this only keeps a note of it\.", "Na paise badlenge, na stock; ye sirf yaad ke liye darj hoga."),
+    (r"No money changes\. This isn't a sale or an expense\.", "Paise nahi badlenge. Ye na bikri hai, na kharcha."),
+    (r"This is your own money, so it isn't counted as a shop expense\.", "Ye aapka apna paisa hai, isliye dukaan ke kharche mein nahi ginenge."),
+    (r"They came back damaged, so they aren't added to your stock\.", "Maal kharab hokar aaya hai, isliye stock mein nahi judega."),
+    (r"No item named, so stock doesn't change\.", "Koi item nahi bataya, isliye stock nahi badlega."),
+    (rf"(?P<a>{N}) (?P<k>\S+) is (?P<q>{N}) (?P<u>\S+) \((?P<s>[^()]+)\)", lambda m: f"{m['a']} {m['k']} yaani {m['q']} {m['u']}{_spec(m['s'])}"),
+    (rf"⚠ Your book shows only (?P<q>{N}) (?P<u>\S+) sold to (?P<n>.+)", r"⚠ Khaate mein \g<n> ko sirf \g<q> \g<u> beche dikh rahe hain"),
+    (rf"⚠ Your book shows only (?P<q>{N}) (?P<u>\S+) received from (?P<n>.+)", r"⚠ Khaate mein \g<n> se sirf \g<q> \g<u> aaye dikh rahe hain"),
+    (r"Which supplier did you send it back to\?", "Kis supplier ko wapas bheja?"),
+    (r"How much money was given back\?", "Kitne paise wapas diye?"),
+    (r"How much did you take for home\? Please give the amount in rupees\.", "Ghar ke liye kitna liya? Kripya rakam rupaye mein likhiye."),
+    (rf"What were the {_GOODS_LINE} worth\?(?: The last price in your book is (?P<p>{A}) each, on (?P<d>{D})\.)? Please say it again with the price, for example “… at ₹2,100 each”, or with “no money” if none changed\.",
+     lambda m: f"{m['i']} ke {m['q']} {m['u']} kitne ke the?" + (f" Khaate mein pichhla rate {m['p']} hai, {m['d']} ko." if m["p"] else "")
+               + " Kripya rate ke saath phir se likhiye, jaise “… 2100 ke rate se”. Agar paise nahi badle to “no money” jodiye."),
+    (r"Did you give the money back\? Please say how, for example “refund ₹500 cash”\.",
+     "Kya aapne paise wapas diye? Kripya bataiye kaise, jaise “500 cash wapas diye”."),
+    (rf"(?P<n>.+) owes you (?P<o>{A}), less than the (?P<a>{A}) returned\. If money was given back, please say how, for example “refund (?P<r>{A}) cash”\.",
+     r"\g<n> par aapke \g<o> baaki hain, jo \g<a> se kam hai. Agar paise wapas diye to kripya bataiye kaise, jaise “\g<r> cash wapas diye”."),
+    (rf"You owe (?P<n>.+) (?P<o>{A}), less than the (?P<a>{A}) returned\. If money was given back, please say how, for example “refund (?P<r>{A}) cash”\.",
+     r"Aapko \g<n> ko \g<o> dene hain, jo \g<a> se kam hai. Agar unhone paise wapas diye to kripya bataiye kaise, jaise “\g<r> cash refund”."),
+    (rf"Only (?P<q>{N}) (?P<u>\S+) of (?P<i>.+) in stock, so I can't record (?P<r>{N}) (?:sent back|as damaged or lost|taken home)\.",
+     r"\g<i> sirf \g<q> \g<u> stock mein hai, isliye \g<r> ki entry nahi ho sakti."),
+    (r"Who returned it\? If a customer .+ Nothing has been recorded yet\.",
+     "Kisne wapas kiya? Agar grahak ne wapas kiya, to likhiye **Sharma ne 2 bori cheeni wapas ki 2100 ke rate se**. Agar aapne supplier ko "
+     "wapas bheja, to likhiye **Patel Traders ko 2 bori cheeni wapas bheji 1800 ke rate se**. Abhi kuch darj nahi kiya hai."),
+    (r"Was that for home, or for the shop\? .+ Nothing has been recorded yet\.",
+     "Ye ghar ke liye tha ya dukaan ke liye? Ghar ke liye ho to likhiye **ghar ke liye 2000 liye**. Dukaan ka kharcha ho to bataiye kis cheez "
+     "ka, jaise **light bill 2000 bhar diya**. Apne bank mein cash jama karne ki entry nahi chahiye. Abhi kuch darj nahi kiya hai."),
+    (r"Did it come out of your stock, or did you pay .+ Nothing has been recorded yet\.",
+     "Ye aapke stock se liya, ya dukaan ke paise se kharida? Stock se ho to likhiye **ghar ke liye 2 bori cheeni li**. Paise se ho to likhiye "
+     "**ghar ke liye 2000 liye**. Abhi kuch darj nahi kiya hai."),
+    (r"Please tell me in two steps: first what arrived, .+ Nothing has been recorded yet\.",
+     "Kripya do baar mein bataiye: pehle jo maal aaya, jaise **Patel Traders se 20 bori cheeni aayi**, phir **2 bori cheeni kharab ho gayi**. "
+     "Abhi kuch darj nahi kiya hai."),
+    (rf"Is that money or goods\? For money, say \*\*Received (?P<a>{A}) from (?P<n>.+?)\*\* or .+ Nothing has been recorded yet\.",
+     r"Ye paise the ya maal? Paise ho to likhiye **\g<n> ne \g<a> diye** ya **\g<n> ko \g<a> diye**. Maal ho to item aur kitna, dono likhiye. "
+     r"Abhi kuch darj nahi kiya hai."),
+    (rf"Is (?P<a>{A}) the price for each, or the total\? Please say it like \*\*(?P<s>(?:.+ returned|Returned) .+?) at (?P=a) each\*\* or \*\*.+\*\*\. Nothing has been recorded yet\.",
+     r"\g<a> ek ka rate hai ya kul? Kripya aise likhiye: **\g<s> at \g<a> each** ya **\g<s> for \g<a>**. Abhi kuch darj nahi kiya hai."),
+    (r"This looks like a duplicate of entry (?P<e>\S+), saved at (?P<t>\S+): “(?P<s>.+)”\. Not saved yet\. Did it really happen twice\?",
+     r"Ye entry \g<e> jaisi hi hai, jo \g<t> par save hui thi (“\g<s>”). Abhi save nahi hui. Kya ye sach mein do baar hua?"),
+    (r"This looks like a duplicate of entry (?P<e>\S+), saved at (?P<t>\S+): “(?P<s>.+)”\. Not saved\.",
+     r"Ye entry \g<e> jaisi hi hai, jo \g<t> par save hui thi (“\g<s>”). Dobara save nahi ki."),
+    (rf"Returned by customers: (?P<a>{A})", r"Grahakon ne wapas kiya: \g<a>"),
+    (rf"Sales after returns: \*\*(?P<a>{A})\*\*", r"Wapsi ghatakar bikri: **\g<a>**"),
+    (rf"Taken for home, not counted as an expense: (?P<a>{A})", r"Ghar ke liye liya, kharche mein nahi gina: \g<a>"),
+    (r"Returns, damaged goods and home use need a small update to the shop's database \(migration 0013\)\. Not saved\. Everything else works as before\.",
+     "Wapsi, kharab maal aur ghar ke kharche ke liye database mein ek chhota update (migration 0013) chahiye. Save nahi hua. Baaki sab pehle jaisa chalega."),
+    (r"Return (?P<e>\S+) is applied to (?P<b>\S+) from (?P<o>\S+)\. Cancel that return first\.",
+     r"Wapsi \g<e> bill \g<b> (\g<o>) mein lagi hai. Pehle wo wapsi cancel kijiye."),
+    (rf"Goods returned by customers \(all time\): (?P<r>.+)", r"Grahakon ki wapsi (ab tak): \g<r>"),
+    (rf"Taken for home \(all time\): (?P<r>.+)", r"Ghar ke liye liya (ab tak): \g<r>"),
     (rf"That's a question, so I haven't made an entry\.(?: Your book shows \*\*(?P<n>.+?)\*\* owes you \*\*(?P<a>{A})\*\*\.| Your book shows you owe \*\*(?P<m>.+?)\*\* \*\*(?P<b>{A})\*\*\.)? Records → Entries lists everything you have saved\.",
      lambda m: "Ye sawaal lag raha hai, isliye maine entry nahi banayi."
                + (f" Aapke khaate mein **{m['n']}** se **{m['a']}** lene hain." if m["n"] else "")
@@ -441,7 +513,6 @@ RULES: list[tuple[str, Repl]] = [
     (r"I can't find entry (?P<e>\S+)\. Check the number in Records → Entries\.",
      r"Entry \g<e> nahi mili. Kripya Records → Entries mein number dekh lijiye."),
     (r"(?P<e>\S+) was already cancelled by (?P<b>\S+)\.", r"\g<e> pehle hi \g<b> se cancel ho chuki hai."),
-    (rf"This looks like a duplicate of entry (?P<e>\S+) saved at (?P<r>.+)", r"Ye entry \g<e> jaisi lagti hai, jo \g<r>"),
     (r"Saving is switched off until the app's LEDGER_SECRET is set\.(?P<r>.*)",
      r"App ki setting (LEDGER_SECRET) poori hone tak save band hai.\g<r>"),
 

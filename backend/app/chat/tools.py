@@ -206,12 +206,19 @@ LEDGER_TOOLS: list[dict[str, Any]] = [
                     "opening_due (money owed from before they started using the app: party, amount, direction "
                     "owes_you or you_owe; adds the party if new), correction (cancel a saved entry: entry, e.g. "
                     "E0003; nothing is deleted), add_item (a new item: item name, unit, quantity in hand now, "
-                    "reorder level). Leave item empty if the user didn't name it. Never call it for "
+                    "reorder level), sales_return (a customer brought goods back: item, quantity, rate or total; method "
+                    "only if money was given back, otherwise it comes off their dues; damaged if it can't be sold again), "
+                    "purchase_return (goods sent back to a supplier, same fields), stock_loss (damaged, expired or lost "
+                    "goods: item, quantity, reason), own_use (goods or money the owner took for home: item and quantity, "
+                    "or amount and method). Leave item empty if the user didn't name it. Never call it for "
                     "questions or plans (\"can I afford\", \"what if\", \"should I\").",
      "input_schema": {"type": "object", "properties": {
          "action": {"type": "string", "enum": ["receive_goods", "sell_goods", "payment_in", "payment_out",
                                                     "cash_sale", "expense", "add_party", "opening_due",
-                                                    "correction", "add_item"]},
+                                                    "correction", "add_item", "sales_return", "purchase_return",
+                                                    "stock_loss", "own_use"]},
+         "damaged": {"type": "boolean", "description": "For sales_return: the goods came back damaged."},
+         "no_money": {"type": "boolean", "description": "For returns: the user said no money changed."},
          "item": {"type": "string"}, "quantity": {"type": "number"},
          "unit": {"type": "string", "description": "Unit the user said, e.g. cartons, bags, kg."},
          "party": {"type": "string", "description": "Supplier or customer name."},
@@ -409,8 +416,8 @@ class ToolRunner:
         sku = L.find_item(b, item).sku if item else None
         who = L.find_party(b, party).name if party else None
         names = {i.sku: i for i in b.items}
-        ms = [m for m in b.movements if m.type != "opening"
-              and (sku is None or m.sku == sku) and (who is None or m.party == who)]
+        ms = [m for m in L.stock_changes(b)
+              if (sku is None or m.sku == sku) and (who is None or m.party == who)]
         ms.sort(key=lambda m: (m.date, m.id), reverse=True)
         return {"movements": [{"date": m.date.isoformat(), "type": m.type, "item": names[m.sku].name,
                                "quantity": L._num(m.qty), "unit": names[m.sku].unit, "party": m.party}
@@ -433,7 +440,12 @@ class ToolRunner:
 
     def get_sales_and_expenses(self, period: str = "today") -> dict[str, Any]:
         from app.ledger import book as L
-        return L.sales_and_expenses(self._book(), period)
+        out = L.sales_and_expenses(self._book(), period)
+        if not out["counts"]["returns"]:                 # nothing came back: no zero lines to explain
+            del out["returned_total"], out["sales_after_returns"], out["counts"]["returns"]
+        if not out["counts"]["taken_home"]:
+            del out["taken_home"], out["counts"]["taken_home"]
+        return out
 
     def prepare_entry(self, action: str, item: str = "", quantity: float | None = None,
                       unit: str | None = None, party: str = "", amount: float | None = None,
@@ -441,7 +453,8 @@ class ToolRunner:
                       date: str | None = None, method: str | None = None,
                       category: str = "", kind: str = "", phone: str = "", direction: str = "owes_you",
                       entry: str = "", reason: str = "", reorder: float | None = None,
-                      unit_note: str = "", total: float | None = None) -> dict[str, Any]:
+                      unit_note: str = "", total: float | None = None, damaged: bool = False,
+                      no_money: bool = False) -> dict[str, Any]:
         from app.ledger import book as L
         b = self._book()
         if action in ("receive_goods", "sell_goods"):
@@ -472,6 +485,13 @@ class ToolRunner:
                     raise ValueError("There's no entry to cancel yet.")
                 entry = last.id
             p = L.prepare_correction(self.store.book, entry, reason)
+        elif action in ("sales_return", "purchase_return"):
+            p = L.prepare_return(b, action, party, item or "", quantity, unit, rate, total if total is not None else amount,
+                                 method, bool(damaged), bool(no_money), date)
+        elif action == "stock_loss":
+            p = L.prepare_loss(b, item or "", quantity, unit, reason, date)
+        elif action == "own_use":
+            p = L.prepare_own_use(b, item or "", quantity, unit, amount, method or "cash", date)
         elif action == "expense":
             if amount is None:
                 raise ValueError("How much was the expense? Please give the amount in rupees.")

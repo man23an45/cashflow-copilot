@@ -17,10 +17,12 @@ type Reply = "en" | "hinglish";
 const TITLES: Record<Reply, Record<string, string>> = {
   en: { receive_goods: "Goods received", sell_goods: "Goods sold", payment_in: "Payment received", payment_out: "Payment made",
         cash_sale: "Sale paid now", expense: "Expense", add_party: "New customer or supplier", opening_due: "Old dues",
-        correction: "Correction", add_item: "New item" },
+        correction: "Correction", add_item: "New item",
+        sales_return: "Customer return", purchase_return: "Returned to supplier", stock_loss: "Damaged or lost", own_use: "Taken for home" },
   hinglish: { receive_goods: "Maal aaya", sell_goods: "Maal becha", payment_in: "Payment aaya", payment_out: "Payment kiya",
               cash_sale: "Bikri, paise abhi mile", expense: "Kharcha", add_party: "Naya grahak ya supplier",
-              opening_due: "Pehle ka baaki", correction: "Sudhaar (correction)", add_item: "Naya item" },
+              opening_due: "Pehle ka baaki", correction: "Sudhaar (correction)", add_item: "Naya item",
+              sales_return: "Grahak ki wapsi", purchase_return: "Supplier ko wapsi", stock_loss: "Nuksaan", own_use: "Ghar ke liye" },
 };
 const CONFIRM = ["Please check this entry. **Nothing is saved until you press Confirm.**",
                  "Kripya ye entry check kar lijiye. **Jab tak aap Confirm nahi dabayenge, kuch save nahi hoga.**"];

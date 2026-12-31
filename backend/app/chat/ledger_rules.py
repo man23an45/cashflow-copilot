@@ -16,6 +16,7 @@ from typing import Any
 
 from app.chat.agent import Reply
 from app.chat import reading
+from app.chat.adjust_rules import adjustment_reply
 
 UNITS = r"cartons?|bags?|tins?|packs?|packets?|boxes?|cases?|sacks?|kgs?|kilos?|kilograms?|litres?|liters?|ltrs?|units?|pieces?|pcs|nos"
 QTY = re.compile(rf"(?<![₹\d,.])(\d[\d,]*(?:\.\d+)?)\s*({UNITS})?\b", re.IGNORECASE)
@@ -125,7 +126,7 @@ _ENDS_NAME = re.compile(r"^(?:at|for|by|on|in|with|and|aur|yesterday|today|each|
                         r"rtgs|imps|gpay|phonepe|paytm|online|old|dues|balance|before|paid|received|against|total|only|as|via|hai|hain|"
                         r"ne|ko|se|ka|ke|ki|wala|wali|this|last|full|credit|udhaar|worth|of|from|to|bill|invoice|advance|owe|owes|have|still|today|now|need|cost|it|this|that)$", re.IGNORECASE)
 _NOT_A_NAME = re.compile(r"^(?:me|us|i|we|he|she|they|him|her|them|home|counter|galla|customers?|suppliers?|walk-?in|the|a|an|my|our|your|"
-                         r"shop|dukaan|someone|somebody|everyone|new|date|cash|upi|card|bank|online|cheque|goods|stock|maal|saman|items?|"
+                         r"shop|dukaan|someone|somebody|everyone|new|date|cash|upi|card|bank|online|cheque|goods|stock|maal|saman|items?|grahak|"
                          r"payments?|amount|money|paise|paisa|rupees?|rs|today'?s?|yesterday'?s?|aaj|kal|total|sales?|bikri|record|add|enter|"
                          r"log|note|please|sold|bought|got|gave|paid|received|receive|purchased|expenses?|delivery|bill|just|also|have|"
                          r"pay|buy|sell|spend|get|be|do|expand|collect|see|call|follow|reorder|order|keep|make|stop|lend|hire|know|check|"
@@ -171,7 +172,8 @@ class _Ask(Exception):
         self.text = text
 
 
-_ENTRY_ACTIONS = ("payment_in", "payment_out", "expense", "cash_sale", "sell_goods", "receive_goods", "opening_due")
+_ENTRY_ACTIONS = ("payment_in", "payment_out", "expense", "cash_sale", "sell_goods", "receive_goods", "opening_due",
+                  "sales_return", "purchase_return", "stock_loss", "own_use")
 _NOT_HAPPENED = {
     "negative": "You said this hasn't happened, so I haven't made an entry.",
     "plan": "That sounds like something still to come, so I haven't made an entry. Tell me once it's done.",
@@ -212,7 +214,10 @@ def _check_before_slip(book, args: dict, question: str, no_names: str, kind: str
         if len(same) > 1:
             raise _Ask(f"You named {' and '.join(same)}. Please tell me one entry at a time, so each one is saved "
                        "correctly. Nothing has been recorded yet.")
-    if action in ("sell_goods", "receive_goods", "cash_sale") and args.get("item"):
+    if action in ("sell_goods", "receive_goods", "cash_sale", "sales_return", "purchase_return", "stock_loss", "own_use") \
+            and args.get("item"):
+        if (other := wrong_kind(book, no_names)):
+            raise _Ask(other)
         for _, _, group in L.item_mentions(book, no_names):
             if len(group) > 1:
                 raise _Ask(f"Which item do you mean: {' or '.join(i.name for i in group)}? Nothing has been recorded yet.")
@@ -234,6 +239,11 @@ def _about_leftover(args: dict, n: Decimal, question: str) -> str:
     if args["action"] == "cash_sale" and not item:
         return ("I see more than one amount. If part was cash and part UPI, please tell me each one separately, for example "
                 f"**Sold ₹5,000 cash** and then **Sold {shown} by UPI**. Nothing has been recorded yet.")
+    if args["action"] in ("sales_return", "purchase_return") and q and item and not args.get("rate"):
+        what = f"{q:g} {args['unit']} of {item}" if args.get("unit") else f"{q:g} {item}"
+        said = f"{who or 'Customer'} returned {what}" if args["action"] == "sales_return" else f"Returned {what} to {who}"
+        return (f"Is {shown} the price for each, or the total? Please say it like **{said} at {shown} each** or **{said} "
+                f"for {shown}**. Nothing has been recorded yet.")
     if q and item and args.get("rate"):
         if n < Decimal(str(q)) * Decimal(str(args["rate"])) and who:
             return (f"I also see {shown}. If that's a part payment, please record the sale first, then **Received {shown} "
@@ -245,6 +255,42 @@ def _about_leftover(args: dict, n: Decimal, question: str) -> str:
                 f"**{verb} {what} for {shown}**. Nothing has been recorded yet.")
     return (f"I also see {shown.removeprefix('₹')} in your message and I'm not sure what it's for. Please tell me one entry at a "
             "time, so each one is saved correctly. Nothing has been recorded yet.")
+
+
+# Kinds of oil, dal, rice and flour: "mustard oil" is never the shop's "Sunflower oil", wherever it is said.
+_KINDS = re.compile(r"\b(mustard|sarson|sarso|groundnut|peanut|moongfali|mungfali|coconut|nariyal|palm|soya(?:bean)?|olive|sunflower|til|sesame|"
+                    r"moong|mung|masoor|masur|chana|channa|urad|udad|rajma|toor|tur|arhar|kolam|sona masoori|masoori|brown|poha|sella|"
+                    r"basmati|besan|maida|sooji|suji|ragi|jowar|bajra|makka|maize|jaggery|gud)\s+$", re.IGNORECASE)
+
+
+def wrong_kind(book, no_names: str) -> str | None:
+    from app.ledger import book as L
+    for a, b, group in L.item_mentions(book, no_names):
+        m = _KINDS.search(no_names[:a])
+        if m and all(m.group(1).lower() not in " ".join([i.name.lower(), *i.aliases]) for i in group):
+            named = f"{m.group(1).lower()} {no_names[a:b].lower()}"
+            return (f"I couldn't find an item called “{named}”. {L._item_list(book)} If {named} is new, say "
+                    f"**Add item {named.title()}, {group[0].unit}, 0 in stock**. Nothing has been recorded.")
+    return None
+
+
+def other_item(book, no_names: str, after: int) -> str | None:
+    """"2 tins mustard oil" isn't Sunflower oil: a word we don't know before the item name."""
+    from app.ledger import book as L
+    t = no_names.lower()
+    spot = next(((a, b, g) for a, b, g in L.item_mentions(book, no_names) if a >= after), None)
+    if not spot:
+        return None
+    between = re.sub(rf"\b({UNITS}|of|the|new|more|fresh|loose|wala|wale|wali|ka|ki|ke|sold|received|bought|purchased|"
+                     r"arrived|came|in|good|best|quality|packed|returned|damaged|expired|broken|spoil(?:ed|t)|rotten|leaked|"
+                     r"lost|stolen|missing)\b", " ", t[after:spot[0]])
+    known = " ".join([spot[2][0].name.lower(), *spot[2][0].aliases])
+    odd = [w for w in re.findall(r"[a-z]{3,}", between) if w not in known]
+    if not odd or not re.fullmatch(r"[\sa-z]*", between) or t[spot[0]:spot[1]] == spot[2][0].name.lower():
+        return None
+    named = f"{' '.join(odd)} {t[spot[0]:spot[1]]}"
+    return (f"I couldn't find an item called “{named}”. {L._item_list(book)} If {named} is new, say "
+            f"**Add item {named.title()}, {spot[2][0].unit}, 0 in stock**. Nothing has been recorded.")
 
 
 def ledger_reply(provider, question: str, original: str | None = None) -> Reply | None:
@@ -300,7 +346,7 @@ def _ledger_reply(provider, question: str, original: str, calls: list[dict[str, 
 
     # ---- corrections: "cancel E0003", "undo the last entry", "galti ho gayi, last entry hatao" ------
     ent = re.search(r"\b(e\d{1,5})\b", t)
-    last_word = re.search(r"^\s*undo\s*(that|it|this)?\s*[.!]*\s*$|\b(last|pichli|pichhli|previous|aakhri|akhri) (entry|one|wali|sale|bikri|payment|expense|kharcha)\b|\blast entry\b", t)
+    last_word = re.search(r"^\s*undo\s*(that|it|this)?\s*[.!]*\s*$|\b(last|pichli|pichhli|previous|aakhri|akhri) (entry|one|wali|sale|bikri|payment|expense|kharcha|return)\b|\blast entry\b", t)
     if re.search(r"\b(cancel|undo|reverse|delete|remove|hatao|hata do|mita do|galat|galti|wrong|mistake)\b", t) \
             and (ent or last_word):
         if asking:
@@ -308,7 +354,8 @@ def _ledger_reply(provider, question: str, original: str, calls: list[dict[str, 
                          "last entry**. I'll show what changes before anything is saved, and the old entry stays "
                          "in your records, marked as cancelled.", calls)
         which = {"sale": ("sell_goods", "cash_sale"), "bikri": ("sell_goods", "cash_sale"), "payment": ("payment_in", "payment_out"),
-                 "expense": ("expense",), "kharcha": ("expense",)}.get(last_word.group(3) or "" if last_word and not ent else "")
+                 "expense": ("expense",), "kharcha": ("expense",),
+                 "return": ("sales_return", "purchase_return")}.get(last_word.group(3) or "" if last_word and not ent else "")
         if which:
             gone = L.reversed_by(book)
             hit = next((e for e in reversed(book.log) if e.action in which and e.id not in gone), None)
@@ -361,6 +408,12 @@ def _ledger_reply(provider, question: str, original: str, calls: list[dict[str, 
             return Reply(f"What's the new {new_kind}'s name? For example **Add {new_kind} Ramesh Kumar 98765 43210**. "
                          "A mobile number needs 10 digits.", calls, confident=False)
         return _slip({"action": "add_party", "party": name, "kind": new_kind, "phone": ph.group(0) if ph else ""})
+
+    # ---- returns, damaged goods, home use -------------------------------------------------------
+    if not asking and reading.numbers_in(question) and not re.match(r"\s*(how|what|show|tell|kitn|kya|which|did|do|have)\b", t):
+        done = adjustment_reply(book, question, no_names, parties, unknown, items, when, _slip, _Ask)
+        if done is not None:
+            return done
 
     # ---- money owed from before: "Ramesh owes me 8,000", "I owe Patel Traders 12,000",
     #      "Add ₹8,000 old dues for Ramesh", "Patel ka 12000 dena hai", "Ramesh se 8000 lene hain" ----
@@ -446,19 +499,6 @@ def _ledger_reply(provider, question: str, original: str, calls: list[dict[str, 
     has_figure = bool(reading.numbers_in(question))
     invoice_m = re.search(r"\b(?:INV|BILL|OB\d*|BAL\d*)-[\w-]*\w", question, re.IGNORECASE)
     invoice = invoice_m.group(0).upper() if invoice_m else None
-
-    # ---- things the book can't hold yet: say so instead of recording something else ---------
-    if has_figure and not is_question and not hypo:
-        if re.search(r"\b(took|taken|withdrew|withdraw|nikala|nikale|nikaale|liye)\b.*\b(galla|galle|counter|till|drawer|home|ghar|"
-                     r"personal|myself)\b|\b(galla|galle|counter)\b.*\b(se|from)\b.*\b(nikala|nikale|nikaale|liye|liya)\b|"
-                     r"\bfor (home|personal|house|myself)\b|\bghar ke liye\b", t):
-            return Reply("I can't record money taken out for home or personal use yet, so I haven't made an entry. "
-                         "Please keep a separate note of it for now.", calls)
-        if re.search(r"\b(sales? returns?|returned|return|wapas|vapas|damaged?|expired|kharab)\b", t) and (
-                unit_given or items or re.search(r"\bsales? returns?\b", t)):
-            return Reply("I can't record returned or damaged goods yet, so I haven't made an entry. If the original "
-                         "entry was wrong, you can cancel it: say **Cancel E0003** with its number from Records → "
-                         "Entries.", calls)
 
     # ---- shop expenses: "Paid ₹2,000 electricity bill", "Rent 15000 diya" -----------------
     cat = L.expense_category(t)
@@ -579,18 +619,8 @@ def _ledger_reply(provider, question: str, original: str, calls: list[dict[str, 
         item_name = (after or items)[0].name if items else ""
         lead = re.match(rf"\s*(?:{UNITS})?\s*(?:of\s+)?(.*?)$", no_names[qty_m.end():], re.IGNORECASE)
         if items and lead:
-            # "2 tins mustard oil" isn't Sunflower oil: a word we don't know before the item name
-            spot = next(((a, b, g) for a, b, g in L.item_mentions(book, no_names) if a >= qty_m.end()), None)
-            if spot:
-                between = re.sub(rf"\b({UNITS}|of|the|new|more|fresh|loose|wala|wale|wali|ka|ki|ke|sold|received|bought|purchased|"
-                                 r"arrived|came|in|good|best|quality|packed)\b", " ", t[qty_m.end():spot[0]])
-                known = " ".join([spot[2][0].name.lower(), *spot[2][0].aliases])
-                odd = [w for w in re.findall(r"[a-z]{3,}", between) if w not in known]
-                if odd and re.fullmatch(r"[\sa-z]*", between) and t[spot[0]:spot[1]] != spot[2][0].name.lower():
-                    named = f"{' '.join(odd)} {t[spot[0]:spot[1]]}"
-                    return Reply(f"I couldn't find an item called “{named}”. {L._item_list(book)} If {named} is new, say "
-                                 f"**Add item {named.title()}, {spot[2][0].unit}, 0 in stock**. Nothing has been recorded.",
-                                 calls)
+            if (other := other_item(book, no_names, qty_m.end())):
+                return Reply(other, calls)
         if not items:
             # an item the user named but we don't stock -> let validation say so
             m = re.search(rf"{re.escape(qty_m.group(1))}\s*(?:{UNITS})?\s*(?:of\s+)?([a-z][a-z ]{{1,30}}?)\s+"
@@ -645,9 +675,14 @@ def _ledger_reply(provider, question: str, original: str, calls: list[dict[str, 
                          + ("" if not out["paid_by_method"] else " (" + ", ".join(
                              f"{L.METHOD_WORD[k]} {v['display']}" for k, v in out["paid_by_method"].items()) + ")"))
             lines.append(f"- On credit (invoices): {out['sales_on_credit']['display']}")
+            if out["counts"].get("returns"):
+                lines.append(f"- Returned by customers: {out['returned_total']['display']}")
+                lines.append(f"Sales after returns: **{out['sales_after_returns']['display']}**")
         if exp_q or (sales_q and out["counts"]["expenses"]):
             lines.append(f"Expenses {out['period']}: **{out['expenses_total']['display']}**")
             lines += [f"- {r['category']}: {r['amount']['display']}" for r in out["expenses_by_category"]]
+            if out["counts"].get("taken_home"):
+                lines.append(f"Taken for home, not counted as an expense: {out['taken_home']['display']}")
         if not any(out["counts"].values()):
             lines = [f"Nothing recorded {out['period']} yet. Record a sale like **Sold ₹4,500 cash** or an "
                      f"expense like **Paid ₹2,000 electricity bill**."]
@@ -707,8 +742,9 @@ def _ledger_reply(provider, question: str, original: str, calls: list[dict[str, 
             line += "."
             if last:
                 verb = {"sold": "sold to", "received": "received from"}.get(last["type"], last["type"])
-                line += (f" Last movement: {last['quantity']} {out['unit']} {verb} "
-                         f"{last['party'] or '—'} on {date.fromisoformat(last['date']):%d %b %Y}.")
+                name = last["party"] or ("a customer" if last["type"] == "returned by" else "—")
+                line += (f" Last movement: {last['quantity']} {out['unit']} {verb}"
+                         f"{'' if last['type'] in ('damaged or lost', 'taken home') else ' ' + name} on {date.fromisoformat(last['date']):%d %b %Y}.")
             if out["below_reorder_level"]:
                 line += f" ⚠ Below the reorder level of {out['reorder_level']}."
             lines.append(line)

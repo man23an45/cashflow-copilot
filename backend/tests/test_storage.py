@@ -672,3 +672,55 @@ def test_odd_input_is_refused_plainly(client, world):
     assert client.post("/api/people/remove", headers=h, json={"business_id": shop, "id": "nope"}).status_code == 422
     r = client.post("/api/feedback", headers=h, json={"body": "  \x00 ", "business_id": shop})
     assert r.status_code == 422 and r.json()["detail"] == "Please write something first."
+
+
+def test_returns_losses_home_use_and_a_second_yes_are_stored(client, world, dburl):
+    from app.ledger import book as ledger
+    h, shop = _h(world["a"]), world["shop_a"]
+    say = lambda m: client.post("/api/chat", headers=h, json={"message": m, "business_id": shop, "free_only": True}).json()  # noqa: E731
+
+    def save(m, **more):
+        p = say(m)["pending"]
+        assert p, m
+        return client.post("/api/ledger/confirm", headers=h, json={"pending": p, "business_id": shop, **more})
+    get = lambda: ledger.effective(ledger.Book.model_validate(  # noqa: E731
+        client.get(f"/api/book?business_id={shop}", headers=h).json()["book"]))
+    was = get()
+    sharma, sugar = ledger.find_party(was, "Sharma Stores"), ledger.find_item(was, "Sugar").sku
+    for m in ("Sharma Stores returned 1 bag of sugar at 2100 each", "1 bag of sugar damaged", "Took 1500 from galla for home"):
+        assert save(m).status_code == 200, m
+    now = get()
+    assert [a.kind for a in now.adjustments[-3:]] == ["sales_return", "stock_loss", "own_use"]
+    assert ledger._owed(was, sharma) - ledger._owed(now, sharma) == 2100 and ledger.stock_of(now, sugar) == ledger.stock_of(was, sugar)
+    r = save("Took 1500 from galla for home")
+    assert r.status_code == 409 and r.json()["duplicate_of"] == now.log[-1].id and len(get().log) == len(now.log)
+    assert save("Took 1500 from galla for home", again=now.log[-1].id).status_code == 200
+    assert sum(a.amount or 0 for a in get().adjustments if a.kind == "own_use") == 3000
+    with _as(dburl, world["b"]) as c:                                 # another shop sees none of it
+        assert c.execute("select count(*) from adjustments").fetchone()[0] == 0
+    with _as(dburl, world["a"]) as c, pytest.raises(psycopg.errors.InsufficientPrivilege):
+        c.execute("delete from adjustments")
+
+
+def test_before_migration_0013_everything_else_still_works(client, world, dburl):
+    h, shop = _h(world["a"]), world["shop_a"]
+
+    def save(m):
+        p = client.post("/api/chat", headers=h, json={"message": m, "business_id": shop, "free_only": True}).json()["pending"]
+        return client.post("/api/ledger/confirm", headers=h, json={"pending": p, "business_id": shop})
+    with psycopg.connect(dburl, autocommit=True) as c:
+        c.execute("alter table public.adjustments rename to adjustments_later")
+    try:
+        assert save("Sold ₹777 cash").status_code == 200
+        n = len(client.get(f"/api/book?business_id={shop}", headers=h).json()["book"]["log"])
+        r = save("Took 999 from galla for home")
+        assert r.status_code == 409 and "migration 0013" in r.json()["detail"] and "Not saved" in r.json()["detail"]
+        assert len(client.get(f"/api/book?business_id={shop}", headers=h).json()["book"]["log"]) == n
+    finally:
+        with psycopg.connect(dburl, autocommit=True) as c:
+            c.execute("alter table public.adjustments_later rename to adjustments")
+
+
+def test_migration_0013_can_run_twice(dburl):
+    with psycopg.connect(dburl, autocommit=True) as c:
+        c.execute((ROOT / "supabase/migrations/0013_returns_losses_home_use.sql").read_text())

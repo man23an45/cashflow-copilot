@@ -43,6 +43,7 @@ const KEY_LABELS: Record<string, string> = {
   follow_ups: "Follow up with", total_to_collect: "To collect", transactions: "Transactions", by_category: "By category",
   money_in: "Money in", money_out: "Money out", net: "Net change", closing_balance: "Closing balance", period: "Period",
   sales_total: "Sales", sales_paid_now: "Paid on the spot", sales_on_credit: "On credit", expenses_total: "Expenses",
+  returned_total: "Returned by customers", sales_after_returns: "Sales after returns", taken_home: "Taken for home",
   expenses_by_category: "Expenses by type", paid_by_method: "How it was paid", recurring_in: "Regular money in",
   recurring_out: "Regular money out", estimated_irregular_in: "Other money in (estimate)", phone: "Phone", kind: "Type",
   estimated_irregular_out: "Other money out (estimate)", monthly_fixed_out: "Regular payments a month",

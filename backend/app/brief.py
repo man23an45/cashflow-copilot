@@ -84,7 +84,9 @@ def morning_brief(book: ledger.Book | None, txs: list[Transaction], as_of: date 
         if any(y["counts"].values()):
             parts.append({"key": "yesterday", "title": _w(lang, "Yesterday", "Kal"), "lines": [
                 _w(lang, f"Sales {y['sales_total']['display']} · expenses {y['expenses_total']['display']}",
-                   f"Bikri {y['sales_total']['display']} · kharcha {y['expenses_total']['display']}")]})
+                   f"Bikri {y['sales_total']['display']} · kharcha {y['expenses_total']['display']}")]
+                + ([_w(lang, f"Returned by customers {y['returned_total']['display']}",
+                       f"Grahakon ne wapas kiya {y['returned_total']['display']}")] if y["counts"]["returns"] else [])})
 
     # 5. cash, with how old the bank figure is
     cash = _cash(txs, min_balance)

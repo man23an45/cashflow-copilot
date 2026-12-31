@@ -50,7 +50,31 @@ TIDY: list[tuple[str, str]] = [
 NUM = r"(?:₹\s*|rs\.?\s*)?(\d[\d,]*(?:\.\d+)?)"
 PAY_WORDS = r"(?:paytm|gpay|g pay|phonepe|phone pe|upi|online)"
 
+_QTY_UNIT = (r"\d[\d,.]*\s*(?:bags?|tins?|cartons?|packets?|packs?|box(?:es)?|kgs?|kilos?|litres?|pieces?)\b")
+_BACK = (r"(?:wapas|vapas|vaapas|waapas|return)\s*(?:kar\s*)?(?:diya|diye|di|de diya|de di|ki|kiya|kiye|kari|bheji|bheja|bheje|bhej diya|bhej di|"
+         r"aaya|aaye|aayi|li|liya|le li|aa gaya|aa gayi|aa gaye)?|lauta\s*(?:diya|diye|di)|lautaya|lautaye|lautayi|lauta di")
+
 RULES: list[tuple[str, str]] = [
+    # ---- goods coming back, damaged goods, things taken for home (before "li"/"diya" mean a sale) ----
+    # "Sharma ne 5000 wapas kiye": money he gave us, not a refund to him
+    (rf"^\s*(?!.*{_QTY_UNIT})(.+?)\s+ne\s+{NUM}\s*(?:rupaye|rs)?\s*((?:cash|upi)\s+)?(?:se |mein |me )?(?:wapas|vapas|vaapas|waapas|lauta)\s*"
+     r"(?:kar |de )?(?:diye|diya|kiye|kiya)\b", r"received ₹\2 from \1 \3"),
+    (rf"^\s*(?!.*{_QTY_UNIT})(.+?)\s+ko\s+{NUM}\s*(?:rupaye|rs)?\s*((?:cash|upi)\s+)?(?:se |mein |me )?(?:wapas|vapas|vaapas|waapas|lauta)\s*"
+     r"(?:kar |de )?(?:diye|diya|kiye|kiya)\b", r"refund ₹\2 \3 to \1"),
+    (rf"{NUM}\s*(?:rupaye|rs)?\s*(cash|nakad|upi|gpay|phonepe|paytm)?\s*(?:se |mein |me )?(?:wapas|vapas|vaapas|waapas|lauta)\s*"
+     r"(?:kar |de )?(?:diye|diya|kiye|kiya)\b", r"refund ₹\1 \2"),
+    (rf"^\s*(.+?)\s+ne\s+({_QTY_UNIT}.*?)\s+(?:{_BACK})\b[,.]?(.*)$", r"\1 returned \2 \3"),
+    (rf"^\s*(.+?)\s+ko\s+({_QTY_UNIT}.*?)\s+(?:{_BACK})\b[,.]?(.*)$", r"returned \2 to \1 \3"),
+    (rf"^\s*(.*?{_QTY_UNIT}.*?)\s+(?:{_BACK})\b[,.]?(.*)$", r"returned \1 \2"),
+    (r"\b(?:kharab|kharaab|barbaad|barbad|sad|sadd)(?:\s*(?:ho\s*)?(?:gaya|gaye|gayi|gai|hua|hue|hui|nikla|nikle|nikli))?\b", "damaged"),
+    (r"\b(?:toot|tut|phoot|phat|fat)\s*(?:gaya|gaye|gayi|gai)\b|\b(?:tuta|toota|tute|toote)\b", "broken"),
+    (r"\b(?:expire|expiry)(?:\s*(?:ho\s*)?(?:gaya|gaye|gayi|gai))?\b", "expired"), (r"\bleak\s*(?:ho\s*)?(?:gaya|gaye|gayi|gai)\b", "leaked"),
+    (r"\bchori(?:\s*(?:ho\s*)?(?:gaya|gaye|gayi|gai))?\b", "stolen"), (r"\b(?:gum|gayab)\s*(?:ho\s*)?(?:gaya|gaye|gayi|gai)\b", "lost"),
+    (rf"^(?=.*\bghar\b)(?!.*\bne\b)(.*?)({_QTY_UNIT}.*?)\s*(?:\bghar\b.*)?\s*(?:li|liya|liye|le li|le liya|nikala|nikale|nikali|"
+     r"le gaya|le gaye|le gayi|bheja|bheji|bheje|diya|di|diye)\b(.*)$", r"took \2 for home \3"),
+    (rf"^(?=.*\bghar\b)(?!.*\b(?:ne|se \d.*mile)\b)(.*?){NUM}\s*(?:rupaye|rs)?\s*(.*?)\b(?:liye|liya|nikale|nikala|nikaale|le gaya|"
+     r"le gaye|diye|diya|kharch\w*|laga|lage|gaye)\s*$", r"took ₹\2 for home \1 \3"),
+
     # ---- days: "kal" about something done is yesterday ----
     (r"\bkal\s+(?:ki|ka|ke)\b", "yesterday's"),
     (r"\b(?:aaj|aj)\s+(?:ki|ka|ke)\b(?=.*\d)", "today's"),
@@ -188,7 +212,7 @@ HINDI_HINT = re.compile(
     r"bacha|bache|baki|baaki|lena|dena|bhejo|bhara|kharcha|naya|nayi|purana|kya|kaunsa|kisko|kisne|mujhe|sakta|"
     r"doon|dun|tel|cheeni|chawal|daal|bori|peti|udhaar|udhar|galla|bhada|kiraya|bijli|tankhwah|kal|jama|rokad|nakad|"
     r"vasooli|vasuli|hisaab|hisab|dabba|dabbe|wali|wale|dia|gaya|scan|mangwana|fasa|purane|party|bhai|ji|kiya|"
-    r"li|batao|sabse|kharche|kharch|mahine|pe|par|dhanda|thaili)\b",
+    r"li|w?v?aa?pas|kharab|toot|ghar|chori|lauta\w*|batao|sabse|kharche|kharch|mahine|pe|par|dhanda|thaili)\b",
     re.IGNORECASE)
 
 
@@ -261,6 +285,8 @@ DEV_WORDS = {
     "उधार": "udhaar", "पुराना": "purana", "नया": "naya", "ग्राहक": "grahak", "किसने": "kisne", "किसको": "kisko",
     "पैसे": "paise", "यूपीआई": "UPI", "कैश": "cash", "नकद": "nakad", "स्टॉक": "stock", "कम": "kam",
     "ख़त्म": "khatam", "खत्म": "khatam", "रेट": "rate", "भाव": "bhav", "रुपया": "rupaya",
+    "वापस": "wapas", "वापिस": "wapas", "खराब": "kharab", "ख़राब": "kharab", "घर": "ghar", "लिए": "liye", "लिये": "liye", "हो": "ho",
+    "गया": "gaya", "गए": "gaye", "गये": "gaye", "गई": "gayi", "गयी": "gayi", "टूट": "toot", "चोरी": "chori", "लौटा": "lauta", "किए": "kiye",
 }
 _V = {"अ": "a", "आ": "aa", "इ": "i", "ई": "ee", "उ": "u", "ऊ": "oo", "ए": "e", "ऐ": "ai", "ओ": "o", "औ": "au", "ऋ": "ri"}
 _M = {"ा": "aa", "ि": "i", "ी": "ee", "ु": "u", "ू": "oo", "े": "e", "ै": "ai", "ो": "o", "ौ": "au", "ृ": "ri"}

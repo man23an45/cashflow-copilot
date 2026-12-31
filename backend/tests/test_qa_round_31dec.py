@@ -108,7 +108,7 @@ def test_right_slip(q, action, data):
     ("paid 5000 to Sharma", "is a customer, not a supplier"),
     ("sold 1,000 bags sugar to Sharma", "Only 14 bags"),
     ("Received ₹12,000 from Gupta for INV-104", "belongs to Sharma Stores"),
-    ("took 2000 from galla for home", "home or personal use"), ("sale return 2000", "returned or damaged"),
+    ("took 2000 from galla", "for home, or for the shop"), ("sale return 2000", "Did you give the money back"),
     ("Sharma se 5000 lene hain", "haven't changed anything"), ("i owe patel 12000", "haven't changed anything"),
     ("Received ₹5000 from Sharma on 31 Feb", "date doesn't exist"),
     ("naya customer jodna hai", "name?"),

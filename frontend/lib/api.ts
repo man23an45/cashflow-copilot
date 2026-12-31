@@ -41,6 +41,8 @@ export type Book = {
   cash_sales?: { id: string; date: string; amount: number | string; method: string; sku?: string;
                  qty?: number | string | null; customer?: string }[];
   expenses?: { id: string; date: string; amount: number | string; category: string; paid_from: string; note?: string }[];
+  adjustments?: { id: string; date: string; kind: "sales_return" | "purchase_return" | "stock_loss" | "own_use"; sku?: string;
+                  qty?: number | string | null; restock?: boolean; party?: string; amount?: number | string | null }[];
   log: { id: string; at: string; action: string; summary: string; pending_id?: string }[];
 };
 
@@ -50,7 +52,7 @@ export type Pending = {
 };
 
 export class ApiError extends Error {
-  constructor(message: string, public status: number) { super(message); }
+  constructor(message: string, public status: number, /** the matching entry saved minutes ago, if that is why */ public duplicateOf?: string) { super(message); }
 }
 
 // Signed-in mode: the session token goes with every call and the server loads
@@ -122,7 +124,8 @@ async function request<T>(path: string, init?: RequestInit, renewed = false): Pr
     const detail = typeof body?.detail === "string" ? body.detail : null;
     throw new ApiError(res.status === 401 ? "Your sign-in has ended. Please sign in again."
       : res.status >= 500 ? "Something went wrong on our side. Please try again."
-      : detail ?? "That didn't work. Please check it and try again.", res.status);
+      : detail ?? "That didn't work. Please check it and try again.", res.status,
+      typeof body?.duplicate_of === "string" ? body.duplicate_of : undefined);
   }
   return body as T;
 }
@@ -173,11 +176,12 @@ export function sampleBook(): Promise<Book> {
   return request("/api/ledger/sample");
 }
 
-export function confirmEntry(book: Book, pending: Pending): Promise<{ book: Book; message: string; entry?: { id: string } }> {
+/** `again`: the owner's second yes, naming the matching entry they were just shown. */
+export function confirmEntry(book: Book, pending: Pending, again?: string): Promise<{ book: Book; message: string; entry?: { id: string } }> {
   return request("/api/ledger/confirm", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(withShop({ book, pending, lang: replyLang })),
+    body: JSON.stringify(withShop({ book, pending, lang: replyLang, ...(again ? { again } : {}) })),
   });
 }
 
@@ -259,7 +263,8 @@ export type Overview = {
     follow_up_count: number;
   };
   today?: { sales_total: Money; sales_paid_now: Money; sales_on_credit: Money; expenses_total: Money;
-           counts: { counter_sales: number; credit_invoices: number; expenses: number } };
+           counts: { counter_sales: number; credit_invoices: number; expenses: number; returns?: number; taken_home?: number };
+           returned_total?: Money; sales_after_returns?: Money; taken_home?: Money };
   recent_entries: { id: string; at: string; action: string; summary: string; reversed_by?: string | null }[];
   cash: null | {
     balance: Money; balance_on: string; forecast_days: number; end_balance: Money; lowest_balance: Money;
@@ -306,7 +311,7 @@ export type Records = {
 type ItemPace = { item: string; unit: string; sold_30d: string; in_stock: string; days_left: number | null };
 export type Insights = {
   as_of: string; has_book: boolean;
-  week: null | { sales: Money; expenses: Money; previous_sales: Money; change_pct: string | null; paid_now: Money; on_credit: Money };
+  week: null | { sales: Money; expenses: Money; previous_sales: Money; change_pct: string | null; paid_now: Money; on_credit: Money; returned?: Money | null };
   days: { date: string; sales: Money; expenses: Money }[];
   top_items: ItemPace[]; runs_out_soon: ItemPace[];
   slow_payers: { party: string; amount: Money; oldest_days: number; invoices: number }[];

@@ -44,7 +44,8 @@ function Stock({ r }: { r: Records }) {
               <span>{s.item}{s.unit_note ? <span className="meta"> ({s.unit_note})</span> : null}
                 <span className="sub">
                   {t.records.reorder} {s.reorder_level} {s.unit}
-                  {last ? ` · ${day(last.date)}: ${last.quantity} ${last.type}${last.party ? ` · ${last.party}` : ""}` : ""}
+                  {last ? ` · ${day(last.date)}: ${last.quantity} ${last.type}${last.type === "returned by" ? ` ${last.party || t.records.aCustomer}` : last.type === "returned to" ? ` ${last.party}`
+                    : last.party ? ` · ${last.party}` : ""}` : ""}
                 </span>
               </span>
               <span className={`fig${s.below_reorder_level ? " low" : ""}`}>

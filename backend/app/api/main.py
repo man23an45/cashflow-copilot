@@ -18,6 +18,7 @@ from typing import Any, Callable, Literal
 
 from fastapi import APIRouter, FastAPI, File, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
 from app import config
@@ -77,6 +78,8 @@ class ConfirmIn(BaseModel):
     pending: ledger.Pending
     business_id: str | None = None
     lang: Literal["en", "hinglish"] = "en"
+    # the owner's second yes: the number of the matching entry they were shown (409 with "duplicate_of")
+    again: str | None = Field(default=None, max_length=12)
 
 
 class InviteIn(BaseModel):
@@ -323,7 +326,6 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
     async def storage_errors(request: Request, exc: Exception):
         """Name the kind of setup problem (never a secret or a query) so the owner can fix it;
         the full error goes to the server log."""
-        from fastapi.responses import JSONResponse
         log.exception("unhandled error on %s", request.url.path)
         if _unusable_input(exc):
             return JSONResponse({"detail": "Something in that couldn't be read. Please check it and try again."}, status_code=422)
@@ -366,6 +368,9 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
         """The ONLY way an entry is saved: the user pressed Confirm on a checked summary."""
         try:
             out = _confirm(body, request)
+        except ledger.DuplicateEntry as exc:          # saved minutes ago: the app asks once more
+            text = to_hinglish(str(exc)) if body.lang == "hinglish" else str(exc)
+            return JSONResponse({"detail": text, "duplicate_of": exc.entry_id}, status_code=409)
         except HTTPException as exc:
             if body.lang == "hinglish" and isinstance(exc.detail, str):
                 raise HTTPException(exc.status_code, to_hinglish(exc.detail)) from exc
@@ -381,7 +386,9 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
         if body.book is None:
             raise HTTPException(422, "book is required in guest mode.")
         try:
-            new_book, entry = ledger.commit(body.book, body.pending)
+            new_book, entry = ledger.commit(body.book, body.pending, again=body.again)
+        except ledger.DuplicateEntry:
+            raise
         except ledger.LedgerError as exc:
             raise HTTPException(409, str(exc)) from exc
         return {"book": new_book.model_dump(mode="json"), "entry": entry.model_dump(),
@@ -395,8 +402,10 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
                 _member(cur, body.business_id, write=True)
                 book_store.lock(cur, body.business_id)          # one confirm at a time per shop
                 old = book_store.load_book(cur, body.business_id)
-                new_book, entry = ledger.commit(old, body.pending)
+                new_book, entry = ledger.commit(old, body.pending, again=body.again)
                 book_store.append_commit(cur, body.business_id, old, new_book, entry)
+        except ledger.DuplicateEntry:
+            raise
         except ledger.LedgerError as exc:
             raise HTTPException(409, str(exc)) from exc
         except psycopg.errors.UniqueViolation as exc:

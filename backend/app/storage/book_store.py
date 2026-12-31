@@ -78,9 +78,17 @@ def load_book(cur: psycopg.Cursor, business_id: str) -> ledger.Book:
     log = [ledger.LogEntry(id=r["id"], at=r["created_at"].isoformat(), action=r["action"], summary=r["summary"],
                            fingerprint=r["fingerprint"], pending_id=r["pending_id"])
            for r in q("select * from public.entries where business_id = %s order by seq")]
-    cur.execute("select to_regclass('public.book_settings') is not null as ok")
+    cur.execute("select to_regclass('public.book_settings') is not null as ok, "
+                "to_regclass('public.adjustments') is not null as adj")
+    there = cur.fetchone()
+    adjustments = [ledger.Adjustment(id=r["id"], date=r["date"], kind=r["kind"], sku=r["sku"],
+                                     qty=_d(r["qty"]) if r["qty"] is not None else None, restock=r["restock"],
+                                     party=r["party"], amount=r["amount"], method=r["method"],
+                                     allocations=[ledger.Allocation(**a) for a in r["allocations"]], note=r["note"])
+                   for r in (q("select * from public.adjustments where business_id = %s order by date, id")
+                             if there["adj"] else [])]       # none until migration 0013 is run
     st = None
-    if cur.fetchone()["ok"]:              # until migration 0010 is run, every shop keeps its book here
+    if there["ok"]:              # until migration 0010 is run, every shop keeps its book here
         upi = ", upi_id" if _has_upi(cur) else ""
         cur.execute(f"select software, mode{upi} from public.book_settings where business_id = %s", (business_id,))
         st = cur.fetchone()
@@ -88,7 +96,7 @@ def load_book(cur: psycopg.Cursor, business_id: str) -> ledger.Book:
              if st else ledger.BookSetup())
     return ledger.Book(business=biz["name"], setup=setup, items=items, parties=parties, movements=movements,
                        invoices=invoices, payments=payments, cash_sales=cash_sales, expenses=expenses,
-                       reversals=reversals, log=log)
+                       adjustments=adjustments, reversals=reversals, log=log)
 
 
 def _has_upi(cur: psycopg.Cursor) -> bool:
@@ -136,6 +144,11 @@ def remove_statements(cur: psycopg.Cursor, business_id: str) -> int:
 def append_commit(cur: psycopg.Cursor, business_id: str, old: ledger.Book, new: ledger.Book,
                   entry: ledger.LogEntry) -> None:
     """Insert the rows `commit()` added, all linked to `entry`. Raises on any constraint."""
+    if len(new.adjustments) > len(old.adjustments):
+        cur.execute("select to_regclass('public.adjustments') is not null as ok")
+        if not cur.fetchone()["ok"]:
+            raise ledger.LedgerError("Returns, damaged goods and home use need a small update to the shop's database "
+                                     "(migration 0013). Not saved. Everything else works as before.")
     cur.execute("""insert into public.entries (business_id, id, seq, action, summary, fingerprint, pending_id, created_at)
                    values (%s, %s, %s, %s, %s, %s, %s, %s)""",
                 (business_id, entry.id, int(entry.id[1:]), entry.action, entry.summary,
@@ -172,6 +185,12 @@ def append_commit(cur: psycopg.Cursor, business_id: str, old: ledger.Book, new: 
             cur.execute("""insert into public.cash_sales (business_id, id, date, amount, method, sku, qty, customer, note, entry_id)
                            values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
                         (business_id, c.id, c.date, c.amount, c.method, c.sku, c.qty, c.customer, c.note, entry.id))
+    for a in new.adjustments:
+        if a.id not in have(old.adjustments, lambda r: r.id):
+            cur.execute("""insert into public.adjustments (business_id, id, date, kind, sku, qty, restock, party, amount,
+                           method, allocations, note, entry_id) values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                        (business_id, a.id, a.date, a.kind, a.sku, a.qty, a.restock, a.party, a.amount, a.method,
+                         psycopg.types.json.Jsonb([x.model_dump(mode="json") for x in a.allocations]), a.note, entry.id))
     for r in new.reversals:
         if r.id not in have(old.reversals, lambda z: z.id):
             cur.execute("""insert into public.reversals (business_id, id, reverses, date, reason, entry_id)

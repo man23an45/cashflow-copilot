@@ -190,7 +190,7 @@ def test_zoho_export_files_and_counter_sale_is_invoice_plus_payment():
     b = _book_with_entries()
     files = _unzip(exporters.zoho(b)[1])
     assert set(files) == {"invoices.csv", "payments_received.csv", "bills.csv", "vendor_payments.csv",
-                          "expenses.csv", "README.txt"}
+                          "expenses.csv", "credit_notes.csv", "vendor_credits.csv", "journals.csv", "README.txt"}
     inv = list(csv.DictReader(io.StringIO(files["invoices.csv"])))
     pay = list(csv.DictReader(io.StringIO(files["payments_received.csv"])))
     cs = next(c for c in b.cash_sales)

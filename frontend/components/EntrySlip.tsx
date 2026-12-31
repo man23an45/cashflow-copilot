@@ -5,7 +5,7 @@
 // book until the owner presses Confirm; then a quiet green "✓ Saved" closes it,
 // the same as on the website. No fake success: it only appears after the save
 // succeeded. The entry's number is in Records → Entries log.
-import { useRef } from "react";
+import { useEffect, useRef } from "react";
 
 import type { Pending } from "@/lib/api";
 import { t as en } from "@/lib/strings/en";
@@ -34,27 +34,30 @@ function rows(lines: string[], title: string, w: ReturnType<typeof chatText>["ro
   });
 }
 
-export function EntrySlip({ pending, state = "open", note, onConfirm, onCancel, index, canSave = true, lang }: {
+export function EntrySlip({ pending, state = "open", note, onConfirm, onAgain, onCancel, index, canSave = true, lang }: {
   pending: Pending; state?: SlipState; note?: string; index: number; canSave?: boolean; lang?: ReplyLang;
-  onConfirm: () => void; onCancel: () => void;
+  onConfirm: () => void; onAgain?: () => void; onCancel: () => void;
 }) {
   const id = `slip-${index}`;
   // the pressed button goes away: keep the keyboard and the screen reader on this slip
   const box = useRef<HTMLElement>(null);
+  // the second question makes the slip taller: bring its buttons above the composer
+  const askingAgain = state === "duplicate" && !!onAgain;
+  useEffect(() => { if (askingAgain) box.current?.scrollIntoView({ block: "nearest" }); }, [askingAgain]);
   const press = (fn: () => void) => () => { fn(); requestAnimationFrame(() => box.current?.focus({ preventScroll: true })); };
   const words = chatText(lang);
   const t = { ...en, slip: words.slip };
   const title = t.slip.titles[pending.action] ?? t.slip.fallbackTitle;
   // the lines are in the language the reply came in; an old English slip still reads right
-  const lineTitle = /^(Maal |Kisse:|Kisko:|Tareekh:|Rakam:|Naya |Grahak:|Kharche |Kaise diya:|Pehle ka)|se payment aaya:|ko payment kiya:/
+  const lineTitle = /^(Maal |Kisse:|Kisko:|Tareekh:|Rakam:|Naya |Grahak:|Kharche |Kaise diya:|Pehle ka|Wapas hua maal:|Nuksaan:|Ghar ke liye|Paise wapas)|se payment aaya:|ko payment kiya:/
     .test(pending.lines.join("\n")) ? chatText("hinglish") : chatText("en");
   const all = rows(pending.lines, lineTitle.slip.titles[pending.action] ?? "", lineTitle.rows);
   const table = all.filter((r) => "label" in r) as { label: string; value: string }[];
   const notes = all.filter((r) => !("label" in r)) as { warn: boolean; text: string }[];
-  const status = t.slip.status[state];
+  const status = state === "duplicate" && onAgain ? t.slip.status.open : t.slip.status[state];
 
   return (
-    <section ref={box} tabIndex={-1} className={`slip is-${state}`} aria-labelledby={`${id}-title`}>
+    <section ref={box} tabIndex={-1} className={`slip is-${state}`} aria-label={`${title} ${Math.floor(index / 2) + 1}`}>
       <div className="slip-head">
         <h2 id={`${id}-title`}>{title}</h2>
         {state !== "saved" && <span className="slip-status">{status}</span>}
@@ -88,6 +91,14 @@ export function EntrySlip({ pending, state = "open", note, onConfirm, onCancel, 
       )}
       {state === "cancelled" && <p className="slip-note meta">{t.slip.cancelledNote}</p>}
       {state === "duplicate" && <p className="slip-note status-warning">{note}</p>}
+      {/* The same entry twice in a few minutes: it can be right, so ask once more. "No" sits where Confirm was,
+          so a hurried double tap never saves the second one. */}
+      {state === "duplicate" && onAgain && canSave && (
+        <div className="confirm-bar">
+          <button type="button" className="btn btn-secondary btn-sm" onClick={press(onCancel)}>{t.slip.againNo}</button>
+          <button type="button" className="btn btn-primary btn-sm" onClick={press(onAgain)}>{t.slip.againYes}</button>
+        </div>
+      )}
       {state === "failed" && <p className="slip-note status-error">{note ?? t.slip.failedNote}</p>}
     </section>
   );

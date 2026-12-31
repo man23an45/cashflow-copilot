@@ -43,7 +43,7 @@ export function InsightsScreen() {
               <section className="section" aria-labelledby="ins-week">
                 <h2 id="ins-week">{s.week}</h2>
                 <ul className="ledger">
-                  <Row label={s.sales} sub={`${s.vsLast(data.week.previous_sales.display, data.week.change_pct)}. ${s.split(data.week.paid_now.display, data.week.on_credit.display)}`}
+                  <Row label={s.sales} sub={`${s.vsLast(data.week.previous_sales.display, data.week.change_pct)}. ${s.split(data.week.paid_now.display, data.week.on_credit.display)}${data.week.returned ? `, ${s.returned(data.week.returned.display)}` : ""}`}
                        fig={data.week.sales.display} ask={s.askSales} />
                   <Row label={s.expenses} fig={data.week.expenses.display} />
                 </ul>

@@ -109,7 +109,9 @@ def build_overview(book: ledger.Book | None, txs: list[Transaction], as_of: date
     day = ledger.sales_and_expenses(book, "today", today=as_of)
     out["today"] = {"sales_total": day["sales_total"], "sales_paid_now": day["sales_paid_now"],
                     "sales_on_credit": day["sales_on_credit"], "expenses_total": day["expenses_total"],
-                    "counts": day["counts"]}
+                    "counts": day["counts"],
+                    "returned_total": day["returned_total"], "sales_after_returns": day["sales_after_returns"],
+                    "taken_home": day["taken_home"]}
     out["recent_entries"] = _entries(book)[:RECENT_ENTRIES]
     out["counts"] = {"items": len(book.items), "parties": len(book.parties),
                      "invoices": len(book.invoices), "entries": len(book.log)}
@@ -179,7 +181,8 @@ def build_insights(book: ledger.Book | None, txs: list[Transaction], as_of: date
     out["week"] = {"sales": this["sales_total"], "expenses": this["expenses_total"],
                    "previous_sales": prev["sales_total"],
                    "change_pct": (str(((t1 - t0) / t0 * 100).quantize(Decimal("1"))) if t0 > 0 else None),
-                   "paid_now": this["sales_paid_now"], "on_credit": this["sales_on_credit"]}
+                   "paid_now": this["sales_paid_now"], "on_credit": this["sales_on_credit"],
+                   "returned": this["returned_total"] if this["counts"]["returns"] else None}
 
     # what sells: quantity sold in the last 30 days, with days of stock left at that pace
     since = as_of - timedelta(days=29)
@@ -187,6 +190,10 @@ def build_insights(book: ledger.Book | None, txs: list[Transaction], as_of: date
     for m in book.movements:
         if m.type == "sold" and since <= m.date <= as_of:
             sold[m.sku] = sold.get(m.sku, Decimal("0")) + m.qty
+    for a in book.adjustments:               # what came back wasn't sold
+        if a.kind == "sales_return" and a.sku in sold and since <= a.date <= as_of:
+            sold[a.sku] -= a.qty
+    sold = {k: v for k, v in sold.items() if v > 0}
     for sku, qty in sorted(sold.items(), key=lambda kv: -kv[1]):
         it = next((i for i in book.items if i.sku == sku), None)
         if it is None:

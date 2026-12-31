@@ -156,7 +156,7 @@ function Cash({ c, noBalance }: { c: Overview["cash"]; noBalance: boolean }) {
 
 function SoFar({ d }: { d: NonNullable<Overview["today"]> }) {
   const { prefill } = useWorkspace();
-  const empty = d.counts.counter_sales + d.counts.credit_invoices + d.counts.expenses === 0;
+  const empty = d.counts.counter_sales + d.counts.credit_invoices + d.counts.expenses + (d.counts.returns ?? 0) + (d.counts.taken_home ?? 0) === 0;
   return (
     <section className="section" aria-labelledby="sofar-h">
       <h2 id="sofar-h">{t.today.soFar}</h2>
@@ -183,6 +183,22 @@ function SoFar({ d }: { d: NonNullable<Overview["today"]> }) {
               <span className="fig">{d.expenses_total.display}</span>
             </button>
           </li>
+          {!!d.counts.returns && d.returned_total && d.sales_after_returns && (
+            <li>
+              <button type="button" className="ledger-row" onClick={() => prefill(t.ask.salesToday)}>
+                <span>{t.today.returned}<span className="sub">{t.today.afterReturns(d.sales_after_returns.display)}</span></span>
+                <span className="fig">{d.returned_total.display}</span>
+              </button>
+            </li>
+          )}
+          {!!d.counts.taken_home && d.taken_home && (
+            <li>
+              <button type="button" className="ledger-row" onClick={() => prefill(t.ask.expensesToday)}>
+                <span>{t.today.takenHome}<span className="sub">{t.today.notExpense}</span></span>
+                <span className="fig">{d.taken_home.display}</span>
+              </button>
+            </li>
+          )}
         </ul>
       )}
     </section>

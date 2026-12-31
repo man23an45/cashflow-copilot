@@ -210,7 +210,8 @@ function Chat() {
                     <RichText text={text} />
                     {m.pending && (
                       <EntrySlip index={i} pending={m.pending} state={m.pendingState} note={m.slipNote} canSave={w.canSave} lang={lang}
-                                 onConfirm={() => void w.confirm(i, m.pending!)} onCancel={() => w.cancel(i)} />
+                                 onConfirm={() => void w.confirm(i, m.pending!)} onAgain={m.againOf ? () => void w.confirm(i, m.pending!, m.againOf) : undefined}
+                                 onCancel={() => w.cancel(i)} />
                     )}
                     {chart && <ForecastChart points={chart.points} alert={chart.alert} />}
                     <div className="msg-footer">
