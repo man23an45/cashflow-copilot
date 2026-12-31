@@ -20,6 +20,11 @@ These are the totals after the last day typed into the live shop. They move with
 | What | Status |
 |---|---|
 | "Sold 3.5 kg of Poha to Flat 105" was refused because a customer is called "Poha Point" | fixed |
+| A new customer "Yusuf ji" was saved as "Yusuf", and his next udhaar was offered to "Yusuf Salon" | fixed |
+| "Flat 302 paid 10 and sold 1 pack at 10" dropped the payment without saying so, because both figures were 10 | fixed |
+| 14 everyday ways of saying things weren't understood: "ne 150 gpay kiya", "bika 61 wala", "le gaya udhaar pe", "kharida", "bheja", "delivered", "Received 2235 from … in cash", "rupaye cash diye", "chuhe kha gaye", "badalwaya" and others | fixed |
+| New item names were cut or changed: "Tissue roll" to "Tissue", "Aluminium foil 9 m" to "Aluminium foil", "Rock salt" to "Rock Salt", "500 ml" to "500 Ml" | fixed |
+| "Not enough stock" was half in English in Hinglish replies | fixed |
 
 ## Run 1: 1 Jan 2027, setting the shop up
 

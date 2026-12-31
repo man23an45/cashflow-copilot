@@ -189,6 +189,10 @@ _NOT_HAPPENED = {
 }
 
 
+_TWO_THINGS = re.compile(r"\b(?:paid|gave|received|collected)\b[^.?]*?\d[\d,.]*\s+(?:(?:by|in|from|to)\s+\w+\s+){0,2}(?:and|aur|&)\s+(?:then\s+)?"
+                         r"(?:sold|bought|took|returned|bech\w*|le\s+ga\w+)\b", re.IGNORECASE)
+
+
 def _check_before_slip(book, args: dict, question: str, no_names: str, kind: str, parties, items) -> None:
     """The last check before any slip: it happened, it is one entry, and every number has a place."""
     from app.ledger import book as L
@@ -208,6 +212,9 @@ def _check_before_slip(book, args: dict, question: str, no_names: str, kind: str
                    + " Records → Entries lists everything you have saved.")
     if kind != "happened":
         raise _Ask(_NOT_HAPPENED[kind])
+    if _TWO_THINGS.search(question):                     # "paid 10 and sold 1 pack at 10": the two figures being equal hides one
+        raise _Ask("That's two entries in one message. Please tell me one at a time, so each one is saved correctly. "
+                   "Nothing has been recorded yet.")
     for _, _, group in L.party_mentions(book, question):
         for k in ("customer", "supplier"):
             same = [p for p in group if p.kind == k]
@@ -387,9 +394,11 @@ def _ledger_reply(provider, question: str, original: str, calls: list[dict[str, 
         re.search(r"\b(?:add|new|naya|nayi|nya)\b.{0,10}?\bitem\b[\s:,-]*(.*)$", question, re.IGNORECASE)
     if newi and not asking and money is None:
         rest = " ".join(g for g in newi.groups() if g)
+        # "Add item Tissue roll, pieces, 36 in stock": a unit on its own after the comma, so all before it is the name
+        whole = re.match(rf"\s*([A-Za-z][^,]*?)\s*,(\s*(?:{UNITS})\s*(?:,.*)?)$", rest, re.IGNORECASE)
         # "Add item Milk 500 ml, packs, 40 in stock": before the first comma is the name, size and all
-        sized = re.match(r"\s*([A-Za-z][^,]*\d+(?:\.\d+)?\s*(?:kgs?|gms?|g|ml|l|ltrs?|litres?|pages|pcs)?)\s*,(.*)$", rest, re.IGNORECASE)
-        if sized and re.search(rf"\b(?:{UNITS.replace('|grams?|gms?|g|ml', '').replace('kgs?|', '').replace('litres?|', '')})\b", sized.group(1), re.IGNORECASE):
+        sized = whole or re.match(r"\s*([A-Za-z][^,]*\d+(?:\.\d+)?\s*(?:kgs?|gms?|g|ml|l|ltrs?|litres?|pages|pcs)?)\s*,(.*)$", rest, re.IGNORECASE)
+        if sized and not whole and re.search(rf"\b(?:{UNITS.replace('|grams?|gms?|g|ml', '').replace('kgs?|', '').replace('litres?|', '')})\b", sized.group(1), re.IGNORECASE):
             sized = None
         if sized:
             rest = sized.group(2)

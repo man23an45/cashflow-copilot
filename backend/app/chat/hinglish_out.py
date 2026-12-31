@@ -100,6 +100,8 @@ MORE_RULES: list[tuple[str, Repl]] = [
      r"\g<n> par aapke \g<o> baaki hain, jo \g<a> se kam hai. Agar paise wapas diye to kripya bataiye kaise, jaise “\g<r> cash wapas diye”."),
     (rf"You owe (?P<n>.+) (?P<o>{A}), less than the (?P<a>{A}) returned\. If money was given back, please say how, for example “refund (?P<r>{A}) cash”\.",
      r"Aapko \g<n> ko \g<o> dene hain, jo \g<a> se kam hai. Agar unhone paise wapas diye to kripya bataiye kaise, jaise “\g<r> cash refund”."),
+    (rf"Only (?P<q>{N}) (?P<u>\S+) of (?P<i>.+) in stock, so I can't record a sale of (?P<r>{N})\. Record the goods received first if stock arrived\.",
+     r"\g<i> sirf \g<q> \g<u> stock mein hai, isliye \g<r> ki bikri nahi likh sakta. Naya maal aaya ho to pehle wo likhiye."),
     (rf"Only (?P<q>{N}) (?P<u>\S+) of (?P<i>.+) in stock, so I can't record (?P<r>{N}) (?:sent back|as damaged or lost|taken home)\.",
      r"\g<i> sirf \g<q> \g<u> stock mein hai, isliye \g<r> ki entry nahi ho sakti."),
     (r"Who returned it\? If a customer .+ Nothing has been recorded yet\.",

@@ -1047,7 +1047,9 @@ def _clean_name(name: str) -> str:
     n = "".join(ch for ch in n if ch.isprintable())
     if len(n) > 60:
         raise LedgerError("That name is too long. Please use a shorter name.")
-    return n if any(ch.isupper() for ch in n) else n.title()
+    if any(ch.isupper() for ch in n):
+        return n
+    return re.sub(r"(?<![\d'’])(?<!\d )\b([a-z])", lambda m: m[1].upper(), n)      # "vinegar 500 ml" → "Vinegar 500 ml"
 
 
 def _phone(phone: str | None) -> str:

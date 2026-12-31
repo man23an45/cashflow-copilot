@@ -212,6 +212,36 @@ RULES: list[tuple[str, str]] = [
     (r"\b(?:bhara|bhar diya|di|de di|diya|dalwaya|dalwaye|kharcha|kharch kiya|kharche)\b", "paid"),
 ]
 
+# More everyday ways to say it, found by the demo shop's daily simulation (demo/general-store/simulate_day.py).
+# These run first, once the day and "udhaar" have been lifted out.
+_WALLET = r"(?:gpay|g pay|google pay|phonepe|phone pe|paytm|upi|online|bhim)"
+SAID: list[tuple[str, str]] = [
+    # "Ramesh ne 150 gpay kiya", "Patel ko 2000 phonepe kiya"
+    (rf"^\s*(.+?)\s+ne\s+{NUM}\s*(?:rupaye|rs)?\s*(?:ka |ke )?{_WALLET}\s+(?:kiya|kiye|kar\s?diya|kar\s?diye|bheja|bheje)\b(.*)$", r"received ₹\2 from \1 by UPI\3"),
+    (rf"^\s*(.+?)\s+ko\s+{NUM}\s*(?:rupaye|rs)?\s*(?:ka |ke )?{_WALLET}\s+(?:kiya|kiye|kar\s?diya|kar\s?diye|bheja|bheje)\b(.*)$", r"paid ₹\2 to \1 by UPI\3"),
+    # "Om Bhandar ko 2200 rupaye cash diye"
+    (rf"^\s*(.+?)\s+ko\s+{NUM}\s*(?:rupaye|rs)?\s*(cash|nakad|card|cheque|check|neft)\s*(?:se\s+|me\s+|mein\s+)?(?:de diye|de diya|diye|diya)\b(.*)$", r"paid ₹\2 to \1 by \3\4"),
+    # "bulb badalwaya 450", "fridge theek karaya 1200"
+    (rf"^\s*(\D+?)\s+(?:badalwaya|badalwaye|badalwayi|banwaya|banwayi|(?:theek|thik|repair)\s+kar(?:aya|ayi|waya|wayi))\s*(?:ka\s+|mein\s+)?{NUM}\b(.*)$", r"paid ₹\2 \1 repair\3"),
+    # a customer carries it off: "Imran Bhai 3 packs Butter le gaya 61 wala" (never "ghar le gaya")
+    (rf"^\s*(?!.*\bghar\b)(\D+?)(?<!\bne)(?<!\bko)(?<!\bse)\s+({_QTY_UNIT}.*?)\s+(?:le gaya|le gaye|le gayi|uthaya|uthaye)\b(.*)$", r"sold \2 to \1\3"),
+    # goods said first: "4 kg dal Sharma ko diya 137 wala" (who it is comes from the names in the book)
+    (rf"^\s*({_QTY_UNIT}.+?)\s+ko\s+(?:diya|diye|di|de diya|de di|becha|beche|bechi)\b(.*)$", r"sold \1\2"),
+    # a supplier sends it, or we buy from one
+    (rf"^\s*(.+?)\s+ne\s+({_QTY_UNIT}.*?)\s+(?:bheja|bheje|bheji|bhej diya|bhej di|pahunchaya|pahuchaya)\b(.*)$", r"received \2 from \1\3"),
+    (rf"^\s*(.+?)\s+se\s+({_QTY_UNIT}.*?)\s+(?:kharida|kharide|kharidi|mangwaya|mangwaye|mangaya|mangaye)\b(.*)$", r"received \2 from \1\3"),
+    (r"\bchuh[aeo]n?\s*(?:ne\s+)?kha\s+(?:gaya|gaye|gayi|liya|liye)\b", "damaged"),
+]
+# the same in English: tidied whether or not there is any Hindi in the message
+ENGLISH: list[tuple[str, str]] = [
+    (rf"^\s*(?!i\b|we\b|was\b|not\b)(\D+?)\s+(?:has\s+|have\s+)?(?:delivered|supplied)\s+({_QTY_UNIT}.+)$", r"received \2 from \1"),
+    # "Received 2235 from Gupta Tea Stall in cash": how it was paid says it's money, not goods
+    (rf"^\s*(received|got|collected)\s+(\d[\d,]*(?:\.\d+)?)\s+from\s+(?=.*\b(?:(?:in|by)\s+(?:cash|upi|card|cheque|check|bank transfer)|on\s+gpay)\b)", r"\1 ₹\2 from "),
+    (r"\bgot\s+(?=(?:damaged|broken|spoil(?:ed|t)|expired|stolen|lost)\b)", ""),
+    (r"^(\s*(?:naya|nayi|new|add)\s+(?:customer|grahak|supplier|vendor|party)\s+\S.*?)\s+(?:jodo|jod do|jodna|add karo|add kar do|likho|likh lo|banao|bana do)\s*[.!]*\s*$", r"\1"),
+]
+_SAID = [(re.compile(p, re.IGNORECASE), r) for p, r in SAID]
+_ENGLISH = [(re.compile(p, re.IGNORECASE), r) for p, r in ENGLISH]
 _COMPILED = [(re.compile(p, re.IGNORECASE), r) for p, r in RULES]
 _TIDY = [(re.compile(p, re.IGNORECASE), r) for p, r in TIDY]
 _ITEMS = [(re.compile(p, re.IGNORECASE), r) for p, r in ITEM_WORDS]
@@ -220,7 +250,7 @@ HINDI_HINT = re.compile(
     r"bacha|bache|baki|baaki|lena|dena|bhejo|bhara|kharcha|naya|nayi|purana|kya|kaunsa|kisko|kisne|mujhe|sakta|"
     r"doon|dun|tel|cheeni|chawal|daal|bori|peti|udhaar|udhar|galla|bhada|kiraya|bijli|tankhwah|kal|jama|rokad|nakad|"
     r"vasooli|vasuli|hisaab|hisab|dabba|dabbe|wali|wale|dia|gaya|scan|mangwana|fasa|purane|party|bhai|ji|kiya|"
-    r"li|w?v?aa?pas|kharab|toot|ghar|chori|lauta\w*|batao|sabse|kharche|kharch|mahine|pe|par|dhanda|thaili)\b",
+    r"li|bika|bike|kharida|kharide|mangwaya|badalwaya|gaye|gayi|chuhe|w?v?aa?pas|kharab|toot|ghar|chori|lauta\w*|batao|sabse|kharche|kharch|mahine|pe|par|dhanda|thaili)\b",
     re.IGNORECASE)
 
 
@@ -258,13 +288,29 @@ def _take_day(text: str) -> tuple[str, str]:
 _NO_VERB = re.compile(rf"^(\s*\S.*?\bko\s+{_QTY_UNIT}.*\budhaa?r(?:\s+(?:₹\s*|rs\.?\s*)?\d[\d,.]*\s*(?:ka|ki|ke|wal[aei]))?)\s*[.!]*\s*$", re.IGNORECASE)
 
 
+_NEW_NAME = re.compile(r"^\s*(?:please\s+)?(?:add|new|naya|nayi|nya)\s+(?:a\s+|new\s+|naya\s+|ek\s+)?(item|customer|supplier|grahak|vendor)\s+(?=[A-Za-z])", re.IGNORECASE)
+
+
 def normalise(text: str) -> str:
     """Rewrite common Hinglish into the English the rules understand. English passes through."""
     text = fix_spelling(drop_remark(expand_numbers(transliterate(text))))
+    for rx, rep in _ENGLISH:
+        text = rx.sub(rep, text)
     if not text or not HINDI_HINT.search(text):
         return text
-    text = _NO_VERB.sub(r"\1 diya", text)
+    if (new := _NEW_NAME.match(text)):                       # a new name is kept as typed: "Yusuf ji" is not Yusuf
+        name, comma, rest = text.partition(",")
+        if new[1].lower() != "item":
+            return text
+        for rx, rep in _ITEMS:
+            rest = rx.sub(rep, rest)
+        return name + comma + re.sub(r"\bstock\s+(?:me|mein|hai|hain)\b", "in stock", rest, flags=re.IGNORECASE) if comma else _rewrite(text)
+    return _rewrite(text)
+
+
+def _rewrite(text: str) -> str:
     out, day = _take_day(text)
+    out = _NO_VERB.sub(r"\1 diya", out)
     if _GOODS.search(out):                                   # keep "udhaar" when goods were given on credit
         out = re.sub(r"\b(?:udhaar|udhar|udhari)\s*(?:pe|par|me|mein)?\b(?=.*\d)|(?<=\w)\s+(?:udhaar|udhar|udhari)\s*(?:pe|par|me|mein)?\b",
                      " on credit ", out, count=1, flags=re.IGNORECASE)
@@ -272,6 +318,8 @@ def normalise(text: str) -> str:
         out = re.sub(r"\s*\bon credit\b\s*", " ", out)
     else:
         credit = False
+    for rx, rep in _SAID:
+        out = rx.sub(rep, out)
     for rx, rep in _TIDY:
         out = rx.sub(rep, out)
     for rx, rep in _ITEMS:

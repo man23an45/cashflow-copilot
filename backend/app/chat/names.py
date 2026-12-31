@@ -16,10 +16,13 @@ from typing import Any
 
 from app.ledger.book import Book
 
-_SIZE = re.compile(r"(?:\brs\.?\s*)?\b\d+(?:\.\d+)?\s*(?:kgs?|gms?|g|grams?|ml|l|ltrs?|litres?|liters?|pages?|pcs|pieces?)?\b", re.IGNORECASE)
+_SIZE = re.compile(r"(?:\brs\.?\s*)?\b\d+(?:\.\d+)?\s*(?:kgs?|gms?|g|grams?|ml|l|ltrs?|litres?|liters?|mm|cm|m|metres?|meters?|inch(?:es)?|ft|feet|pages?|pcs|pieces?)?\b", re.IGNORECASE)
 _PACKED = re.compile(r"\s+(?:packs?|packets?|tins?|bottles?|jars?|boxes|box|pouch(?:es)?|cans?|set)\s*$", re.IGNORECASE)
 # a plain name ("Sharma Stores") already reads well; these don't
 _AWKWARD = re.compile(r"[^A-Za-z\s]|\b(?:ji|bhai|bhaiya|seth|sahab|cash|upi|bill|rent|home|ghar|counter)\b", re.IGNORECASE)
+
+
+NEW_NAME = re.compile(r"^\s*(?:please\s+)?(?:add|new|naya|nayi|nya)\s+(?:a\s+|new\s+|naya\s+|ek\s+)?(item|customer|supplier|grahak|vendor)\b", re.IGNORECASE)
 
 
 def _squash(s: str) -> str:
@@ -52,7 +55,7 @@ def short_forms(name: str) -> set[str]:
 class Shield:
     def __init__(self, book: Book | None, text: str):
         self.text, self.book, self.names = text, book, {}
-        if book is None:
+        if book is None or NEW_NAME.match(text):                     # "Add item Rock salt 1 kg" isn't about Salt 1 kg
             return
         forms: dict[str, list] = defaultdict(list)
         for x in [*book.items, *book.parties]:

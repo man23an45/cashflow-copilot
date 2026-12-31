@@ -141,6 +141,9 @@ for n, (TODAY, day, e) in enumerate(typed, 1):
     if why:
         bad.append(f"{say}\n     {why}")
         continue
+    if x["action"] == "correction" and x["reverses"] not in done:
+        bad.append(f"{say}\n     the entry it should cancel was never made")
+        continue
     c = post("/api/ledger/confirm", {"book": book, "pending": p})
     if "error" in c:
         bad.append(f"{say}\n     not saved: {c['error']}")
