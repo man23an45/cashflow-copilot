@@ -61,6 +61,8 @@ def _count_in(old: str, book):
     for a, _, _ in L.item_mentions(book, old):
         if (q := re.search(r"(?<![\w.₹])(\d+(?:\.\d+)?)(?=\s*$)", old[:a])):
             return q
+    if re.search(r"\beach\b|@|\bat\b|\bper\b", old, I):     # "Sold 3 curd to Meena at 35 each": the book calls it Curd 400 g
+        return re.search(r"(?:^|\b(?:sold|gave|bought|took|received?|returned|got|delivered|ko|ne|se)\s+)(?<![\w.₹])(\d{1,4}(?:\.\d+)?)(?=\s+(?!(?:rs|rupees?|rupaye|lakh|hazaa?r|thousand|cash|upi|card|days?|din)\b)[A-Za-z]{3,})", old, I)
     return None
 
 
@@ -85,7 +87,7 @@ def _fit(old: str, core: str, led: bool, slip: bool, bot: str, before: str, book
         return f"{cut.rstrip(' .')} {'by ' + m[1] if m[1].lower() != 'cash' or 'sold' not in cut.lower() else m[1]}"
     if (m := _COUNT.match(core)):
         if (q := _count_in(old, book)):
-            return old[:q.start()] + m[1] + old[q.end():]
+            return old[:q.start(1)] + m[1] + old[q.end(1):]
         items = L.item_mentions(book, old)
         if len(items) == 1 and not reading.numbers_in(old):
             a, b, _ = items[0]
@@ -107,7 +109,7 @@ def _fit(old: str, core: str, led: bool, slip: bool, bot: str, before: str, book
             if led and len(nums) == 1:
                 return re.sub(r"(?<![\w.])\d[\d,]*(?:\.\d+)?", m[1], old, count=1)
         if led and not m[2] and (q := _count_in(old, book)):               # "make it 5"
-            return old[:q.start()] + m[1] + old[q.end():]
+            return old[:q.start(1)] + m[1] + old[q.end(1):]
         return None
     # a person or an item, said on its own after "no", "wrong", "actually"
     if led or not slip:

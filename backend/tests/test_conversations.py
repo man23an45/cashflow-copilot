@@ -101,3 +101,15 @@ def test_a_saved_slip_is_not_corrected_as_if_it_were_open(talk):
     for message in ("yes", "blah blah", "no make it 5"):
         r = after("That slip was cancelled. Nothing was recorded.", message)
         assert r["pending"] is None and "slip above" not in r["reply"] and "on the slip" not in r["reply"]
+
+
+def test_a_count_without_a_unit_can_be_changed_in_a_general_store():
+    import json
+    from pathlib import Path
+    c = TestClient(create_app(hybrid=False))
+    shop, history = json.loads((Path(__file__).parent / "general_store_book.json").read_text()), []
+    for m, want in (("Sold 3 curd to Meena at 35 each", ("3", "Meena", "35.00")), ("no wait, make it 2", ("2", "Meena", "35.00")), ("to Farida Aunty", ("2", "Farida Aunty", "35.00")), ("36 each", ("2", "Farida Aunty", "36.00"))):
+        r = c.post("/api/chat", json={"message": m, "book": shop, "history": history}).json()
+        d = r["pending"]["data"]
+        assert (d["qty"], d["party"], d["rate"]) == want
+        history += [{"role": "user", "content": m}, {"role": "assistant", "content": r["reply"]}]
