@@ -51,23 +51,58 @@ def _sound(word: str) -> str:
     return w[:1] + re.sub(r"[aeiouyh]", "", re.sub(r"(.)\1+", r"\1", w[1:]))
 
 
+def _extra(text: str, book, who, goods) -> bool:
+    """Anything besides the person, the goods, figures and units. "retuned", "torn" or "cancel" must never become a sale."""
+    from app.chat import numbers, reading
+    from app.chat.hinglish import transliterate
+    t = transliterate(text).lower()
+    for name in sorted([w for p in who for w in (p.name, *p.name.split())] + [w for i in goods for w in (i.name, *i.aliases, *i.name.split())], key=len, reverse=True):
+        t = re.sub(rf"(?<!\w){re.escape(name.lower())}(?!\w)", " ", t)
+    t = reading.expand_numbers(t)
+    t = re.sub(rf"\d[\d,.]*|\b(?:{reading.UNIT}|bori|peti|darjan|dozen|katta|dabba|kilo|each|per|at|to|ko|of|on|in|credit|udha+r|rs|rupees?|rupaye|total|kul|for|ji|bhai|madam|didi|uncle|aaj|today|ka|ki|ke|me|mein|a|the|and)\b", " ", t, flags=I)
+    return bool(re.search(r"[a-z]{2,}", t))
+
+
+def latin(text: str, book) -> str:
+    """Hindi script as the rules read it. Names come back spelled by sound, so the book's own spelling is used when only one fits."""
+    from app.chat.hinglish import DEV_WORDS, DEVANAGARI, transliterate
+    if not DEVANAGARI.search(text):
+        return text
+    names = {w for p in (book.parties if book else []) for w in re.findall(r"[A-Za-z]{3,}", p.name)}
+    out = []
+    for w in re.split(r"(\s+)", text):
+        t = transliterate(w) if DEVANAGARI.search(w) else w
+        fits = {n for n in names if _sound(n) == _sound(t)} if t != w and w.strip("।,.?") not in DEV_WORDS and len(_sound(t)) >= 2 and t.lower() not in {n.lower() for n in names} else set()
+        out.append(fits.pop() if len({f.lower() for f in fits}) == 1 and len(t) > 3 else t)
+    return transliterate("".join(out))
+
+
 def tidy(text: str, book) -> str:
     """Short forms and missing verbs of a typed entry, filled in the one way they can be meant. Every figure stays as typed."""
     from app.chat import reading
-    from app.chat.hinglish import DEV_WORDS, DEVANAGARI, transliterate
+    from app.chat.hinglish import transliterate
     from app.ledger import book as L
     if book is None or not re.search(r"\d|[\u0900-\u097F]|hundred|thousand|hazaa?r|sau\b|lakh", text, I):
         return text
-    if DEVANAGARI.search(text):                            # names come back spelled by sound; the book's own spelling is used when only one fits
-        names = {w for p in book.parties for w in re.findall(r"[A-Za-z]{3,}", p.name)}
-        out = []
-        for w in re.split(r"(\s+)", text):
-            t = transliterate(w) if DEVANAGARI.search(w) else w
-            fits = {n for n in names if _sound(n) == _sound(t)} if t != w and w.strip("।,.") not in DEV_WORDS and len(_sound(t)) >= 2 and t.lower() not in {n.lower() for n in names} else set()
-            out.append(fits.pop() if len({f.lower() for f in fits}) == 1 and len(t) > 3 else w)
-        text = "".join(out)
+    text = latin(text, book)
     for rx, rep in ((r"\bpd\b", "paid"), (r"\b(?:recd|rcvd|rcd|recvd)\b", "received"), (r"\bbtls?\b", "bottles"), (r"\bpkts?\b", "packets"), (r"\bagnst\b", "against"), (r"\bqty\b", "")):
         text = re.sub(rx, rep, text, flags=I)
+    text = re.sub(r"(\d)(ml|kg|gm|g|l)\b", lambda m: f"{m[1]} {m[2]}" if re.search(rf"\d {m[2]}\b", " ".join(i.name for i in book.items), I) else m[0], text, flags=I)
+    if (sizes := [i.name for i in book.items if re.match(r"milk\b.*\d", i.name, I)]) and re.search(r"\bdoodh\b", text, I):
+        size = next((s for s in sizes if re.search(rf"(?<!\d){re.escape(s.split(' ', 1)[1])}\b", text, I)), None)
+        if size:                                           # "doodh 500 ml": the size belongs to the name
+            text = re.sub(r"\bdoodh\s*(?:ke?\s+(?:packets?\s+)?)?" + re.escape(size.split(" ", 1)[1]) + r"|" + re.escape(size.split(" ", 1)[1]) + r"\s*(?:wal[aei]\s+)?doodh\b", size, text, flags=I)
+            if size.lower() not in text.lower():
+                text = re.sub(r"\bdoodh\b", size, text, count=1, flags=I)
+    low = transliterate(text).lower()
+    for i in book.items:                                  # "sona masoori rice" is the book's "Rice sona masoori"
+        parts = re.findall(r"[a-z]+", i.name.lower())
+        if len(parts) == 3 and i.name.lower() not in low:
+            turned = " ".join([*parts[1:], parts[0]])
+            hindi = {"rice": "chawal", "milk": "doodh", "sugar": "cheeni", "oil": "tel"}.get(parts[0])
+            for form in (turned, *([" ".join([*parts[1:], hindi])] if hindi else [])):
+                if re.search(rf"\b{re.escape(form)}\b", transliterate(text), I):
+                    text = re.sub(rf"\b{re.escape(form)}\b", i.name, transliterate(text), flags=I)
     who = L.parties_in_text(book, text)
     if "?" in text or reading._QUESTION.search(text):
         return text
@@ -78,10 +113,27 @@ def tidy(text: str, book) -> str:
     goods = L.items_in_text(book, text)
     if goods and who and not re.search(r"\beach\b|\bat\b|@|\btotal\b", text, I):
         text = re.sub(r"[,;]?\s*\b(?:total\s+)?bill\s+(?:of\s+|amount\s+|is\s+|was\s+)?(?:₹|rs\.?)?\s*(\d[\d,]*(?:\.\d+)?)\s*(?:rs|rupees)?\s*$", r" for ₹\1", text, flags=I)
+    # what was done to the bill later isn't part of what happened: "..., they will cut 7500" still needs its own word, "he will pay later" doesn't
+    text = re.sub(r"[,;.]?\s*(?:\b(?:he|she|they|bill|payment|paisa|paise)\b\s+)?(?:will\s+pay|to\s+pay|payment|pay|dega|denge|degi)\s+(?:later|next\s+(?:week|month)|baad\s+me(?:in)?|agle\s+(?:hafte|mahine))\s*[.!]*$|[,;.]?\s*(?:bill|payment)\s+to\s+(?:pay|be\s+paid)\s+(?:later|next\s+(?:week|month))\s*[.!]*$", "", text, flags=I) if goods and _VERB.search(text) and re.search(r"\d", text) else text
+    text = re.sub(r"\bwent\s+to\b", "sold to", text, flags=I) if goods and who and who[0].kind == "customer" else text
+    text = re.sub(r"\bprati\b", "per", text, flags=I)
+    # goods first, then what happened: "tea 3 cartons sold to Reddy"
+    if goods and (m := re.match(rf"^\s*([A-Za-z][\w ()]*?)\s+(\d+(?:\.\d+)?\s*(?:{reading.UNIT}))\s+(sold|given|returned|received|bought)\b(.*)$", text, I)) and len(L.item_mentions(book, m[1])) == 1 and not L.parties_in_text(book, m[1]):
+        text = f"{m[3]} {m[2]} {m[1]}{m[4]}"
+    if who and len(who) == 1 and re.search(r"\b(?:gpay|phonepe|paytm|upi|neft|cheque|cash|online|bank)\b", text, I) and not goods and not re.search(rf"\d\s*(?:{reading.UNIT})\b|₹|\brs\b", text, I):
+        text = re.sub(r"\b(received|mila|mile|aaya|aaye)\s+(\d[\d,]*)(?!\s*(?:lakh|hazaa?r|thousand|k\b))", r"\1 ₹\2", text, count=1, flags=I)
+        text = re.sub(r"^(.+?)\s+ko\s+(\d[\d,]*)\s+bhej\w*\s*(?:diy[ae])?\b", r"\1 ko ₹\2 diye", text, flags=I)
+    text = re.sub(r"\bcleared\s+(?:his|her|their|all|the|apna|old)?\s*(?:udha+r|dues|balance|account|khata|bill)?\s*(?:of\s+)?(?=(?:₹|rs\.?)?\s*\d)", "paid ", text, flags=I) if who and not reading._NEGATIVE.search(text) else text
+    text = re.sub(r"^\s*(?:todays?|today'?s|aaj\s+ka)\s+(?:gall?[ae]|counter|cash)\s+(?:₹|rs\.?)?\s*(\d[\d,]*)\s*(?:(cash|upi|card))?\s*[.!]*$", lambda m: f"Sold ₹{m[1]} {m[2] or 'cash'}", text, flags=I)
+    text = re.sub(r"^\s*(?:full\s+and\s+final|final|pura|poora)\s+(?=(?:₹|rs)?\s*\d)", "", text, flags=I)
     nums = reading.numbers_in(reading.expand_numbers(text))
+    if goods and len(who) == 1 and who[0].kind == "customer" and len(nums) >= 2 and not _VERB.search(text) and not reading._PLAN.search(text) and not reading._NEGATIVE.search(text) and re.search(r"\beach\b|@|\bper\b", text, I) and not _extra(text, book, who, goods):
+        spot = L.party_mentions(book, text)[0]
+        end = spot[0] + len(who[0].name) if text[spot[0]:].lower().startswith(who[0].name.lower()) else spot[1]
+        return f"Sold {text[:spot[0]]}{text[end:]} to {who[0].name}".replace("  ", " ")
     if _VERB.search(text) or reading._PLAN.search(text) or reading._NEGATIVE.search(text):
         return text
-    if goods and len(who) == 1 and who[0].kind == "customer" and len(nums) >= 2 and re.search(r"\bto\b|\bko\b", text, I) and re.search(r"\btotal\b|\beach\b|\bat\b|@|\bkul\b", text, I):
+    if goods and len(who) == 1 and who[0].kind == "customer" and len(nums) >= 2 and re.search(r"\bto\b|\bko\b", text, I) and re.search(r"\btotal\b|\beach\b|\bat\b|@|\bkul\b", text, I) and not _extra(text, book, who, goods):
         return f"Sold {text}" if re.search(r"\bto\b", text, I) else f"{text} diya"
     if not goods and not who and len(nums) == 1 and nums[0] >= 5 and re.match(r"[A-Za-z]", text) and L.expense_category(text) not in (L.OTHER_EXPENSE, "Taxes, licences & fees") and not re.search(r"\b(?:stock|maal|goods|rate|price)\b", text, I):
         return f"Paid {text}"
@@ -91,14 +143,16 @@ def tidy(text: str, book) -> str:
 def refuse(text: str, history: list[dict], book=None) -> str | None:
     """Things this book can't know, and "leave it": one honest line instead of the long help."""
     t = text.strip()
-    if re.fullmatch(r"(?:ok(?:ay)?\s*,?\s*|no\s*,?\s*|nahi\s*,?\s*)*(?:leave\s+it|forget\s+it|drop\s+it|never\s?mind|skip\s+it|rehne\s+do|rahne\s+do|chh?odo|chh?od\s+do|jaane\s+do|mat\s+karo|(?:don'?t|dont|do\s+not)\s+save(?:\s+(?:it|this|that))?|save\s+mat\s+karo|not\s+now|abhi\s+nahi)" + _TAIL, t, I):
+    if re.fullmatch(r"(?:ok(?:ay)?\s*,?\s*|no\s*,?\s*|nahi\s*,?\s*|leave\s+it\s*,?\s*|rehne\s+do\s*,?\s*)*(?:leave\s+it|forget\s+it|drop\s+it|never\s?mind|skip\s+it|rehne\s+do|rahne\s+do|chh?odo|chh?od\s+do|jaane\s+do|mat\s+karo|(?:don'?t|dont|do\s+not)\s+save(?:\s+(?:it|this|that))?|save\s+mat\s+karo|not\s+now|abhi\s+nahi)" + _TAIL, t, I):
         return ASK_DROP
+    if re.search(r"\b(?:rate|price|daam|bhaa?v)\b.*\b(?:market|mandi|bazaa?r)\b|\b(?:market|mandi|bazaa?r)\b.*\b(?:rate|price|daam|bhaa?v)\b", t, I) and not re.search(r"\d", t):
+        return NO_PRICE
     if re.search(r"\b(?:rate|price|daam|bhaa?v|mrp|cost)\b", t, I) and re.search(r"\b(?:next|agle|future|will\s+be|hoga|badhega|kal\s+ka|should|increase\s+or)\b", t, I) and not re.search(r"\d", t) \
             or re.search(r"\bwhat\s+(?:price\s+)?should\s+i\s+(?:sell|charge|keep)\b|\bkitne\s+(?:me|mein)\s+(?:bechu\w*|bechna)\b", t, I):
         return NO_PRICE
     if re.search(r"\d.*\b(?:nahi\s+nahi|nahin\s+nahin|no\s+no|no\s+sorry|sorry\s+no|oh\s+no|arre\s+nahi|nahi\s+sorry|sorry)\b[\s,.]*(?:only\s+|it\s+was\s+|sirf\s+)?\d", t, I):
         return CHANGED
-    if book is not None and re.match(r"\s*(?:should\s+i|what\s+if|if\s+i|agar|kya\s+mujhe|can\s+i\s+(?:give|sell))\b", t, I) and re.search(r"\d", t):
+    if book is not None and re.match(r"\s*(?:should\s+i|what\s+if|if\b|agar|kya\s+mujhe|can\s+i\s+(?:give|sell))\b", t, I) and re.search(r"\d", t):
         from app.chat import reading
         from app.chat.hinglish import normalise
         from app.ledger import book as L
@@ -111,19 +165,37 @@ def refuse(text: str, history: list[dict], book=None) -> str | None:
     return None
 
 
-def whole(history: list[dict], book, deep: int = 3) -> str:
+def corrects_open_slip(history: list[dict], book) -> bool:
+    """"No, make it 3" after a slip: the new slip takes the old one's place, so both can't be confirmed."""
+    bot = next((h["content"] for h in reversed(history[:-1]) if h["role"] == "assistant"), "")
+    return "Confirm" in bot and whole(history, book) != latin(history[-1]["content"].strip(), book)
+
+
+def whole(history: list[dict], book, deep: int = 5) -> str:
     """The last message with everything it leans on filled in, in the usual wording. Earlier messages are read the same way,
     so "sales today?", "and yesterday?", "last week" stays about sales."""
     from app.chat.carry import complete
-    last = history[-1]["content"].strip()
+    history = [*history[:-1], {**history[-1], "content": latin(history[-1]["content"].strip(), book)}]
+    last = history[-1]["content"]
     if deep and len(history) > 1:
         past = [dict(h) for h in history[:-1]]
         at = next((i for i in range(len(past) - 1, -1, -1) if past[i]["role"] == "user"), None)
-        if at:
+        if at is not None:
             past[at]["content"] = whole(past[:at + 1], book, deep - 1)
         history = [*past, history[-1]]
+    mine = [h["content"] for h in history[:-1] if h["role"] == "user"]
+    bot = next((h["content"] for h in reversed(history[:-1]) if h["role"] == "assistant"), "")
+    if mine:
+        from app.chat.building import piece
+        if (built := piece(last, mine[-1], bot, book)):
+            return built
     said = complete(history, book)
     return same_as(said, history, book) if said == last else said
+
+
+def reading_numbers(text: str) -> list:
+    from app.chat import reading
+    return reading.numbers_in(reading.expand_numbers(text))
 
 
 def same_as(text: str, history: list[dict], book) -> str:
@@ -133,7 +205,7 @@ def same_as(text: str, history: list[dict], book) -> str:
     if book is None or len(text) > 120:
         return text
     t = re.sub(r"\s+", " ", transliterate(text)).strip()
-    full = lambda rx: re.fullmatch(rx + _TAIL, t, I)  # noqa: E731
+    full = lambda rx: re.fullmatch(f"(?:{rx})" + _TAIL, t, I)  # noqa: E731
     asked = [h["content"] for h in history[:-1] if h["role"] == "user"][-3:]
     bot = next((h["content"] for h in reversed(history[:-1]) if h["role"] == "assistant"), "")
 
@@ -146,10 +218,17 @@ def same_as(text: str, history: list[dict], book) -> str:
 
     # ---- everyone's dues ---------------------------------------------------------------------------------------
     if full(r"(?:mujhe\s+)?(?:kis\s?a?se|kin\s?se|kisse\s+kisse|kaun\s+kaun\s+se)\s+(?:kitne\s+|kitna\s+)?(?:paise|paisa)\s+(?:lene|lena|aane)(?:\s+(?:hain?|baaki))?|(?:total|kul|sab\s+ka|poora|market\s+(?:me|mein|ka))?\s*(?:market\s+(?:me|mein)\s+)?(?:kitna\s+)?udha+r\s+(?:kitna\s+)?(?:hai|baaki|pending)?\s*(?:market\s+(?:me|mein))?|"
+            r"(?:total\s+)?(?:udha+r|dues)\s+(?:is\s+)?(?:outside|out|in\s+(?:the\s+)?market|baahar|bahar)(?:\s+right\s+now)?|total\s+udha+r\s+(?:outside|out|bahar)(?:\s+right\s+now)?|(?:oldest|old|sab\s?se\s+puran[ai])\s+(?:pending|unpaid|due)?\s*(?:bills?|dues|invoices?)(?:\s+(?:from|of)\s+customers?)?|"
             r"how\s+many\s+(?:customers?|people)\s+(?:have\s+(?:dues|pending|money)(?:\s+(?:pending|due|left))?|owe(?:\s+me)?(?:\s+money)?|are\s+(?:pending|due))|(?:how\s+much\s+(?:is\s+)?)?(?:total\s+)?(?:dues|pending|outstanding)\s+(?:from\s+)?(?:all\s+)?(?:customers?|market)|who\s+(?:all\s+)?(?:has|have)\s+(?:not\s+paid|dues|pending)"):
         return "Who owes me money?"
     if full(r"(?:which|what|whose|who|kiska|kaun\s?s[aei])\s+(?:is\s+(?:the\s+)?|customer\s+|supplier\s+|bill\s+|invoice\s+|payment\s+|ka\s+)*(?:is\s+)?(?:most\s+|the\s+most\s+|sabse\s+(?:zyada\s+)?)?(?:late|overdue|delayed)(?:\s+(?:ho\s+gaya|bill|payment|one))?(?:\s+hai)?|(?:who|which\s+customers?)\s+(?:is|are)\s+(?:the\s+)?(?:most\s+)?late(?:st)?"):
         return "Which supplier bills are overdue?" if re.search(r"\bsuppliers?\b", t, I) else "Which customers are overdue?"
+    if (m := full(r"(?:show\s+|list\s+)?(?:the\s+|my\s+)?top\s+(\d+)\s+(?:people|customers?|parties|names?)?\s*(?:who|jo)?\s*(?:owes?|owing|with|by)\s*(?:me\s*)?(?:the\s+)?(?:most|dues|udha+r|highest\s+dues|highest\s+udha+r)?")):
+        return f"Top {m[1]} customers who owe me the most"
+    if full(r"(?:who|which\s+customer|kaun)\s+(?:owes?|has)\s+(?:me\s+)?(?:the\s+)?(?:most|highest|biggest)(?:\s+(?:money|dues|udha+r))?|sab\s?a?se\s+(?:zy[ao]a?da|jy[ao]a?da|bada)\s+(?:udha+r|baaki|baki|paisa)\s+(?:kis\s*(?:par|pe|ka|ke\s+(?:paas|upar))|kiska)(?:\s+hai)?|kis\s*(?:par|pe|ka)\s+sab\s?a?se\s+(?:zy[ao]a?da|jy[ao]a?da)\s+(?:udha+r|baaki|baki)(?:\s+hai)?"):
+        return "Who owes me the most?"
+    if full(r"(?:total|how\s+much)?\s*(?:i|we)\s+(?:have|need)\s+to\s+(?:pay|give)(?:\s+(?:to\s+)?(?:my\s+|all\s+)?suppliers?)?|(?:whom|who(?:\s+all)?|which\s+suppliers?)\s+(?:do\s+|must\s+|should\s+)?(?:i|we)\s+(?:have\s+to\s+|need\s+to\s+|must\s+)?(?:pay|owe)|(?:mujhe\s+)?(?:kis\s?ko|kin\s?ko|kis\s+kis\s+ko)\s+(?:kitne\s+|kitna\s+)?(?:paise|paisa)?\s*(?:dene|dena|chukane)(?:\s+(?:hain?|baaki))?"):
+        return "How much do I owe suppliers?"
     if full(r"how\s+much\s+(?:do|must|should)?\s*(?:i|we)\s+(?:still\s+)?(?:have\s+to|need\s+to|must|got\s+to)?\s*(?:pay|give)\s+(?:to\s+)?(?:my\s+|all\s+|the\s+)?suppliers?|what\s+(?:do|all\s+do)\s+(?:i|we)\s+(?:have|need)\s+to\s+pay(?:\s+(?:this|next)\s+(?:week|month)|\s+today|\s+now)?|(?:mujhe\s+)?(?:suppliers?|sab)\s+ko\s+(?:kitna|kitne)\s+(?:paise\s+|paisa\s+)?(?:dena|dene)(?:\s+(?:hain?|baaki))?"):
         return "How much do I owe suppliers?"
 
@@ -158,6 +237,14 @@ def same_as(text: str, history: list[dict], book) -> str:
         return f"List all my {'suppliers' if m[1].lower().startswith('s') else 'customers'}"
     if full(r"(?:which|what|kaun\s?s[aei])\s+(?:items?|goods|products?|maal|cheez\w*)\s+(?:is|are|have|has)?\s*(?:finished|over|out\s+of\s+stock|nil|zero|khatam|empty|gone)(?:\s+(?:ho\s+gay[aei]))?|(?:what(?:'s| is)?|kya\s+kya)\s+(?:finished|out\s+of\s+stock|khatam(?:\s+(?:hai|ho\s+gaya))?)"):
         return "Which items are running low?"
+    if full(r"(?:kaun\s?saa?|kaun\s?s[ei]|which|what|kya\s+kya)\s+(?:maal|samaan|saman|stock|items?|goods|cheez\w*)?\s*(?:kam|low|short|less)(?:\s+(?:hai|hain|pad\s+raha|ho\s+(?:gaya|raha)))?"):
+        return "Which items are running low?"
+    if full(r"(?:has|have|did)\s+(?:any\s?(?:one|body)|any\s+customers?)\s+(?:paid|pay|given|give)(?:\s+(?:me|us|money))?(?:\s+.*)?") and (w := _when(t)):
+        return f"Who paid me {_in(w[0])}?"
+    if full(r"(?:aaj|today)\s+(?:kitna|kitne|how\s+much)?\s*(?:cash|paisa|paise|nakad)\s+(?:aaya|aaye|came|hua)(?:\s+(?:gall?[ae]|counter)\s*(?:me|mein)?)?|(?:gall?[ae]|counter)\s+(?:me|mein)\s+(?:aaj\s+)?kitna\s+(?:cash|paisa|paise)?\s*(?:aaya|hai)?"):
+        return "How much did I sell today?"
+    if full(r"(?:sab\s?a?se\s+)?(?:bada|bade|bara|badaa)\s+(?:grahak|customer|kharidd?aar)\s*(?:kaun)?(?:\s+hai)?|(?:which|what)\s+(?:party|customer|person|grahak)\s+(?:bought|buys|took|takes)\s+(?:the\s+)?most(?:\s+.*)?|(?:sab\s?a?se\s+)(?:bada|zyada)\s+kharcha?\s*(?:kaun\s?sa)?(?:\s+(?:tha|hai))?"):
+        return "Which customer bought the most?"
     if (m := full(r"(?:how'?s|how\s+is)\s+(?:the\s+|my\s+)?(?:business|shop|dukaa?n)(?:\s+(?:doing|going))?|(?:dhandha|dukaa?n|business)\s+kais[ai]\s+(?:chal\s+raha|chal\s+rahi|hai)")):
         return "How much did I sell this month?"
 
@@ -165,6 +252,10 @@ def same_as(text: str, history: list[dict], book) -> str:
     if (w := _when(t)) and not re.search(r"\d{3,}", t):
         rest = re.sub(r"\b(?:in|on|for|of|the|my|ka|ki|ke|mein|me|kitna|kitni|hua|hui|tha|thi|hai|total|how\s+much|was|is|paid|any)\b|[?.!]", " ", w[1], flags=I).strip()
         rest = re.sub(r"\s+", " ", rest)
+        if re.fullmatch(r"(?:counter|galla|cash\s+counter)?\s*(?:sales?|bikri)|counter", rest, I) and re.search(r"counter|galla", rest, I):
+            return f"How much did I sell {_in(w[0])}?"
+        if re.fullmatch(r"(?:money\s+)?(?:given|paid|sent|payments?(?:\s+made)?)?\s*(?:to\s+)?suppliers?\s*(?:ko)?\s*(?:paid|diy[ae]|payments?)?", rest, I) and re.search(r"\b(?:given|paid|sent|payments?|diy[ae])\b", t, I):
+            return f"How much did I pay suppliers {_in(w[0])}?"
         if re.fullmatch(r"(?:kharch\w*|expenses?|kharach)", rest, I):
             return f"How much were my expenses {_in(w[0])}?"
         if re.fullmatch(r"(?:salar(?:y|ies)|rent|kiraya|electricity|bijli|petrol|transport|internet|tea)", rest, I) and not re.search(r"\d", w[1]):
@@ -195,9 +286,13 @@ def same_as(text: str, history: list[dict], book) -> str:
             if t[a:a + n].lower() == p.name[:n].lower() and (n == len(p.name) or n >= b - a) and not re.match(r"\w", t[a + n:]):
                 b = max(b, a + n)
                 break
-        around = re.sub(r"\s+", " ", f"{t[:a]} {{P}} {t[b:]}").strip()
+        around = re.sub(r"\s+", " ", f"{t[:a]} {{P}} {t[b:]}").strip().replace("’", "'").replace("{P} 's", "{P}'s")
         end = r"(?:\s+(?:abhi|now|ji|bhai|hai|please))*\s*[?.!]*"
         owed = f"How much does {p.name} owe me?" if p.kind == "customer" else f"How much do I owe {p.name}?"
+        if re.fullmatch(r"(?:show\s+|open\s+|see\s+)?(?:me\s+)?\{P\}(?:'s|\s+ka|\s+ki)?\s+(?:account|khata|ledger|hisaab)" + end, around, I) or re.fullmatch(r"how\s+much\s+(?:money\s+)?(?:does\s+|do\s+|should\s+|must\s+)?\{P\}\s+(?:has|have|needs?|is)?\s*(?:still\s+)?(?:to\s+)?(?:give|pay|return|owe)(?:\s+(?:me|back))?" + end, around, I):
+            return owed
+        if re.match(r"(?:if|agar)\b", around, I) and reading_numbers(around) and re.search(r"\b(?:left|bach\w*|baaki|baki|remain\w*|pending|balance|due)\b", around, I):
+            return owed                                    # what they owe now is a fact; the "if" is left to the owner
         if re.fullmatch(r"(?:aur\s+|and\s+|what\s+about\s+)?\{P\}\s*(?:ji\s+|bhai\s+)?" + _OWED + end, around, I) or re.fullmatch(_LATE.replace("{P}", r"\{P\}") + end, around, I) \
                 or re.fullmatch(r"(?:has\s+)?\{P\}\s+(?:cleared?|settled?)(?:\s+(?:his|her|their|all)?\s*(?:dues|balance|account|khata))?\s*\?", around, I):
             return owed

@@ -60,7 +60,7 @@ def ask(monkeypatch):
     ("How much did I sell to Raju in December?", "couldn't find anyone called “Raju”"),
     ("How much did I pay suppliers last month?", "Paid to suppliers in December 2026: **₹2,500.00**"),
     ("How much did I spend on rent in December?", "Rent in December 2026: **₹14,000.00**"),
-    ("What were my expenses in November?", "Nothing is recorded in your book in November 2026."),
+    ("What were my expenses in November?", "No sales or expenses are recorded in your book in November 2026."),
     ("How much did I sell in March 2027?", "still to come"),
     ("How much did I sell on 31 Feb?", "date doesn't exist"),
 ])

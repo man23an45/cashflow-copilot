@@ -203,6 +203,8 @@ def answer(provider, book, question: str, typed: str, unknown, items_in, run, ca
         calls.pop()
         if not bank or (found.span and found.span.start > provider.tools.store.transactions[-1].date):
             return say(f"No {cat.lower()} expense is recorded in your book {when(out['period']) if 'period' in out and found.span else 'so far'}.")
+    if re.search(r"\bbank\b|\bcash\b", rest, I) and re.search(r"\bbalance\b", rest, I) and bank and found.span and found.span.end >= provider.tools.store.transactions[-1].date:
+        return provider._cash(calls)                        # the latest one there is; the answer names its date
     if re.search(r"\bbalance\b", rest, I) and not people.parties and (found.span or re.search(r"\bopening\b|\bend\s+of\b", rest, I)):
         return say("I can only show your latest bank balance, not a past one. Ask **How much cash do I have?**", False)
     if re.search(r"\b(?:summary|report)\b|\bhow\s+(?:did|was|is)\b.*\b(?:go|going|day|business|shop|dukaan)\b|\bhisaa?b\b", typed, I) and not people.parties and not (sold or spent or paid or bought) \
@@ -212,8 +214,8 @@ def answer(provider, book, question: str, typed: str, unknown, items_in, run, ca
     if not items and not people.parties and re.search(r"\bpurchases?\b|\bwhat\s+(?:did|have)\s+(?:i|we)\s+(?:buy|bought)\b", rest, I) and not spent:
         return say(found.problem, False) if found.problem else say(RANK_NO, False) if RANKS.search(rest) else _bought(run, calls, [], None, found.args())
     everyone = {"start_date": (first or today()).isoformat(), "end_date": today().isoformat()}
-    if items and not people.parties and not found.problem and (m := re.search(r"\b(?:who|which\s+(?:customers?|suppliers?)|kisne|kis\s?ne|kaun)\b.*?\b(bought|buys?|took|takes|liya|kharida|suppl\w+|sells?\s+(?:me|us)|gives?|deliver\w*|deta|dete|lata|from)\b", rest, I)):
-        return _by_person(run, calls, "sold" if re.match(r"bought|buy|took|take|liya|kharid", m[1], I) else "received", items, found.args(), everyone)
+    if items and not people.parties and not found.problem and (m := re.search(r"\b(?:who|which\s+(?:customers?|suppliers?)|kisne|kis\s?ne|kaun)\b.*?\b(bought|buys?|took|takes|purchased|liya|li|kharid\w*|suppl\w+|sells?\s+(?:me|us)|gives?|deliver\w*|deta|dete|lata|from)\b", rest, I)):
+        return _by_person(run, calls, "sold" if re.match(r"bought|buy|took|take|purchased|li|kharid", m[1], I) else "received", items, found.args(), everyone)
     subject = sold or spent or paid or bought or profit or owes or overdue
     if not subject:
         if people.parties and not items and not re.search(r"\b(?:stock|entr(?:y|ies))\b", rest, I) and _ASKS.search(typed) and len(typed.split()) > 1:
@@ -247,7 +249,7 @@ def answer(provider, book, question: str, typed: str, unknown, items_in, run, ca
     if overdue and not one:
         return _overdue(run, calls, suppliers=bool(MY_SUPPLIERS.search(rest) or re.search(r"\bbills?\b|\bi\s+have\b", rest, I)), rest=rest)
     if (owes or overdue) and not paid and not (sold or bought or spent):
-        if not one and LIMITS.search(rest) or re.search(r"\bexcept\b|\bexcluding\b", rest, I) or not one and re.search(r"\b(?:oldest|older|biggest|most|how\s+many|when)\b", rest, I) or span and not one:
+        if not one and LIMITS.search(rest) or re.search(r"\bexcept\b|\bexcluding\b", rest, I) or not one and re.search(r"\b(?:oldest|older|biggest|most|how\s+many|when|top)\b", rest, I) or span and not one:
             limited = _limited(run, calls, rest)
             return limited or say(LIMIT_NO, False)
         if len(people.parties) > 1:
@@ -425,7 +427,7 @@ def _overdue(run, calls, suppliers: bool, rest: str) -> Reply:
 def _limited(run, calls, rest: str) -> Reply | None:
     """"Who owes me more than 30000", "who owes the most": the same list, cut by a rule that was actually said."""
     suppliers = bool(MY_SUPPLIERS.search(rest))
-    nums = reading.numbers_in(rest)
+    nums = reading.numbers_in(re.sub(r"\btop\s+\d+", " ", rest, flags=I))
     over = re.search(r"\b(?:more\s+than|over|above|at\s+least)\b", rest, I)
     under = re.search(r"\b(?:less\s+than|below|under)\b", rest, I)
     most = re.search(r"\b(?:most|biggest|highest)\b", rest, I)
@@ -445,7 +447,7 @@ def _limited(run, calls, rest: str) -> Reply | None:
         by[r["party"]] = by.get(r["party"], Decimal(0)) + Decimal(r["outstanding"]["value"])
     rows = sorted(by.items(), key=lambda kv: -kv[1])
     if most:
-        rows = rows[:1]
+        rows = rows[:int(n[1]) if (n := re.search(r"\btop\s+(\d{1,2})\b", rest, I)) else 1]
     elif over:
         rows = [r for r in rows if r[1] > nums[0]]
     else:

@@ -43,8 +43,8 @@ OUT_OF_SCOPE = re.compile(
     r"\b(legal|lawyer|advocate|court|sue|lawsuit|notice|contract|agreement|police)\b|"
     r"\b(should|can|shall|could) (i|we)\b.{0,25}\b(take|get|apply for|borrow)\b.{0,12}\bloans?\b|"
     r"\b(invest\w*|stock market|shares?|sensex|nifty|mutual funds?|crypto|bitcoin|gold rate|fd rates?)\b|"
-    r"\b(joke|weather|news|cricket|ipl|movie|film|song|poem|recipe|horoscope|girlfriend|boyfriend)\b|"
-    r"\b(who (made|built|created) you|are you (human|real|chatgpt|an ai))\b",
+    r"\b(joke|weather|mausam|baa?rish|rain(?:ing)?|news|cricket|ipl|movie|film|song|poem|recipe|horoscope|girlfriend|boyfriend)\b|"
+    r"\b(who (made|built|created) you|are you (?:a |an )?(?:human|real|chatgpt|ai|robot|bot|computer|machine|person)[\w ]*)\b",
     re.IGNORECASE,
 )
 GREETING = re.compile(r"^\s*(hi|hello|hey|namaste|namaskar|good (morning|afternoon|evening)|hii+)\b[\s!.?]*$",

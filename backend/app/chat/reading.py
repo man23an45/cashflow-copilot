@@ -175,7 +175,7 @@ _QUESTION = re.compile(r"\?\s*$|^\s*(?:kya|has|did|does|do(?=\s+(?:i|we|you|they
                        r"\b(?:check|tell\s+me|see|confirm|verify|know|find\s+out)\s+(?:if|whether)\b|\b(?:right|correct|na|sahi)\s*[?]*\s*$|^\s*agar\b", re.IGNORECASE)
 _NEGATIVE = re.compile(r"\b(?:not|nahi|nahin|nahee|nahee?n|nahii|nhi|nhin|nai|never|didnt|dint|hasnt|havent|dont|wont|cant|cannot|couldnt|wouldnt|isnt|wasnt|arent|"
                        r"refus\w*|unable|fail(?:ed|s)?|bounce[ds]?|declined|rejected|denied|denies|forgot|cancell?ed|called\s+off|maaf|waived|"
-                       r"took\s+(?:it|them)\s+back|no\s+(?:payment|sale|sales)|without\s+paying|in\s+vain)\b|n['’]t\b|"
+                       r"mana\s+(?:kar\s*(?:di\w*|do)|kiya)|inkaar|took\s+(?:it|them)\s+back|no\s+(?:payment|sale|sales)|without\s+paying|in\s+vain)\b|n['’]t\b|"
                        r"\b(?:ni|na|mat)\s+(?:diya|di|diye|aaya|aayi|aaye|liya|li|kiya|hua|hui|bhara|becha|bika|mila|mile)\b", re.IGNORECASE)
 _PLAN = re.compile(r"\b(?:will|going to|gonna|need to|needs to|have to|has to|want to|wants to|wanted to|must|plan to|planning|promised|promises|promise|expect\w*|remind\w*|"
                    r"yet to|about to|trying to|tried to|almost|nearly|supposed to|agreed to|intends?|might|(?<!\d )(?<!\d)(?<!\dst )(?<!\dnd )(?<!\drd )(?<!\dth )(?<!in )(?<!of )(?<!since )may(?!\s+(?:\d{1,2}|20\d\d)(?:st|nd|rd|th)?\b)|maybe|perhaps|possibly|probably|shayad|i think|i guess|"
@@ -184,7 +184,7 @@ _PLAN = re.compile(r"\b(?:will|going to|gonna|need to|needs to|have to|has to|wa
                    r"every\s+(?:day|week|month)|monthly|every time|"
                    r"[dl]eg[ai]|[dl]enge|(?!omega\b)\w{2,}(?:[uo]+ng[ai]|enge|aega|aegi|yega|yegi|ega|egi)|hog[aei]|honge|hote?\s+to|hoti\s+to|hota\s+to|"
                    r"(?:karna|karni|karne|dena|deni|dene|lena|leni|lene|bharna|bharni|bhejna|bhejni|aana|aani|aane|jaana|jana|hona|honi|kharidna|bechna|mangwana)\s+(?:hai|hain|padega|padegi|padta|chahiye|baaki|baki|tha|thi)|"
-                   r"chahiye|bhar\s+(?:do|dena|dijiye)|bharwa\s+do|hone\s+wal[aei]|jaane\s+wal[aei]|yaad dila\w*)\b", re.IGNORECASE)
+                   r"chahiye|bhar\s+(?:do|dena|dijiye)|bharwa\s+do|hone\s+wal[aei]|jaane\s+wal[aei]|yaad dila\w*|maa?ng(?:e|a|i|rahe|raha|te|ta)?\s+(?:the|tha|thi|rah[aei]|hain?)|wants?)\b", re.IGNORECASE)
 _UNPAID = re.compile(r"\b(?:due|pending|unpaid|dena hai|deni hai|bharna hai|baki hai|baaki hai|aaya|aayi|aa gaya|aa gayi|"
                      r"has come|came)\b", re.IGNORECASE)
 _PAID = re.compile(r"\b(?:paid|pay kiya|gave|spent|diya|diye|dia|de di|di|bhara|bhar diya|kiya|laga|lage|kharch\w*)\b", re.IGNORECASE)

@@ -15,7 +15,7 @@ from typing import Any
 from app.chat.agent import Provider, Reply
 from app.clock import today as _today
 
-_THANKS = re.compile(r"\s*(?:ok(?:ay)?[\s,]+)?(?:many\s+)?(?:thanks?(?:\s+(?:you|a\s+lot|so\s+much|bhai|ji))*|thank\s*u|thx|ty|shukriya|dhanyavaad|dhanyawad|bye|good\s*night|alvida)[\s!.]*(?:ji|bhai)?[\s!.]*$", re.IGNORECASE)
+_THANKS = re.compile(r"\s*(?:ok(?:ay)?[\s,]+)?(?:many\s+)?(?:thanks?(?:\s+(?:you|a\s+lot|so\s+much|bhai|ji|boss|sir|dear|yaar|friend))*|thank\s*u|thx|ty|shukriya|dhanyavaad|dhanyawad|bye|good\s*night|alvida)[\s!.]*(?:ji|bhai)?[\s!.]*$", re.IGNORECASE)
 _FINE = re.compile(r"\s*(?:ok(?:ay)?|k|hmm+|accha|achha|acha|theek(?:\s+hai)?|thik(?:\s+hai)?|great|nice|good|fine|sahi(?:\s+hai)?|badhiya|cool|got\s+it|samajh\s+gaya)[\s!.]*(?:ji|bhai)?[\s!.]*$", re.IGNORECASE)
 _YES = re.compile(r"\s*(?:(?:yes|ha+n|ji|ok(?:ay)?)[\s,]+){0,2}(?:yes|yeah|yep|y|ha+n|ji(?:\s+ha+n)?|haan?\s+ji|sure|confirm(?:\s+(?:it|karo|kar\s+do))?|save(?:\s+(?:it|karo|kar\s+do|please))?|do\s+it|go\s+ahead|kar\s+do|correct|right)[\s!.]*$", re.IGNORECASE)
 
@@ -36,6 +36,10 @@ def _small_talk(said: str, history: list[dict[str, str]]) -> str | None:
 # a question about the shop's own people and goods is never answered with the bank statement's totals
 _SHOP_WORDS = re.compile(r"\b(?:customers?|suppliers?|suppl(?:y|ied)|who\s+supplies|returns?|returned|items?|goods|purchases?|in\s+total|entries|last\s+(?:sale|entry))\b", re.IGNORECASE)
 _BANK_WORDS = re.compile(r"\b(?:bank|statement|account|cash\s?flow|balance|transactions?|money\s+(?:in|out|came|went)|forecast|what\s+if|if|spen[dt]|pay\s+late|late|paid\s+me)\b", re.IGNORECASE)
+# with a shop's book open, the bank statement answers only when money in the bank is what was asked about
+_MONEY_QUESTION = re.compile(r"\b(?:bank|statement|accounts?|cash|cash\s?flow|balance|transactions?|money|paisa|paise|forecast|predict\w*|projection|what\s+if|agar|if|afford|spen[dt]|spending|expenses?|kharch\w*|summary|overall|income|inflows?|outflows?|receipts?|received|paid|pay|payments?|recurring|regular|"
+                             r"subscriptions?|emi|loan|rent|salar\w*|wages?|gst|tax\w*|tds|refunds?|interest|charges|fees|utilit\w*|electric\w*|internet|broadband|phone|travel|fuel|petrol|uber|software|marketing|ads?|food|meals?|office|amazon|atm|fixed|monthly\s+(?:bill|cost|payment)|net|profit|biggest|largest|low|short|"
+                             r"how\s+(?:did|was|were|is)\b(?=.*\b(?:i|we|go|going|january|february|march|april|may|june|july|august|september|october|november|december|month|quarter|year|week|business)\b)|came\s+in|kaisa\s+raha|delay\w*|late|skip|next\s+\d+\s+days)\b", re.IGNORECASE)
 NOT_BANK = ("I didn't understand that one, so I haven't guessed. Try **Who owes me money?**, **How much did I sell last month?**, **What did I buy in December?** "
             "or **How much sugar is left?**")
 MONTHS = {m.lower(): i for i, m in enumerate(calendar.month_name) if m}
@@ -199,6 +203,8 @@ class RulesProvider(Provider):
         cov = self.tools.get_data_coverage()
         if book is not None and (r := self._about_the_book(shield, q, calls)) is not None:
             return r
+        if book is not None and not _MONEY_QUESTION.search(q):
+            return Reply(ledger_help(book) if not re.search(r"\?|\b(?:how|what|who|which|when|did|kitn\w*|kaun|kya|kab)\b", q, re.IGNORECASE) else NOT_BANK, calls, confident=False)
         if book is not None and _SHOP_WORDS.search(q) and not _BANK_WORDS.search(q):
             return Reply(NOT_BANK, calls, confident=False)
         if not cov["loaded"]:
@@ -243,23 +249,25 @@ class RulesProvider(Provider):
                              "or **What were my biggest expenses?**", calls, confident=False)
             if re.search(r"summary|overall|how (did|was|is)|spen[dt]|expenses?|cash ?flow|profit|net|"
                          r"month|week|quarter|year|money (out|go)", t) or start:
+                if book is not None and not re.search(r"\b(?:summary|overall|how|spen[dt]|expenses?|cash|money|bank|net|profit|statement|kaisa|income|came)\b", t):
+                    return Reply(NOT_BANK, calls, confident=False)
                 return self._noted(self._summary(start, end, label, calls))
         except ValueError as exc:
             return Reply(str(exc), calls, confident=False)
-        return Reply(HELP, calls, confident=False)
+        return Reply(ledger_help(book) if book is not None else HELP, calls, confident=False)
 
     def respond_if_confident(self, history: list[dict[str, str]]) -> Reply | None:
         """Hybrid mode: an instant free answer if this question is clearly one free mode
         handles well; None means "send it to the AI"."""
         from app.chat.hinglish import normalise
         last = history[-1]["content"].strip()
-        from app.chat.phrases import refuse, whole
+        from app.chat.phrases import latin, refuse, whole
         book = self.tools.store.book
         said = whole(history, book)
         if book is not None and refuse(last, history, book):
             return self.respond(history)
         q = normalise(said)
-        if not is_simple(q, has_history=len(history) > 1 and said == last):      # a follow-up we could complete stands on its own
+        if not is_simple(q, has_history=len(history) > 1 and said == latin(last, book)):      # a follow-up we could complete stands on its own
             return None
         reply = self.respond(history)
         return reply if reply.confident else None

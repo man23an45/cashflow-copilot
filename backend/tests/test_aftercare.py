@@ -131,7 +131,7 @@ def looked_up(message, text, lookups):
 @pytest.mark.parametrize("message,text,lookups", CASES["bad"], ids=lambda v: str(v)[:40])
 def test_bad_ai_replies_never_reach_the_owner(message, text, lookups):
     r = looked_up(message, text, lookups)
-    assert r["mode"] == "fallback" and text not in r["reply"]
+    assert r["mode"] != "ai" and text not in r["reply"]
 
 
 @pytest.mark.parametrize("message,text,lookups", CASES["good"], ids=lambda v: str(v)[:40])

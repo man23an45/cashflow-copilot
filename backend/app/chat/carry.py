@@ -18,12 +18,6 @@ _TOTAL = re.compile(r"^\s*(?:₹?\s*[\d,.]+\s*)?(?:the\s+)?(?:total|poora(?:\s+t
 _MAKE_IT = re.compile(rf"^\s*(?:no|nahi|nahin|sorry|galti|oops)?[\s,.]*(?:make\s+it|change\s+(?:it\s+)?to|it\s+was|it's|i\s+mean|kar\s+do|matlab)?\s*(\d+(?:\.\d+)?)\s*({reading.UNIT}|bori|peti|katta)?\s*(?:kar\s+do|karo|tha|the|thi)?\s*[.!]*\s*$", I)
 
 
-def corrects_open_slip(history: list[dict], book) -> bool:
-    """"No, make it 3" after a slip: the new slip takes the old one's place, so both can't be confirmed."""
-    bot = next((h["content"] for h in reversed(history[:-1]) if h["role"] == "assistant"), "")
-    return "Confirm" in bot and bool(_MAKE_IT.match(history[-1]["content"])) and complete(history, book) != history[-1]["content"].strip()
-
-
 def complete(history: list[dict], book, deep: int = 3) -> str:
     """The last message, with what it leans on filled in."""
     said = history[-1]["content"].strip()
@@ -82,7 +76,7 @@ def complete(history: list[dict], book, deep: int = 3) -> str:
     if (m := _ABOUT.match(said)) and len(m[1].split()) <= 4 and reading.event_kind(before, before) in ("question", "happened") and not (reading.numbers_in(before) and "?" not in before and not re.match(r"\s*(?:how|what|which|who|show|sales|expenses)", before, I)):
         new = m[1]
         found = periods.find(new)
-        if found.span and not re.sub(r"[\s?.,]|\b(?:in|on|the|for)\b", "", found.rest):
+        if found.span and not re.sub(r"[\s?.,]|\b(?:in|on|the|for|me|mein|ka|ki|ke|ko)\b", "", found.rest):
             old = periods.find(before)
             base = old.rest if old.span else before
             return re.sub(r"\s*\?\s*$", "", re.sub(r"\s{2,}", " ", base)).strip() + f" {'' if re.match(r'last|this|yesterday|today|since|from|on', new, I) else 'in '}{new}?"

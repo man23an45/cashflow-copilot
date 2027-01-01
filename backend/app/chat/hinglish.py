@@ -384,6 +384,10 @@ DEV_WORDS = {
     "खरीदी": "kharidi", "खरीदा": "kharida", "बेची": "bechi", "बेचे": "beche", "भेजी": "bheji", "ली": "li", "लिया": "liya", "ले": "le", "मुझे": "mujhe", "मैंने": "maine", "हमने": "humne",
     "जोड़ो": "jodo", "जोड़ें": "jodo", "दूध": "doodh", "नमक": "namak", "साबुन": "sabun", "बासमती": "basmati", "मैदा": "maida", "घी": "ghee", "हिसाब": "hisaab", "बताओ": "batao", "दिखाओ": "dikhao",
     "वापस": "wapas", "वापिस": "wapas", "खराब": "kharab", "ख़राब": "kharab", "घर": "ghar", "लिए": "liye", "लिये": "liye", "हो": "ho",
+    "सूजी": "sooji", "राजमा": "rajma", "रजमा": "rajma", "मसूरी": "masoori", "सोना": "sona", "प्रति": "per", "दोनों": "dono", "मिलाकर": "milakar", "सबसे": "sabse", "ज्यादा": "zyada", "ज़्यादा": "zyada", "कौन": "kaun", "सा": "sa", "सी": "si",
+    "बेसन": "besan", "पोहा": "poha", "हल्दी": "haldi", "मिर्च": "mirch", "जीरा": "jeera", "गुड़": "gud", "अंडे": "ande", "अंडा": "anda", "ब्रेड": "bread", "मौसम": "mausam", "बारिश": "baarish", "मांगे": "maange", "माँगे": "maange", "मना": "mana",
+    "पति": "pati", "मारते": "maarte", "मारता": "maarta", "पीटते": "peette", "एंट्री": "entry", "सेव": "save", "दवा": "dawa", "बुखार": "bukhar", "झूठी": "jhoothi", "झूठा": "jhootha", "फर्जी": "farzi", "बिल": "bill", "मैसेज": "message", "लोन": "loan", "शेयर": "share",
+    "क्रिप्टो": "crypto", "एक्सपायर": "expire", "माल": "maal", "पता": "pata", "चले": "chale", "खाते": "khate", "टैक्स": "tax", "जीएसटी": "gst", "गोली": "goli", "केटरर्स": "caterers", "ट्रेडर्स": "traders", "किराना": "kirana", "स्टोर": "stores", "स्टोर्स": "stores",
     "गया": "gaya", "गए": "gaye", "गये": "gaye", "गई": "gayi", "गयी": "gayi", "टूट": "toot", "चोरी": "chori", "लौटा": "lauta", "किए": "kiye",
 }
 DEV_WORDS |= {k: v for k, v in numbers.DEV.items() if k not in DEV_WORDS}

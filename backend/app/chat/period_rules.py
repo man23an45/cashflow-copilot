@@ -128,7 +128,7 @@ def _shop_total(book, original: str, span: dict, sold: bool, spent: bool, run, h
     if not any(n.values()):
         if at in ("today", "yesterday", "this week", "this month"):
             return Reply(f"Nothing recorded {at} yet. Record a sale like **Sold ₹4,500 cash** or an expense like **Paid ₹2,000 electricity bill**.", calls)
-        return Reply(f"Nothing is recorded in your book {at}.", calls)
+        return Reply(f"No sales or expenses are recorded in your book {at}.", calls)
     lines = []
     if sold:
         lines.append(f"Sales {at}: **{out['sales_total']['display']}**")

@@ -115,6 +115,25 @@ def _total_under(obj: Any, keys: tuple[str, ...]) -> set[Decimal]:
     return got
 
 
+_MONTH = {m: n for n, m in enumerate("jan feb mar apr may jun jul aug sep oct nov dec".split(), 1)}
+_DAY_MONTH = re.compile(r"\b(\d{1,2})(?:st|nd|rd|th)?\s+(jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b", re.IGNORECASE)
+
+
+def _today():
+    from app.clock import today
+    return today()
+
+
+def _rows(obj: Any) -> Iterable[dict]:
+    if isinstance(obj, dict):
+        yield obj
+        for v in obj.values():
+            yield from _rows(v)
+    elif isinstance(obj, list):
+        for v in obj:
+            yield from _rows(v)
+
+
 def mixed_up(reply: str, tool_calls: list[dict[str, Any]], names: Iterable[str] = ()) -> str | None:
     """A true figure on the wrong name, the wrong way round, or a "none" that isn't so. Why, or None."""
     outs = [c.get("output", {}) for c in tool_calls]
@@ -132,6 +151,7 @@ def mixed_up(reply: str, tool_calls: list[dict[str, Any]], names: Iterable[str] 
         if sum(1 for x in facts if x.split()[-1] == last) == 1 and len(last) > 2:
             called.setdefault(last, n)
     everything = {f for v in facts.values() for f in v}
+    low_list = next(({str(r.get("item", "")).lower() for r in _rows(c.get("output", {})) if "item" in r} for c in tool_calls if c.get("name") == "get_low_stock"), None)
     for line in re.split(r"(?<=[.!?])\s+|\n|;|,\s|\s+(?:and|aur|while|but)\s+", text):
         low = line.lower()
         here = {called[w] for w in sorted(called, key=len, reverse=True) if re.search(rf"(?<!\w){re.escape(w)}(?!\w)", low)}
@@ -149,6 +169,45 @@ def mixed_up(reply: str, tool_calls: list[dict[str, Any]], names: Iterable[str] 
         for said, right, wrong in ((r"\bcustomers?\s+owe\b|\bowes?\s+you\b", ours, theirs), (r"\b(?:you|u)\s+owe\b", theirs, ours)):
             if right and re.search(said, low) and not here and money and any(any(abs(f - k) <= 1 for k in wrong) and not any(abs(f - k) <= 1 for k in right) for f in money):
                 return "a total the wrong way round"
+        if low_list is not None and re.search(r"\brunning\s+low\b|\bis\s+low\b|\bneeds?\s+(?:a\s+)?reorder", low) and not re.search(r"\bnot\b|n't\b", low) and \
+                any(len(n) < 40 and re.search(rf"(?<!\w){re.escape(n.lower())}(?!\w)", low) and n.lower() not in low_list for n in names):
+            return "said an item is low when it isn't"
+        who = next(iter(here)) if len(here) == 1 else ""
+        bills = {str(r.get("party", "")).lower() for o in outs for r in (o.get("unpaid_purchase_bills") or []) if isinstance(r, dict)} | {str(o.get("party", "")).lower() for o in outs if "you_owe" in o}
+        dues = {str(r.get("party", "")).lower() for o in outs for k in ("unpaid_sales_invoices", "follow_ups") for r in (o.get(k) or []) if isinstance(r, dict)} | {str(o.get("party", "")).lower() for o in outs if "owes_you" in o}
+        if who and (who in bills and who not in dues and re.search(r"\bowes?\s+you\b", low) or who in dues and who not in bills and re.search(r"\byou\s+owe\b", low)):
+            return "who owes whom, the wrong way round"
+        rows = {str(r["item"]).lower(): r for o in outs for r in _rows(o) if "item" in r and ("below_reorder_level" in r or "short_by" in r)}
+        if who in rows:
+            short = bool(rows[who].get("below_reorder_level", "short_by" in rows[who]))
+            if re.search(r"\b(?:running\s+low|is\s+low|below\s+(?:the\s+|its\s+)?reorder|kam\s+hai)\b", low) and not re.search(r"\bnot\b|\bnahi\b|n't\b", low) and not short:
+                return "said an item is low when it isn't"
+            if re.search(r"\b(?:is\s+fine|above\s+(?:the\s+|its\s+)?reorder|enough|plenty)\b", low) and not re.search(r"\bnot\b|n't\b", low) and short:
+                return "said an item is fine when it's low"
+        if who and re.search(r"\b(?:the\s+most|most\b|highest|biggest|largest|best\s+sell\w*|sabse\s+(?:zyada|bada))\b", low):
+            group: dict[str, Decimal] = {}
+            for o in outs:
+                for k in ("unpaid_sales_invoices", "unpaid_purchase_bills") if who in dues | bills else ("items",):
+                    for r in (o.get(k) or []) if isinstance(o.get(k), list) else []:
+                        n, v = str(r.get("party") or r.get("item") or "").lower(), next(iter(_numbers(r.get("outstanding", r.get("quantity_sold", r.get("sold", 0))))), Decimal(0)) if isinstance(r, dict) else Decimal(0)
+                        group[n] = group.get(n, Decimal(0)) + v
+            if group.get(who) is not None and group[who] < max(group.values()) and not re.search(r"\b(?:overdue|late|deri|days)\b", low):
+                return "the wrong one called the most"
+    for o in outs:
+        for a, b, said in (("money_in", "money_out", r"money\s+in|came\s+in|received"), ("money_out", "money_in", r"money\s+out|went\s+out|spent")):
+            right, wrong = _total_under(o, (a,)), _total_under(o, (b,))
+            for m in re.finditer(rf"\b(?:{said})\b\W*(?:was\s+|is\s+|of\s+|about\s+)?((?:₹|rs\.?)\s*\d[\d,]*(?:\.\d+)?)|((?:₹|rs\.?)\s*\d[\d,]*(?:\.\d+)?)\s+(?:{said})\b", text, re.IGNORECASE):
+                f = next((v for v, _ in amounts_in(m[1] or m[2])), None)
+                if f is not None and right and any(abs(f - k) <= 1 for k in wrong) and not any(abs(f - k) <= 1 for k in right):
+                    return "money in and money out swapped"
+    days = set(re.findall(r"\d{4}-\d\d-\d\d", str(outs)))
+    if days:
+        known = {(int(d[8:]), int(d[5:7])) for d in days} | {(int(m[1]), _MONTH[m[2].lower()]) for m in _DAY_MONTH.finditer(f"{outs} {' '.join(names)}")}
+        plainly = " ".join(x for x in re.split(r"(?<=[.!?])\s+|\n", reply) if not re.search(r"\b(?:if|would|instead|agar)\b", x, re.IGNORECASE))
+        for m in _DAY_MONTH.finditer(re.sub(r"\b([A-Za-z]{3,9})\.?\s+(\d{1,2})(?:st|nd|rd|th)?\b(?!\d)", lambda m: f"{m[2]} {m[1]}" if m[1][:3].lower() in _MONTH else m[0], plainly)):
+            d = (int(m[1]), _MONTH[m[2].lower()])
+            if d not in known and d != (_today().day, _today().month) and d[0] not in (1, 28, 29, 30, 31):      # first and last days name a period
+                return "a date no lookup gave"
     if re.search(r"\b(?:nothing|no\s+items?)\s+(?:is\s+|are\s+)?(?:running\s+)?low\b|\bfully\s+stocked\b", text, re.IGNORECASE) and any(isinstance(o.get(k), list) and o[k] for o in outs for k in ("items", "low_stock") if "reorder" in str(o)) and re.search(r"short_by", str(outs)):
         return "said nothing is low when something is"
     shown = f"{outs} {' '.join(names)}".lower()

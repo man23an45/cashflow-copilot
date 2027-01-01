@@ -480,7 +480,7 @@ RULES: list[tuple[str, Repl]] = [
     (rf"Sales (?P<p>{_PERIODS}): \*\*(?P<a>{A})\*\*", lambda m: f"{_span(m['p'])} ki bikri: **{m['a']}**"),
     (rf"Sales to \*\*(?P<n>.+?)\*\* (?P<p>{_PERIODS}): \*\*(?P<a>{A})\*\*", lambda m: f"{_in(m['p'])} **{m['n']}** ko bikri: **{m['a']}**"),
     (rf"Paid to suppliers (?P<p>{_PERIODS}): \*\*(?P<a>{A})\*\*", lambda m: f"{_in(m['p'])} suppliers ko diye: **{m['a']}**"),
-    (rf"Nothing is recorded in your book (?P<p>{_PERIODS})\.", lambda m: f"{_span(m['p'])} ka aapke khaate mein kuch darj nahi hai."),
+    (rf"No sales or expenses are recorded in your book (?P<p>{_PERIODS})\.", lambda m: f"{_span(m['p'])} ki koi bikri ya kharcha aapke khaate mein darj nahi hai."),
     (r"From entries saved in your book\.", "Ye aapke khaate mein save hui entries se hai."),
     (r"That's still to come, so nothing is recorded for it yet\.", "Wo samay abhi aana baaki hai, isliye abhi kuch darj nahi hai."),
     (rf"\*\*(?P<i>.+?)\*\*: none sold(?: to \*\*(?P<n>.+?)\*\*)? (?P<p>{_PERIODS})\.",

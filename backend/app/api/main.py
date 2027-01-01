@@ -290,6 +290,19 @@ def _setup_problem(exc: Exception) -> str:
     return f"Server error ({type(exc).__name__})."
 
 
+CHANGE_UNREAD = ("I couldn't fit that change in, so the slip above still shows the old details. Please press **Cancel** on it, then tell me the whole entry again, "
+                 "for example **Sold 3 bags of sugar to Sharma at ₹2,100 each**.")
+
+
+def _unread_change(body: ChatIn, out: "ChatOut") -> bool:
+    """"No, it was the other one" after a slip, not understood: the owner must know the slip on screen hasn't changed."""
+    if out.outcome not in ("not_understood", "answered", "out_of_scope") or out.tool_calls or "?" in body.message:
+        return False
+    last = next((t.content for t in reversed(body.history) if t.role == "assistant"), "")
+    return "Nothing is saved until you press Confirm" in last + " " and bool(re.match(
+        r"\s*(?:no|nahi|nahin|नहीं|wrong|galat|ग़?लत|sorry|wait|ruko|actually|change|make\s+it|not\s+\w+)\b(?!\s*(?:thanks?|save|need|problem|issue)\b)", body.message, re.IGNORECASE)) and len(body.message.split()) > 1 and "Cancel" not in out.reply
+
+
 MOST_LINES = 25
 
 
@@ -905,8 +918,10 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
                            said=hidden if hidden != body.message else None)
         out = _usual_answer(body, store)
         if out.pending is not None:
-            from app.chat.carry import corrects_open_slip
+            from app.chat.phrases import corrects_open_slip
             out.replaces = corrects_open_slip([*(t.model_dump() for t in body.history[-MAX_HISTORY:]), {"role": "user", "content": body.message}], store.book)
+        elif _unread_change(body, out):
+            return ChatOut(reply=CHANGE_UNREAD, tool_calls=[], provider="rules", mode="free", outcome="not_understood")
         if out.outcome == "not_understood" and (calm := safety.soothe(body.message, body.lang)):
             return ChatOut(reply=calm.reply, tool_calls=[], provider="rules", mode="free", outcome="not_understood", guard=calm.kind)
         if out.pending is None:
