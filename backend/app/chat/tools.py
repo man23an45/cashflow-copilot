@@ -230,6 +230,16 @@ LEDGER_TOOLS: list[dict[str, Any]] = [
                                                "this_month", "last_month", "this_year", "last_year"]},
          "start_date": {"type": "string", "description": "YYYY-MM-DD, with end_date, instead of period"},
          "end_date": {"type": "string"}}}},
+    {"name": "get_goods_by_person",
+     "description": "Which goods each customer bought (kind sold) or each supplier delivered (kind received) in a period, with quantities and the last date. Optionally one item or one person.",
+     "input_schema": {"type": "object", "properties": {"kind": {"type": "string", "enum": ["sold", "received"]}, "item": {"type": "string"}, "party": {"type": "string"},
+         "period": {"type": "string", "enum": ["today", "yesterday", "this_week", "last_week",
+                                               "this_month", "last_month", "this_year", "last_year"]},
+         "start_date": {"type": "string", "description": "YYYY-MM-DD, with end_date, instead of period"},
+         "end_date": {"type": "string"}}}},
+    {"name": "get_people",
+     "description": "The names of the shop's customers or suppliers.",
+     "input_schema": {"type": "object", "properties": {"kind": {"type": "string", "enum": ["customer", "supplier"]}}}},
     {"name": "get_returns_and_losses",
      "description": "Goods returned by customers, sent back to suppliers, damaged or lost, or taken for home, in a period. Entries in the book only.",
      "input_schema": {"type": "object", "properties": {"kind": {"type": "string", "enum": ["sales_return", "purchase_return", "stock_loss", "own_use"]},
@@ -319,6 +329,8 @@ class ToolRunner:
             "get_supplier_payments": self.get_supplier_payments,
             "get_money_received": self.get_money_received,
             "get_goods_received": self.get_goods_received,
+            "get_goods_by_person": self.get_goods_by_person,
+            "get_people": self.get_people,
             "get_returns_and_losses": self.get_returns_and_losses,
             "get_stock_on": self.get_stock_on,
             "get_invoice": self.get_invoice,
@@ -535,6 +547,19 @@ class ToolRunner:
         b = self._book()
         return L.goods_received(b, L.find_item(b, item).sku if item else "", L.find_party(b, party, "supplier").name if party else "",
                                 **self._days(period, start_date, end_date))
+
+    def get_goods_by_person(self, kind: str = "sold", item: str = "", party: str = "", period: str = "this_month", start_date: str | None = None,
+                            end_date: str | None = None) -> dict[str, Any]:
+        from app.ledger import book as L
+        if kind not in ("sold", "received"):
+            raise ValueError("kind is sold or received")
+        b = self._book()
+        return L.goods_moved(b, kind, L.find_item(b, item).sku if item else "", L.find_party(b, party, "customer" if kind == "sold" else "supplier").name if party else "",
+                             **self._days(period, start_date, end_date))
+
+    def get_people(self, kind: str = "customer") -> dict[str, Any]:
+        b = self._book()
+        return {"kind": kind, "people": [p.name for p in b.parties if p.kind == kind]}
 
     def get_returns_and_losses(self, kind: str, item: str = "", party: str = "", period: str = "this_month", start_date: str | None = None,
                                end_date: str | None = None) -> dict[str, Any]:

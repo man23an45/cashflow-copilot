@@ -226,7 +226,7 @@ def test_a_forecast_is_never_a_promise(chat):
 
 def test_what_if_with_goods_is_not_read_as_money(chat):
     r = chat("What if I sold 5 bags of sugar to Sharma Stores?")
-    assert "₹5.00" not in r["reply"] and "haven't made an entry" in r["reply"] and r["pending"] is None
+    assert "₹5.00" not in r["reply"] and "nothing has been recorded" in r["reply"] and r["pending"] is None
 
 
 def test_contact_details_are_only_what_the_owner_saved(chat):

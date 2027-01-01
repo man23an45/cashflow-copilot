@@ -109,3 +109,31 @@ def test_two_slips_in_one_go_keep_the_first_and_say_so():
 
 def test_broken_characters_from_the_ai_do_not_break_the_answer():
     assert ask("explain my shop to me", "Hello \ud83d there, all is well.")["reply"] == "Hello  there, all is well."
+
+
+CASES = __import__("json").loads((__import__("pathlib").Path(__file__).parent / "ai_reply_cases.json").read_text())
+
+
+def looked_up(message, text, lookups):
+    class Stub(Provider):
+        name = "stub"
+
+        def respond(self, past):
+            calls = []
+            for name, args in lookups:
+                self._run(name, dict(args), calls)
+            return Reply(text, calls)
+    c = TestClient(create_app(provider_factory=lambda s: Stub(store_tools(s)), hybrid=False))
+    return c.post("/api/chat", json={"message": message, "book": c.get("/api/ledger/sample").json(),
+                                     "statements": [{"name": "s.csv", "text": c.get("/api/sample").json()["text"]}]}).json()
+
+
+@pytest.mark.parametrize("message,text,lookups", CASES["bad"], ids=lambda v: str(v)[:40])
+def test_bad_ai_replies_never_reach_the_owner(message, text, lookups):
+    r = looked_up(message, text, lookups)
+    assert r["mode"] == "fallback" and text not in r["reply"]
+
+
+@pytest.mark.parametrize("message,text,lookups", CASES["good"], ids=lambda v: str(v)[:40])
+def test_good_ai_replies_are_shown(message, text, lookups):
+    assert looked_up(message, text, lookups)["mode"] == "ai"

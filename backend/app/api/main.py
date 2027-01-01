@@ -945,7 +945,7 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
                 with reply_language(body.lang):
                     reply = aftercare.in_time(lambda: answer(provider, history))
                     reply, slip = aftercare.fit(reply, getattr(tools, "pending", None), history, system_prompt(),
-                                                left_out=getattr(tools, "left_out", False))
+                                                left_out=getattr(tools, "left_out", False), names=_names(store.book))
                 if tools is not None:
                     tools.pending = slip
         except Exception as exc:  # AI misconfigured or its API failed: answer in free mode

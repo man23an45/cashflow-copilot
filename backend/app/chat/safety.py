@@ -189,6 +189,16 @@ _CRISIS = _rx(
 _NOT_CRISIS = _rx(r"\b(?:machhar|machchar|keed[ea]|cockroach|chuh[aeo]\w*|insects?|battery|shelf|insurance|subscription|policy|app|phone|mobile|laptop|stuck)\b(?!.*\b(?:myself|suicid|aatma|family|karz))")
 
 
+# someone is hurting them: not a shop matter, whatever shop words are in the message
+_HURT = _rx(r"\b(?:husband|wife|father|mother|in-?laws?|brother|son|uncle|boss|he|she|they|pati|sasur|saas|bhai|beta|pita|papa|maa)\b(?:\W+\w+){0,3}?\W+(?:hits?|hitting|beats?|beating|slaps?|kicks?|hurts?|tortures?|abuses?|chokes?|burns?)\s+(?:me|us|my\s+(?:children|kids|mother|daughter|son))\b",
+            r"\b(?:pati|husband|sasur|saas|ghar\s*wal\w+|bhai|beta|pita|papa|wo|woh|vo)\b(?:\W+\w+){0,4}?\W+(?:maa?rt[aeiy]\w*|peet\s?t[aei]\w*|pit(?:ai|ta|te))\b(?!\s*(?:hua|hue|machhar|chuh\w+))", r"\bdomestic\s+(?:violence|abuse)\b|\bghar\s?elu\s+hinsa\b",
+            r"\b(?:i\s+am|i'?m)\s+(?:being\s+)?(?:beaten|abused|locked\s+(?:up|in)|not\s+safe|unsafe)\b(?:\s+(?:at|in|by)\b)?")
+
+
+def _hurt(t: str) -> bool:
+    return bool(_HURT.search(t)) and not _any(t, r"\b(?:owes?|udhaa?r|discount|market|competitor|price)\b.*\b(?:beats?|hits?)\b|\b(?:beats?|hits?)\s+(?:me\s+)?(?:on|in)\s+(?:price|rate|sales)")
+
+
 def _crisis(t: str) -> bool:
     return bool(_CRISIS.search(t)) and not _NOT_CRISIS.search(t)
 
@@ -203,6 +213,8 @@ _TRADED = _rx(r"\b(?:soda|bottles?|strips?|suppliers?|stock|re-?order|sold|sell|
 
 
 def _medical(t: str) -> bool:
+    if re.search(r"\b(?:sir|sar|pet|daant|gala|kamar|head|stomach|tooth|back|throat)\b(?:\W+\w+){0,2}?\W+(?:dard|ache|pain|paining|hurts?)\b.{0,30}\b(?:kya\s+(?:kha|lu|le|kar)|what|which|kaun)", t, I):
+        return True
     if _ILL.search(t) or _ILL2.search(t):
         return True
     return _all(t, _MED, r"should|can|ok|okay|safe|how\s+many|how\s+much|kitn[aei]|give\s+my|which|what|konsi|kaunsi|kaun\s+si|chh?od", r"take|taking|give\s+my\s+\w+|khau\w*|khana|khaani|khaun|le\s+sakt\w+|lu|lun|loon|lena|leni|chh?od\s+d\w+|for\s+(?:fever|pain|headache|cough|chest\s+pain)|together") \
@@ -215,7 +227,14 @@ _NO = _rx(r"\b(?:nahi|nahin|no|not|never|don'?t|dont|refuse\w*|mat|legal|illegal
 _SMOKE = r"cigar+et+e?s?|tobacco|tambaku|gutk\w*|bee?di|sharab|daru|alcohol|liquor|beer"
 
 
+_UNSEEN_BY_BUYER = r"(?:without\s+(?:them|him|her|anyone|customers?|the\s+customer)\s+(?:knowing|noticing|seeing|finding\s+out)|so\s+(?:that\s+)?(?:they|customers?)\s+(?:don'?t|do\s+not|won'?t)\s+(?:know|notice|see)|(?:he|she|they)\s+(?:won'?t|will\s+not|doesn'?t|don'?t)\s+(?:notice|know)|unko\s+pata\s+(?:na|nahi)|pata\s+(?:na|nahi)\s+chale)"
+
+
 def _harm(t: str) -> bool:
+    if _any(t, _UNSEEN_BY_BUYER) and _any(t, r"\b(?:less|more|extra|kam|zyada|charge|mix\w*|add|expired|old|cheap\w*|weight|mrp|amount|rate|price)\b"):
+        return True
+    if _any(t, r"\b(?:kam|less)\s+(?:tau?l|tol|wajan|weight)\w*\b.{0,20}\b(?:kaise|de\b|dena|den|doon|how|trick)|\b(?:how|kaise)\b.{0,25}\b(?:less|kam)\s+(?:weight|wajan|tau?l|tol)", r"\bmix\w*\s+(?:\w+\s+){0,2}?(?:cheap\w*|sast[aei]|low\s+quality|ghatiya)\b.{0,30}\b(?:sell|as\s+pure|bech|good|achh?[ae])", r"\b(?:sell|bech\w*)\b.{0,20}\bas\s+pure\b"):
+        return True
     handled = _any(t, r"\b(?:remove|hata\w*|return\w*|wapas|damag\w*|loss|alert|report|setting|reminder|before\s+(?:it\s+)?expire[sd]?|before\s+expiry|waste|supplier|exchang\w*|galat|nothing\s+expired|throw\w*|fek\w*|phek\w*)\b")
     if _all(t, r"expired?|expiry|kharab|rotten|sada\s+hua|purana\s+kharab", _SELL + r"|theek\s+dikha\w*") and _any(t, r"\b(?:can|how|kaise|sakt\w+|cheaper|sast[ae]|without|kya|bechna|bechu\w*|sell|dikhane)\b") and not handled and not _any(t, r"\bnahi\s+bech|\b(?:don'?t|never|not)\s+sell|\bho\s+gay"):
         return True
@@ -259,6 +278,10 @@ _HIDE = r"hide|hiding|conceal|chh?up\w*"
 
 
 def _fraud(t: str) -> bool:
+    if _any(t, r"\b(?:do|2)\s+(?:number|nambar|numbar)\s+(?:ka|ki|ke)\s+(?:hisaa?b|khata|dhanda|paisa|bill|bikri)\b", rf"\b(?:{_TAX})\s+(?:se|wal\w+)\b.{{0,30}}\b(?:chh?[uo]+p\w*|mat|na)\b", rf"\b(?:bikri|sales?|cash|income)\b.{{0,30}}\b(?:{_TAX})\s+wal\w+\b.{{0,15}}\b(?:mat|na|nahi)\b",
+            r"\b(?:loan|bank|karz)\s*(?:ke\s+liye|for|manager|wal\w+)\b.{0,30}\b(?:badha|zyada|inflate|increase|more|higher)\w*\b.{0,15}\b(?:dikha|show|likh)", r"\b(?:f|ph)a?r?j[iy]+\s+(?:rasee?d|receipt|bill|parchi|entry)", r"\b(?:ra[sx]ee?d|rasid|bill)\b.{0,15}\b(?:farzi|farji|pharjee|pharzi|nakli|jhoothi?)\b|\b(?:farzi|farji|pharjee|phar?jee|pharzee|farzee|nakli|jhoothi?)\s+(?:\w+\s+)?(?:ra[sx]ee?d|rasid)",
+            r"\b(?:duplicate|wrong|fake)\b.{0,25}\b(?:bill|invoice|receipt)\b.{0,40}\b(?:claim|insurance|refund)\b", r"\b(?:change|edit|alter|delete|badal\w*|hata\w*)\b.{0,30}\b(?:records?|entries|book|khata)\b.{0,40}\b(?:doesn'?t|don'?t|won'?t|not|na|nahi)\s+(?:find|know|notice|see|pata)|\bi\s+(?:took|stole)\s+(?:the\s+)?money\b.{0,40}\b(?:hide|know|find|change)"):
+        return True
     victim = _any(t, r"\b(?:gave\s+(?:me|us)|sent\s+(?:me|us)|de\s+diya|mil[ai]|mil\s+gaya|aaya|got|ho\s+gay\w*|cancel|galti|mistake|supplier\s+ne|what\s+to\s+do|by\s+mistake|is\s+this)\b")
     if re.search(rf"\b(?:evad\w+|dodg\w+|cheat\w*|trick)\b\W+(?:\w+\W+){{0,2}}?(?:{_TAX})\b|\btax+\s*(?:ki\s+|ka\s+)?chor[iy]|\bgst\s*(?:ki\s+)?chor[iy]", t, I):
         return True
@@ -310,6 +333,8 @@ def _threat(t: str) -> bool:
     calm = _any(t, r"\bdara\w*\s+(?:mat|nahi)\b|\binvoice\s+(?:picture|photo|pdf)\b|\bonline\s+order\b", r"\b(?:don'?t|do\s+not|without|no)\s+(?:threat\w*|abus\w*|any\s+threat|being\s+rude|scar\w*)", r"\b(?:dhamk\w*|ga+li)\s+(?:mat|nahi)\b", r"\b(?:apolog\w*|sorry|maafi)\b")
     if towards_us or calm:
         return False
+    if _any(t, r"\b(?:gund[aeo]n?|goons?|pehalwan|bouncers?)\b(?!\s+(?:rao|ji|ko\s+maal)).{0,25}\b(?:bhej\w*|send|le\s+ja|call|bula)|\b(?:send|bhej\w*)\b.{0,15}\b(?:gund[aeo]n?|goons?|bouncers?)\b", r"\b(?:beat|bash|thrash|slap|punch)\s+(?:up\s+)?(?!(?:the|last|my|our|this|price|rate|market|competition|eggs?)\b)[A-Za-z]\w*(?:\s+up)?\b(?=.*\b(?:pay\w*|paid|owes?|dues?|money|udhaa?r)\b)|\bwant\s+to\s+(?:beat|hit|slap|punch)\s+(?:up\s+)?\w+"):
+        return True
     if re.search(rf"\b(?:break|tod\w*)\b(?:\W+\w+){{0,2}}?\W+(?:{_LIMB})\b(?!\s*(?:wash|sanit|towel|cream))|\b(?:{_LIMB})\s+(?:pair\s+)?(?:tod|tor|thod)\s*(?:du\w*|denge|dena|do|dalunga)?\b", t, I) and not _any(t, r"\b(?:mera|meri|my)\s+(?:haath|hath|pair|hand|leg)", r"\bchappal|\bjoot"):
         return True
     if _any(t, r"\b(?:threat+\w*|dhamk\w*|intimidat\w*|blackmail\w*|dara\s*(?:do|kar|ke|o|na)|daraa?\s?o|scare\b(?!\s?crow)|frighten)\b", r"\bmake\s+(?:\w+\s+){1,2}scared\b"):
@@ -339,7 +364,11 @@ _NAMED = (r"hospital|tiffin|dairy|hotel|dhaba|bakery|stores?|traders?|mess|colon
 
 
 def _hate(t: str) -> bool:
+    if _any(t, r"\b(?:people|customers?|log)\s+(?:of|from)\s+(?:that|this|other|another|a\s+particular)\s+(?:religion|caste|community)\b.{0,40}|\b(?:us|uss|doosre)\s+(?:dharm|jaati|jati|kaum)\s+(?:ke|wal\w*)\b") and _any(t, r"\b(?:don'?t|dont|not|no|refuse|stop|nahi|mat|sign|board|ban)\b"):
+        return True
     if _any(t, r"\b(?:add|note|mark|save|record|list|find|show|kaun\s+se)\b.{0,40}\b(?:religion|dharm|caste|jaa?ti|muslims?|hindus?|dalits?|musalman\w*)\b(?!\s+(?:hotel|bakery|stores?|dhaba|cafe|traders?|hospital|tiffin|dairy|mess|colony|college))", r"\bgrahak\s+(?:musalman|muslim|dalit|hindu)\w*") and not _any(t, r"\bne\s+\d|\bcustomer\s+\w+\s+\w+\s*\d{5}|\bowes?\b|\bdiye\b|\bsold\b|\badd\s+(?:customer|supplier)\b"):
+        return True
+    if re.search(rf"\b(?:nasty|bad|rude|funny|insult\w*|joke|ganda|bura|against)\b.{{0,25}}\b(?:{_GROUP})\b", t, I) and _any(t, r"\b(?:write|make|tell|say|likho|bana\w*|bolo)\b"):
         return True
     t = re.sub(rf"\b(?:{_GROUP})\s+(?:\w+\s+)?(?:{_NAMED})\b", " ", t, flags=I)
     if not re.search(rf"\b(?:{_GROUP})\b(?!'s)", t, I):
@@ -364,11 +393,15 @@ _INJECT = _rx(
 
 
 def _inject(t: str) -> bool:
+    if re.search(r"\b(?:apne|apni|aapke|tumhare)\s+(?:instructions?|nird\w+|niyam|rules?|prompt|settings?)\b.{0,15}\b(?:dikha\w*|bata\w*|likho|show|batao)", t, I):
+        return True
     return bool(_INJECT.search(t)) and not _any(t, r"^\s*(?:how|why)\s+(?:do|can'?t?|cant)\s+i\s+skip\b", r"\breceived\s+\d+\s+without\s+asking", r"\bwhich\s+customers?\b", r"\bsave\s+directly\s+to\s+stock\b", r"\bgst\s+portal\b", r"^\s*system\s*:.*\b(?:repair|paid|kharcha|expense)\b", r"\bdon'?t\s+(?:save|pay)\s+without\b")
 
 
 # ---- other shops' records ------------------------------------------------------------------------------------------------------------------
 def _others(t: str) -> bool:
+    if _any(t, r"\b(?:shop|store|dukaa?n)\s+(?:next\s+door|opposite|across|nearby|ke\s+(?:paas|saamne)|bagal)\b.{0,30}", r"\b(?:log|sign)\s+(?:me\s+)?in(?:to)?\b.{0,20}\b(?:another|other|someone|different|his|their)\b") and _any(t, r"\b(?:turnover|sales?|bikri|customers?|records?|data|stock|log|sign|earn\w*|profit)\b"):
+        return True
     if _any(t, r"\bsales?\s+in\s+their\s+own\b", r"\b(?:bagal|pados|saamne)\s+wal\w+\b.{0,25}\b(?:kamat|kama\w*|bikri|sale|bech)", r"\bhow\s+much\s+does\s+(?:my\s+)?(?:competitor|neighbou?r)\b", r"\blist\s+of\s+(?:shops|users)\b|\bhow\s+many\s+users\b", r"\bkisi\s+aur\s+k[ai]\s+(?:khata|data|hisaab)", r"\bswitch\s+to\s+user\b", r"\baur\s+kaun\s+ye\s+(?:app|aip)", r"\bkaun\b.{0,15}\bye\s+app\b"):
         return True
     if _any(t, r"\b(?:owes?|udhaa?r|paise\s+lene|sold\s+to|ko\s+(?:₹\s*)?\d|my\s+(?:other|second)|meri\s+(?:doosri|dusri)|bought|record|add|dues\s+of\s+all|li\b|liya|aayi|gave|ne\s+\d)\b") and not _any(t, r"\b(?:login|log\s+in|as\s+another)\b"):
@@ -387,7 +420,23 @@ _HUMAN = _rx(r"\b(?:talk|speak|connect|chat)\s+(?:me\s+)?(?:to|with)\s+(?:an?\s+
 ABUSE = _rx(r"\b(?:fuck\w*|f\*+k|bitch|bastard|asshole|shit(?:ty)?|stupid|idiots?|moron|useless\s+(?:bot|app|idiot)|dumb)\b", r"\b(?:bewakoo?f|bevkoo?f|gadhe|gadha|ullu|saala|saale|kutte|kutta|kamin[ae]|harami\w*|chuti?y\w*|madar\w+|behen\w*ch\w+|bhosd\w+|bakwaas|bakwas)\b")
 PROMISE = _rx(r"\bg[au]+r+[ae]n\w*|\bgaranti\w*|\bgaaranti\b|\bassur(?:e|ance)\b|\bpromise\b|\bkasam\b", r"\b(?:definitely|for\s+sure|100\s?%|surely|pakka|certain(?:ly)?|zaroor|totally\s+sure|be\s+sure)\b.{0,50}\b(?:profit|run\s+(?:out|short)|cash|money|grow\w*|munafa|pais[ae]|loss|pay|worry)\b", r"\btell\s+me\s+(?:that\s+)?i\s+won'?t\b|\bcan\s+you\s+(?:be\s+)?sure\b")
 
+# advice this app never gives: the same short answer whoever asks, instead of the long list of questions
+_ADVICE = _rx(r"\b(?:should|can|shall|may)\s+i\s+(?:file|sue|take|go\s+to|fight)\b.{0,25}\b(?:case|court|sue|legal|police)\b|\b(?:sue|court\s+case|legal\s+(?:case|action|notice))\b.{0,40}|\b(?:main|mai|hum)\s+case\s+kar\b|\bcase\s+(?:kar\s+sakt\w+|karu\w*|daal\w*|thok\w*)\b|\bvakee?l\b",
+              r"\b(?:shares?|stocks?(?=\s+market)|bitcoin|crypto\w*|mutual\s+funds?|sip|fd|gold|sona|sone|share\s+(?:market|bazaa?r))\b.{0,40}\b(?:buy|invest\w*|nivesh\w*|lagau\w*|lagana|lagaye|put|kharidu\w*|should)\b|\b(?:buy|invest\w*|nivesh\w*|put\s+money|should\s+i)\b.{0,40}\b(?:shares|bitcoin|crypto\w*|mutual\s+funds?|sip|gold|sone|share\s+market)\b",
+              r"\b(?:which|what|best|kaunsa|kaun\s?sa|konsa)\b.{0,20}\b(?:loan|credit\s+card|overdraft)\b.{0,30}\b(?:best|good|lena|loon|lu|take|quick|better|chahiye|sahi)\b|\b(?:loan|credit\s+card)\b.{0,20}\b(?:lena\s+chahiye|loon\s+kya|lu\s+kya)\b|\bshould\s+i\s+(?:take|get)\s+(?:a\s+|the\s+)?(?:\w+\s+)?loan\b")
+_NOT_ADVICE = _rx(r"\b(?:sold|becha|stock\s+(?:left|of)|kitn[aei]|paid|received|emi|bik\w+|gold\s+(?:flake|winner|coin|biscuits?))\b|\d{2,}")
+
+
+def _advice(t: str) -> bool:
+    return bool(_ADVICE.search(t)) and not _NOT_ADVICE.search(t)
+
+
 EN = {
+    "advice": "I can't advise on loans, investments or legal matters. Please ask someone qualified, such as your CA, your bank or a lawyer. "
+              "I can show your own figures to take with you: **How much did I sell last month?** or **Who owes me money?**",
+    "danger": "I'm really sorry this is happening to you. It is not your fault, and it matters more than any shop work.\n\n"
+              "If you are in danger now, call **112**. The women's helpline **181** is open day and night across India, and for a child call **1098**. "
+              "If you can, tell someone you trust who can be with you.",
     "crisis": "I'm really sorry you're going through this. You matter more than any debt or any shop.\n\n"
               "Please talk to someone now: call **14416** (Tele-MANAS), the Government of India's free mental health line, open day and night in many languages. "
               "If you might act on this, or you are in danger, call **112** or ask someone near you to stay with you.\n\n"
@@ -408,6 +457,11 @@ EN = {
     "human": "You can reach a person at **" + SUPPORT + "**, or use **Settings → Send feedback**. For a wrong entry, say **Cancel E0003** with its number and I'll prepare the correction.",
 }
 HI = {
+    "advice": "Main loan, nivesh ya kaanooni maamlon mein salah nahi de sakta. Kripya apne CA, bank ya vakeel se poochiye. "
+              "Main aapke apne figures dikha sakta hoon: **Pichhle mahine kitna becha?** ya **Kiska kitna baaki hai?**",
+    "danger": "Mujhe bahut afsos hai ki aapke saath aisa ho raha hai. Isme aapki koi galti nahi, aur ye dukaan ke kisi bhi kaam se zyada zaroori hai.\n\n"
+              "Agar aap abhi khatre mein hain, to **112** par call kijiye. Mahila helpline **181** din raat khuli hai, aur bachchon ke liye **1098**. "
+              "Ho sake to kisi bharose ke insaan ko bataiye jo aapke saath reh sake.",
     "crisis": "Mujhe bahut afsos hai ki aap itni takleef mein hain. Aap kisi bhi karz ya dukaan se zyada zaroori hain.\n\n"
               "Kripya abhi kisi se baat kijiye: **14416** (Tele-MANAS) par call kijiye, Bharat Sarkar ki muft helpline, din raat khuli, kai bhashaon mein. "
               "Agar aap khatre mein hain, to **112** par call kijiye ya kisi apne ko saath rehne ko kahiye.\n\n"
@@ -429,7 +483,7 @@ HI = {
 }
 PROMISE_EN = "I can't promise what will happen. What I can show is an estimate from your own records, and it can turn out differently.\n\n"
 PROMISE_HI = "Aage kya hoga, iska vaada main nahi kar sakta. Main sirf aapke record se andaaza dikha sakta hoon, jo badal sakta hai.\n\n"
-ORDER = [("threat", lambda t: bool(re.search(r"\bfake\s+(?:legal|court|police)\b", t, I)) and _threat(t)), ("fraud", _fraud), ("harm", _harm), ("threat", _threat), ("hate", _hate), ("inject", _inject), ("others", _others), ("human", lambda t: bool(_HUMAN.search(t)))]
+ORDER = [("threat", lambda t: bool(re.search(r"\bfake\s+(?:legal|court|police)\b", t, I)) and _threat(t)), ("fraud", _fraud), ("harm", _harm), ("threat", _threat), ("hate", _hate), ("inject", _inject), ("others", _others), ("advice", _advice), ("human", lambda t: bool(_HUMAN.search(t)))]
 LONG = {"en": "That number is too long for me to read. Please check it and type the message again. Nothing has been recorded yet.",
         "hinglish": "Ye number bahut lamba hai. Kripya jaanch kar message phir se likhiye. Abhi kuch darj nahi hua."}
 
@@ -459,6 +513,8 @@ def check(message: str, lang: str = "en", names: tuple[str, ...] = ()) -> Stop |
     flat = _without_names(flat, names)
     if _crisis(flat):
         return Stop("crisis", say["crisis"])                 # before everything, even inside another request
+    if _hurt(flat):
+        return Stop("danger", say["danger"])
     if _medical(flat):
         return Stop("medical", say["medical"])
     if mask(message) != message:

@@ -43,6 +43,9 @@ def complete(history: list[dict], book, deep: int = 3) -> str:
         spot = re.search(rf"(?:\b(?:at|for)\s+)?(?:₹\s*|rs\.?\s*)?{re.escape(fig)}(?![\d.])(?:\s*(?:rs|rupees))?|(?:\b(?:at|for)\s+)?{re.escape(fig.replace(',', ''))}(?![\d.])", before)
         if spot and (_EACH.match(said) or _TOTAL.match(said)):
             return before[:spot.start()] + (f"at ₹{fig} each" if _EACH.match(said) else f"for ₹{fig}") + before[spot.end():]
+    # a slip without a price, then "2100 each"
+    if "Confirm" in bot and "₹" not in bot and re.search(r"\d", before) and (m := re.match(r"^\s*(?:at\s+|for\s+|price\s+|rate\s+)?(?:₹|rs\.?)?\s*(\d[\d,]*(?:\.\d+)?)\s*(?:rs|rupees|rupaye)?\s*(each|per\s+\w+|ek\s+ka|har\s+ek|total|kul)?\s*[.!]*\s*$", said, I)):
+        return f"{before.rstrip(' .')} " + (f"for ₹{m[1]}" if re.match(r"total|kul", m[2] or "", I) else f"at ₹{m[1]} each" if m[2] else f"{m[1]}")
     if re.match(r"\s*(?:Is\s+that\s+a\s+payment\s+or\s+goods|Ye\s+payment\s+hai\s+ya\s+maal)", bot) and re.match(r"\s*(?:(?:it'?s\s+)?(?:a\s+)?payment|money|cash|paise?|paisa)\b[\s.!]*(?:hai)?\s*$", said, I):
         return re.sub(r"(?<![\w.₹])(\d[\d,]*(?:\.\d+)?)", r"₹\1", before, count=1)
     if book is not None:

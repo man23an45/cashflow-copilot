@@ -169,7 +169,7 @@ def find_period(text: str) -> tuple[dict[str, str], str] | None:
 
 # ------------------------------------------- did it happen, or is it a question or plan? --
 _COMMAND = re.compile(r"^\s*(?:please\s+)?(?:record|add|enter|log|note|save)\b", re.IGNORECASE)
-_QUESTION = re.compile(r"\?\s*$|^\s*(?:kya|has|did|does|do(?=\s+(?:i|we|you|they|my|our|the|these|those|any|all|customers?|people|suppliers?)\b)|is|are|was|were|when|why|who|whom|which|how|what|where|"
+_QUESTION = re.compile(r"\?\s*$|^\s*(?:kya|has|did|does|do(?=\s+(?:i|we|you|they|my|our|the|these|those|any|all|customers?|people|suppliers?)\b)|is|are|was|were|if|when|why|who|whom|which|how|what|where|"
                        r"have\s+(?:i|we|they|you))\b|\bkya\s*[.!]*\s*$|\bkya\s*\?|"
                        r"\b(?:kab|kitn[aei]|kisne|kisko|kiske|kyun?|kyon|kyoon|kaise|kaun\w*|kahan|kaha\s+se)\b|"
                        r"\b(?:check|tell\s+me|see|confirm|verify|know|find\s+out)\s+(?:if|whether)\b|\b(?:right|correct|na|sahi)\s*[?]*\s*$|^\s*agar\b", re.IGNORECASE)
@@ -214,8 +214,7 @@ _MONEY_VERB = re.compile(r"\b(?:diye|diya|dia|paid|received|mile|mila|aaye|jama|
 
 
 # "Sold 5 bags to Sharma, he will pay later": the sale happened, the rest is a remark
-_LATER = re.compile(r"^(.*\b(?:sold|gave|becha|diya|di)\b.*\d.*?|.*\d.*?\b(?:sold|becha|diya|di)\b.*?)[,.]?\s+(?:he|she|they|paise|paisa|payment)\s+"
-                    r"(?:will|baad|later|kal)\b.*$", re.IGNORECASE)
+_LATER = re.compile(r"^(.*\b(?:sold|gave|becha|diya|di|bought|took|liya|li|purchased)\b.*\d.*?|.*\d.*?\b(?:sold|becha|diya|di|liya|li)\b.*?)[,.]?\s+(?:and\s+|aur\s+|but\s+)?(?:(?:he|she|they|paise|paisa|payment|money)\s+(?:will|baad|later|kal)\b|will\s+(?:pay|give)\b|pay(?:ment)?\s+later\b|baad\s+(?:me|mein)\s+(?:dega|degi|denge|paise)\b)(?!.*\d).*$", re.IGNORECASE)
 
 
 def drop_remark(text: str) -> str:

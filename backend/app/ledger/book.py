@@ -371,6 +371,9 @@ _JOINED = r"\s*&\s*\w|\s+(?:and|aur|n)\s+(?:sons?|co|company|brothers|bros|daugh
 _COUNTED = re.compile(r"\d\s*(?:[a-z]+\s+)?(?:of\s+)?$")          # "2 kg ", "3 packs of ", "4 "
 
 
+_EVERYDAY = set("old new big small good best fresh cold hot dry cash sale paid stock balance one two all my our home shop market today green red city royal super daily first last next total main".split())
+
+
 def party_mentions(book: Book, text: str) -> list[tuple[int, int, list[Party]]]:
     """Each place a party is named: (start, end, who it could mean). Full names win over first names."""
     t = text.lower()
@@ -389,6 +392,8 @@ def party_mentions(book: Book, text: str) -> list[tuple[int, int, list[Party]]]:
         for m in re.finditer(rf"(?<!\w){re.escape(words[0])}(?!\w)", t):
             if any(m.start() < y and x < m.end() for x, y, _ in full):
                 continue
+            if words[0] in _EVERYDAY and len(words) > 1 and not re.match(rf"\W+{re.escape(words[1])}", t[m.end():]):
+                continue                          # "against old dues" isn't Old Quarter No. 7
             if words[0] in goods and len(words) > 1 and (full or _COUNTED.search(t[:m.start()]) or not (
                     re.search(r"\b(?:to|from|for|does|is|of|with|and|owe|remind\w*|pay|paid|customer|supplier)\s+$", t[:m.start()])
                     or re.match(r"\s+(?:ko|ne|se|ka|ki|ke|pe|par|owes?|paid|has|ji|wal[aei])\b", t[m.end():]))):
@@ -1100,6 +1105,21 @@ def money_received(book: Book, party: str = "", start: date | None = None, end: 
             "payments": [{"party": p.party, "date": p.date.isoformat(), "amount": _money(p.amount)} for p in rows[:50]], "count": len(rows)}
 
 
+def goods_moved(book: Book, kind: str, sku: str = "", party: str = "", start: date | None = None, end: date | None = None, period: str | None = None,
+                today: date | None = None) -> dict:
+    """Who bought or supplied what: one row for each person and item, with the last date. kind "sold" or "received"."""
+    s, e, label = _period(period, start, end, today)
+    by: dict[tuple[str, str], list] = {}
+    for m in book.movements:
+        if m.type == kind and m.party and s <= m.date <= e and (not sku or m.sku == sku) and (not party or m.party == party):
+            row = by.setdefault((m.party, m.sku), [Decimal("0"), m.date])
+            row[0], row[1] = row[0] + m.qty, max(row[1], m.date)
+    names = {i.sku: i for i in book.items}
+    return {"period": label, "from": s.isoformat(), "to": e.isoformat(), "kind": kind,
+            "rows": [{"party": p, "item": names[k].name, "unit": names[k].unit, "quantity": _num(q), "last": d.isoformat()}
+                     for (p, k), (q, d) in sorted(by.items(), key=lambda kv: (kv[1][1], kv[1][0]), reverse=True) if k in names]}
+
+
 def goods_received(book: Book, sku: str = "", party: str = "", start: date | None = None, end: date | None = None, period: str | None = None,
                    today: date | None = None) -> dict:
     """What came in from suppliers, by item. Opening stock isn't a purchase."""
@@ -1110,6 +1130,7 @@ def goods_received(book: Book, sku: str = "", party: str = "", start: date | Non
             by[m.sku] = by.get(m.sku, Decimal("0")) + m.qty
     names = {i.sku: i for i in book.items}
     return {"period": label, "from": s.isoformat(), "to": e.isoformat(),
+            "bills_total": _money(sum((i.amount for i in book.invoices if i.kind == "purchase" and not i.id.startswith(("OB", "BAL")) and s <= i.date <= e and (not party or i.party == party)), Decimal("0"))),
             "received": [{"item": names[k].name, "unit": names[k].unit, "quantity": _num(v)} for k, v in sorted(by.items(), key=lambda kv: -kv[1]) if k in names]}
 
 

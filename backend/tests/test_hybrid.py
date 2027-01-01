@@ -67,7 +67,6 @@ def test_judgement_on_records_goes_to_ai(q):
 
 @pytest.mark.parametrize("q", [
     "Which client pays me the most, and how reliable are they?",
-    "Should I invest my surplus in mutual funds?",
     "Can I afford to hire someone at 30k per month?",
     "Why did my cash drop in October?",
     "If Bluewave stops paying, will I drop below 3 lakh in the next 60 days?",

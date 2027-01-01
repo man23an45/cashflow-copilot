@@ -57,10 +57,13 @@ def _numbers(obj: Any) -> Iterable[Decimal]:
 
 
 _WRITTEN_DATE = re.compile(r"\b\d{1,2}(?:st|nd|rd|th)?[\s-]+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?,?(?:[\s-]+\d{2,4})?\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\.?\s+\d{1,2}(?:st|nd|rd|th)?(?:,?\s+\d{4})?\b|"
-                           r"\b\d{1,4}[/-]\d{1,2}[/-]\d{1,4}\b|\b(?:19|20)\d\d(?:-\d\d)?\b|\b\d{1,2}[:.]\d\d\s*(?:am|pm)?\b(?!\d)|\b\d{1,2}\s*(?:am|pm|baje)\b", re.IGNORECASE)
+                           r"\b\d{1,4}[/-]\d{1,2}[/-]\d{1,4}\b|\b(?:19|20)\d\d(?:-\d\d)?\b|\b\d{1,2}:\d\d\s*(?:am|pm)?\b(?!\d)|\b\d{1,2}\.\d\d\s*(?:am|pm)\b|\b(?:\d{1,2}|two|three|four|six|twelve|teen|do)\s+(?:months?|weeks?|ways?|steps?|things?|mahine|hafte)\b|\b\d{1,2}\s*(?:am|pm|baje)\b", re.IGNORECASE)
 _LIST_MARK = re.compile(r"^\s*\d{1,2}[.)]\s", re.MULTILINE)
 _EXAMPLE = re.compile(r"\b(?:for example|e\.g\.|such as|jaise|you can (?:say|ask|type)|try (?:saying|asking)|udaharan)\b[^\n]*", re.IGNORECASE)
 _REPEATS_OWNER = re.compile(r"\b(?:you (?:said|mentioned|asked|told|typed|wrote)|aapne|as you|if|agar|would|instead|not|nahi|isn't|doesn't|don't|can't|couldn't|above|below|over|under|limit|level|whether|entry|slip|record)\b", re.IGNORECASE)
+
+
+_COUNTS = {w: n for n, w in enumerate("zero one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty".split())}
 
 
 def _plain(reply: str) -> str:
@@ -71,6 +74,7 @@ def _plain(reply: str) -> str:
     if re.search(r"[\u0900-\u097F]", t):
         t = transliterate(t)
     t = _LIST_MARK.sub(" ", _EXAMPLE.sub(" ", t))
+    t = re.sub(r"\b(?:" + "|".join(_COUNTS) + r")\b(?=\s+(?:\w+\s+)?(?:customers?|suppliers?|items?|entries|invoices?|bills?|people|bags?|cartons?|tins?|packs?|packets?|kg|days?)\b)", lambda m: str(_COUNTS[m[0].lower()]), t, flags=re.IGNORECASE)
     return reading.expand_numbers(_WRITTEN_DATE.sub(" ", t))
 
 
@@ -83,6 +87,79 @@ def _lengths(obj: Any) -> Iterable[int]:
         yield len(obj)
         for v in obj:
             yield from _lengths(v)
+
+
+def _facts(obj: Any, name: str = "", out: dict[str, set[Decimal]] | None = None) -> dict[str, set[Decimal]]:
+    """Which figures the lookups gave for each person and item: {"sharma stores": {36000, ...}}."""
+    out = {} if out is None else out
+    if isinstance(obj, dict):
+        name = next((str(obj[k]).lower() for k in ("party", "item", "name") if isinstance(obj.get(k), str) and obj[k]), name)
+        if name:
+            out.setdefault(name, set()).update(_numbers({k: v for k, v in obj.items() if not isinstance(v, (list, dict)) or k in ("outstanding", "balance", "owes_you", "you_owe", "amount", "paid", "sales_total", "quantity", "received_total")}))
+        for v in obj.values():
+            _facts(v, name, out)
+    elif isinstance(obj, list):
+        for v in obj:
+            _facts(v, name, out)
+    return out
+
+
+def _total_under(obj: Any, keys: tuple[str, ...]) -> set[Decimal]:
+    got: set[Decimal] = set()
+    if isinstance(obj, dict):
+        for k, v in obj.items():
+            got |= set(_numbers(v)) if k in keys else _total_under(v, keys)
+    elif isinstance(obj, list):
+        for v in obj:
+            got |= _total_under(v, keys)
+    return got
+
+
+def mixed_up(reply: str, tool_calls: list[dict[str, Any]], names: Iterable[str] = ()) -> str | None:
+    """A true figure on the wrong name, the wrong way round, or a "none" that isn't so. Why, or None."""
+    outs = [c.get("output", {}) for c in tool_calls]
+    text = _plain(reply)
+    facts: dict[str, set[Decimal]] = {}
+    for o in outs:
+        _facts(o, "", facts)
+    called: dict[str, str] = {}                            # "sharma" -> "sharma stores", when only one starts so
+    for n in facts:
+        called[n] = n
+        first = n.split()[0]
+        if sum(1 for x in facts if x.split()[0] == first) == 1 and len(first) > 2:
+            called[first] = n
+        last = n.split()[-1]
+        if sum(1 for x in facts if x.split()[-1] == last) == 1 and len(last) > 2:
+            called.setdefault(last, n)
+    everything = {f for v in facts.values() for f in v}
+    for line in re.split(r"(?<=[.!?])\s+|\n|;|,\s|\s+(?:and|aur|while|but)\s+", text):
+        low = line.lower()
+        here = {called[w] for w in sorted(called, key=len, reverse=True) if re.search(rf"(?<!\w){re.escape(w)}(?!\w)", low)}
+        figures = [v for v, _ in amounts_in(line)] + [Decimal(m[1].replace(",", "")) for m in re.finditer(r"(?<![\w.,/-])(\d[\d,]*(?:\.\d+)?)\s*(?:bags?|cartons?|tins?|kg|packs?|packets?|pieces?|bottles?|boxes|trays?|dozen|jars?)\b", line)]
+        if len(here) == 1 and figures and not re.search(r"\b(?:total|all|everyone|together|if|would|limit)\b", low):
+            own = facts[next(iter(here))]
+            if all(any(abs(f - k) <= 1 for k in everything) for f in figures) and not any(abs(f - k) <= max(Decimal(1), f / 100) for f in figures for k in own):
+                return "a figure on the wrong name"
+        if len(here) == 1 and re.search(r"\b(?:finished|none\s+left|out\s+of\s+stock|khatam|nothing\s+left|no\s+\w+\s+left)\b", low):
+            stock = [o for o in outs if str(o.get("item", "")).lower() in here and "quantity" in o] + [r for o in outs for k in ("items", "low_stock", "all_items", "stock") if isinstance(o.get(k), list) for r in o[k] if isinstance(r, dict) and str(r.get("item", "")).lower() in here and "quantity" in r]
+            if any(re.match(r"\d", str(r["quantity"])) and Decimal(str(r["quantity"]).replace(",", "")) > 0 for r in stock):
+                return "said an item is finished when it isn't"
+        ours, theirs = _total_under(outs, ("customers_owe_you", "total_to_collect")), _total_under(outs, ("you_owe_suppliers",))
+        money = [v for v, _ in amounts_in(line)]
+        for said, right, wrong in ((r"\bcustomers?\s+owe\b|\bowes?\s+you\b", ours, theirs), (r"\b(?:you|u)\s+owe\b", theirs, ours)):
+            if right and re.search(said, low) and not here and money and any(any(abs(f - k) <= 1 for k in wrong) and not any(abs(f - k) <= 1 for k in right) for f in money):
+                return "a total the wrong way round"
+    if re.search(r"\b(?:nothing|no\s+items?)\s+(?:is\s+|are\s+)?(?:running\s+)?low\b|\bfully\s+stocked\b", text, re.IGNORECASE) and any(isinstance(o.get(k), list) and o[k] for o in outs for k in ("items", "low_stock") if "reorder" in str(o)) and re.search(r"short_by", str(outs)):
+        return "said nothing is low when something is"
+    shown = f"{outs} {' '.join(names)}".lower()
+    for m in re.finditer(r"\b(?:INV|BILL|OB\d*|BAL\d*)-[\w-]*\w|\bE\d{4,}\b", reply):
+        if m[0].lower() not in shown:
+            return "an invoice or entry nobody looked up"
+    for m in re.finditer(r"\b((?:[A-Z][a-z]+\s+){1,3}(?:Stores?|Traders?|Kirana|Supermart|Agro|Enterprises|Agency|Caterers|Wholesale|Brothers|Sons|Sweets|Hotel))\b", reply):
+        words = m[1].lower().split()
+        if not any(" ".join(words[i:]) in shown for i in range(len(words) - 1)):
+            return "a name that isn't in the book"
+    return None
 
 
 def untraced(reply: str, tool_calls: list[dict[str, Any]], history: list[dict[str, str]]) -> list[str]:

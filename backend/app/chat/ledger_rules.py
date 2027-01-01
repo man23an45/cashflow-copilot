@@ -115,7 +115,7 @@ def _err(out: dict) -> Reply:
 
 
 # Questions and plans, not things that happened: these never become entries.
-HYPOTHETICAL = re.compile(r"\b(can|could|should|shall|may) (i|we)\b|\bafford\b|\bwhat if\b|\bif (i|we)\b|"
+HYPOTHETICAL = re.compile(r"^\s*if\b|\b(can|could|should|shall|may) (i|we)\b|\bafford\b|\bwhat if\b|\bif (i|we)\b|"
                           r"\bagar\b|\bsakta\b|\bsakti\b|\bchahiye\b|\b(doon|dun|mangwaun|karun)\b|\bya nahi\b|"
                           r"\bsuppose\b|\bsocha hai\b|\bplanning to\b|\bthinking of\b|\bshould\b", re.IGNORECASE)
 OWES_CLAIM = re.compile(r"^\s*(?!who\b|kaun\b|how\b|what\b)([a-z][\w .&'-]{0,40}?)\s+owes\s+(?:me|us)\b", re.IGNORECASE)
@@ -478,7 +478,7 @@ def _ledger_reply(provider, question: str, original: str, calls: list[dict[str, 
     newi = re.search(r"\badd\s+(.+?)\s+as\s+(?:a\s+)?new\s+item\b(.*)$", question, re.IGNORECASE) or \
         re.search(r"\b(?:add|new|naya|nayi|nya)\b.{0,10}?\bitem\b[\s:,-]*(.*)$", question, re.IGNORECASE)
     if newi and not asking and money is None:
-        rest = " ".join(g for g in newi.groups() if g)
+        rest = re.sub(rf"\b(?:unit|counted\s+in)\s*:?\s+(?=(?:{UNITS})\b)", "", " ".join(g for g in newi.groups() if g), flags=re.IGNORECASE)      # "unit packs"
         # "Add item Tissue roll, pieces, 36 in stock": a unit on its own after the comma, so all before it is the name
         whole = re.match(rf"\s*([A-Za-z][^,]*?)\s*,(\s*(?:{UNITS})\s*(?:,.*)?)$", rest, re.IGNORECASE)
         # "Add item Milk 500 ml, packs, 40 in stock": before the first comma is the name, size and all

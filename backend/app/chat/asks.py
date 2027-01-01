@@ -152,6 +152,9 @@ def answer(provider, book, question: str, typed: str, unknown, items_in, run, ca
         if not out["entries"]:
             return say("No entries have been saved through the chat yet.")
         return say(f"**{e['id']}**: {e['summary'].split(';')[0]}" if e else "I couldn't find that entry. Records → Entries lists everything you have saved.")
+    if (m := re.fullmatch(r"List all my (customers|suppliers)", typed.strip(), I)):
+        names = run("get_people", {"kind": m[1].lower()[:-1]})["people"]
+        return say(f"You have {len(names)} {m[1].lower()}:\n" + "\n".join(f"- {n}" for n in names) if names else f"You have no {m[1].lower()} in your book yet.")
     bank = bool(provider.tools.store.transactions)
     first = min((x.date for x in [*book.invoices, *book.cash_sales, *book.expenses, *book.payments, *book.movements]), default=None)
     found = periods.find(typed, first)
@@ -208,6 +211,9 @@ def answer(provider, book, question: str, typed: str, unknown, items_in, run, ca
         return _shop_total(book, "sales and expenses", found.args(), True, True, run, False, calls)
     if not items and not people.parties and re.search(r"\bpurchases?\b|\bwhat\s+(?:did|have)\s+(?:i|we)\s+(?:buy|bought)\b", rest, I) and not spent:
         return say(found.problem, False) if found.problem else say(RANK_NO, False) if RANKS.search(rest) else _bought(run, calls, [], None, found.args())
+    everyone = {"start_date": (first or today()).isoformat(), "end_date": today().isoformat()}
+    if items and not people.parties and not found.problem and (m := re.search(r"\b(?:who|which\s+(?:customers?|suppliers?)|kisne|kis\s?ne|kaun)\b.*?\b(bought|buys?|took|takes|liya|kharida|suppl\w+|sells?\s+(?:me|us)|gives?|deliver\w*|deta|dete|lata|from)\b", rest, I)):
+        return _by_person(run, calls, "sold" if re.match(r"bought|buy|took|take|liya|kharid", m[1], I) else "received", items, found.args(), everyone)
     subject = sold or spent or paid or bought or profit or owes or overdue
     if not subject:
         if people.parties and not items and not re.search(r"\b(?:stock|entr(?:y|ies))\b", rest, I) and _ASKS.search(typed) and len(typed.split()) > 1:
@@ -269,11 +275,16 @@ def answer(provider, book, question: str, typed: str, unknown, items_in, run, ca
     if bought and not sold and not (spent and not items) and (items or (one and one.kind == "supplier")) and not (one and one.kind == "customer"):
         return _bought(run, calls, items, one, args)
     if bought and one and one.kind == "customer" and not sold:
+        if not items:
+            return _bought_by(run, calls, one, args, everyone)
         sold = True
     # ---- what was sold --------------------------------------------------------------------------------
     if top:
         from app.chat.period_rules import _best_sellers
         out = run("get_best_sellers", args or last30)
+        if not args and not out.get("items") and first:       # nothing in the last 30 days: the whole book, and the answer says so
+            calls.pop()
+            out = run("get_best_sellers", everyone)
         return _best_sellers(typed, lambda *_: out, calls)
     if sold and (items or one):
         if one and one.kind == "supplier":
@@ -328,6 +339,36 @@ def _paid_out(run, calls, one, args, bank) -> Reply | None:
                             "These are from entries saved in your book; bank-statement spending is separate."]), calls)
 
 
+def _by_person(run, calls, kind: str, items, args, everyone) -> Reply:
+    """"Who bought candles?", "who supplies tea?"."""
+    lines = []
+    for it in items[:3]:
+        out = run("get_goods_by_person", {"kind": kind, "item": it.name, **(args or everyone)})
+        at = when(out["period"]) if args else "so far"
+        verb = "bought" if kind == "sold" else "delivered"
+        if not out["rows"]:
+            lines.append(f"Nobody {verb} **{it.name}** {at}, as far as your book shows.")
+            continue
+        lines.append(f"**{it.name}** {at}:")
+        lines += [f"- {r['party']} {verb} {r['quantity']} {r['unit']}, last on {date.fromisoformat(r['last']):%d %b %Y}" for r in out["rows"][:10]]
+    return Reply("\n".join([*lines, BOOK_NOTE]), calls)
+
+
+def _bought_by(run, calls, one, args, everyone) -> Reply:
+    """"What did Gupta buy last month?": the goods, not only the amount."""
+    out = run("get_goods_by_person", {"kind": "sold", "party": one.name, **(args or everyone)})
+    money = run("get_sold", {"party": one.name, **(args or everyone)})
+    if "error" in out or "error" in money:
+        return Reply(out.get("error") or money["error"], calls)
+    at = when(out["period"]) if args else "so far"
+    if not out["rows"] and not float(money["sales_total"]["value"]):
+        return Reply(f"No sale to **{one.name}** is recorded in your book {at}.", calls)
+    rows = [f"- {r['item']}: {r['quantity']} {r['unit']}, last on {date.fromisoformat(r['last']):%d %b %Y}" for r in out["rows"][:12]]
+    more = [f"- and {len(out['rows']) - 12} more"] if len(out["rows"]) > 12 else []
+    back = [f"- Returned by customers: {money['returned_total']['display']}"] if float(money["returned_total"]["value"]) else []
+    return Reply("\n".join([f"Sales to **{one.name}** {at}: **{money['sales_total']['display']}**", *rows, *more, *back, BOOK_NOTE]), calls)
+
+
 def _bought(run, calls, items, one, args) -> Reply:
     lines = []
     for it in items[:3] or [None]:
@@ -339,8 +380,14 @@ def _bought(run, calls, items, one, args) -> Reply:
         if not out["received"]:
             lines.append(f"Nothing received{frm} is recorded in your book {at}." if it is None else f"**{it.name}**: none received{frm} {at}.")
             continue
-        for r in out["received"][:6]:
-            lines.append(f"**{r['item']}**: {r['quantity']} {r['unit']} received{frm} {at}.")
+        if it is None and float(out["bills_total"]["value"]):
+            lines.append(f"Supplier bills{frm} {at}: **{out['bills_total']['display']}**")
+        last = {r["item"]: r["last"] for r in run("get_goods_by_person", {"kind": "received", "party": one.name, **({"item": it.name} if it else {}), **(args or {"start_date": "2000-01-01", "end_date": today().isoformat()})})["rows"]} if one else {}
+        for r in out["received"][:12]:
+            lines.append(f"- {r['item']}: {r['quantity']} {r['unit']}" + (f", last on {date.fromisoformat(last[r['item']]):%d %b %Y}" if r["item"] in last else "") if it is None
+                         else f"**{r['item']}**: {r['quantity']} {r['unit']} received{frm} {at}." + (f" Last on {date.fromisoformat(last[r['item']]):%d %b %Y}." if r["item"] in last else ""))
+        if len(out["received"]) > 12:
+            lines.append(f"- and {len(out['received']) - 12} more items")
     return Reply("\n".join([*lines, BOOK_NOTE]), calls)
 
 

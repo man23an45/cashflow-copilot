@@ -33,6 +33,11 @@ def _small_talk(said: str, history: list[dict[str, str]]) -> str | None:
     return None
 
 
+# a question about the shop's own people and goods is never answered with the bank statement's totals
+_SHOP_WORDS = re.compile(r"\b(?:customers?|suppliers?|suppl(?:y|ied)|who\s+supplies|returns?|returned|items?|goods|purchases?|in\s+total|entries|last\s+(?:sale|entry))\b", re.IGNORECASE)
+_BANK_WORDS = re.compile(r"\b(?:bank|statement|account|cash\s?flow|balance|transactions?|money\s+(?:in|out|came|went)|forecast|what\s+if|if|spen[dt]|pay\s+late|late|paid\s+me)\b", re.IGNORECASE)
+NOT_BANK = ("I didn't understand that one, so I haven't guessed. Try **Who owes me money?**, **How much did I sell last month?**, **What did I buy in December?** "
+            "or **How much sugar is left?**")
 MONTHS = {m.lower(): i for i, m in enumerate(calendar.month_name) if m}
 MONTHS.update({m.lower(): i for i, m in enumerate(calendar.month_abbr) if m})
 MONTHS["sept"] = 9
@@ -164,9 +169,11 @@ class RulesProvider(Provider):
         from app.ledger.book import effective
         from app.chat.ledger_rules import GREETING, OUT_OF_SCOPE, REDIRECT, ledger_help, ledger_reply
 
-        from app.chat.carry import complete
         book = self.tools.store.book
-        said = drop_remark(complete(history, book))
+        from app.chat.phrases import refuse, tidy, whole
+        if book is not None and (no := refuse(history[-1]["content"], history, book)):
+            return Reply(no, [])
+        said = tidy(drop_remark(whole(history, book)), book)
         shield = Shield(effective(book) if book is not None else None, said)   # "Milk 500 ml" is a name: its 500 is not an amount
         calls: list[dict[str, Any]] = []
         try:
@@ -192,6 +199,8 @@ class RulesProvider(Provider):
         cov = self.tools.get_data_coverage()
         if book is not None and (r := self._about_the_book(shield, q, calls)) is not None:
             return r
+        if book is not None and _SHOP_WORDS.search(q) and not _BANK_WORDS.search(q):
+            return Reply(NOT_BANK, calls, confident=False)
         if not cov["loaded"]:
             if book is not None:
                 return Reply(ledger_help(book), calls, confident=False)
@@ -243,11 +252,14 @@ class RulesProvider(Provider):
         """Hybrid mode: an instant free answer if this question is clearly one free mode
         handles well; None means "send it to the AI"."""
         from app.chat.hinglish import normalise
-        from app.chat.carry import complete
         last = history[-1]["content"].strip()
-        whole = complete(history, self.tools.store.book)
-        q = normalise(whole)
-        if not is_simple(q, has_history=len(history) > 1 and whole == last):      # a follow-up we could complete stands on its own
+        from app.chat.phrases import refuse, whole
+        book = self.tools.store.book
+        said = whole(history, book)
+        if book is not None and refuse(last, history, book):
+            return self.respond(history)
+        q = normalise(said)
+        if not is_simple(q, has_history=len(history) > 1 and said == last):      # a follow-up we could complete stands on its own
             return None
         reply = self.respond(history)
         return reply if reply.confident else None
@@ -424,6 +436,8 @@ class RulesProvider(Provider):
         lines.append(f"- Regular payments due: {out['recurring_out']['display']}; regular money expected: "
                      f"{out['recurring_in']['display']}")
         if old.days > 7:
+            if until < _today():
+                lines.insert(0, f"Your statement ends on {date.fromisoformat(out['as_of']):%d %b %Y}, so this estimate only reaches days that have already passed. Please add a newer statement.")
             lines.append(f"- This counts from {date.fromisoformat(out['as_of']):%d %b %Y}, the last date in your statement. "
                          "Add a newer statement for a fresh forecast.")
         lines.append("Estimate: " + out["assumptions"][2].rstrip(".").lower() +
