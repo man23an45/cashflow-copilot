@@ -78,10 +78,14 @@ def test_a_helpful_question_is_not_marked_lost(ask, message, says):
     assert says in r["reply"] and r["pending"] is None and r["lost"] is False
 
 
-@pytest.mark.parametrize("message", ["asdf", "Sharma ji ne paise nahi diye", "kal Sharma ji 5000 dega"])
-def test_only_the_general_help_is_lost(ask, message):
-    r = ask(message)
+def test_only_the_general_help_is_lost(ask):
+    r = ask("asdf")
     assert r["lost"] is True and r["outcome"] == "not_understood"
+
+
+def test_something_that_has_not_happened_is_said_back(ask):
+    r = ask("kal Sharma ji 5000 dega")
+    assert "haven't made an entry" in r["reply"] and r["pending"] is None and r["lost"] is False
 
 
 def test_udhaar_without_a_verb_is_goods_given(ask):

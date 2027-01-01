@@ -63,7 +63,7 @@ class FakeHTTP:
         self.replies = list(replies)
         self.posts = []
 
-    def post(self, url, headers, json):
+    def post(self, url, headers, json, timeout=None):
         self.posts.append({"url": url, "headers": headers, "json": __import__("copy").deepcopy(json)})
         body = self.replies.pop(0)
         return SimpleNamespace(status_code=200, json=lambda: body, text="")

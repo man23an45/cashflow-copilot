@@ -166,7 +166,7 @@ def test_ai_is_asked_for_respectful_hinglish():
 SUGGESTED = {
     "Mere paas kitna cash hai?": "get_cash_position", "Abhi mere paas kitna cash hai?": "get_cash_position",
     "November kaisa raha?": "get_cashflow_summary", "pichhle mahine ka hisaab": "get_cashflow_summary",
-    "Sabse bade kharche kya the?": "get_largest_transactions", "Kisne paise diye?": "list_transactions",
+    "Sabse bade kharche kya the?": "get_largest_transactions", "Kisne paise diye?": "get_money_received",
     "Salary par kitna kharcha hua?": "list_transactions", "Har mahine ke fixed kharche kya hain?": "get_recurring_items",
     "Agle 60 din ka andaaza": "get_forecast", "Kya balance ₹2 lakh se neeche jaayega?": "get_forecast",
     "Agle 60 din mein balance ₹5 lakh se neeche jaayega kya?": "get_forecast",

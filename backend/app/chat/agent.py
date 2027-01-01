@@ -231,6 +231,9 @@ def make_provider(store: TransactionStore, client: Any | None = None) -> Provide
     return RulesProvider(tools)
 
 
+UNVERIFIED = "⚠ I couldn't verify these figures against your data, so treat them with caution"
+
+
 def answer(provider: Provider, history: list[dict[str, str]]) -> Reply:
     """Get a reply and check that every rupee amount in it is traceable (see verify.py).
 
@@ -246,7 +249,10 @@ def answer(provider: Provider, history: list[dict[str, str]]) -> Reply:
     bad = untraced(reply.text, reply.tool_calls, prior)
     if not bad:
         return reply
-    print(f"Untraced amounts from {provider.name}: {bad}")
+    print(f"Untraced amounts from {provider.name}: {len(bad)}")
+    import time
+    if getattr(provider, "deadline", None) is not None and provider.deadline - time.monotonic() < 8:
+        return Reply(reply.text + "\n\n" + UNVERIFIED + ".", reply.tool_calls)       # no time left to ask again
     retry_history = history + [
         {"role": "assistant", "content": reply.text},
         {"role": "user", "content": (
@@ -258,9 +264,8 @@ def answer(provider: Provider, history: list[dict[str, str]]) -> Reply:
     calls = reply.tool_calls + second.tool_calls
     still = untraced(second.text, calls, prior)
     if still:
-        print(f"Still untraced after retry: {still}")
-        second.text += ("\n\n⚠ I couldn't verify these figures against your data, so treat them "
-                        "with caution: " + ", ".join(still) + ".")
+        print(f"Still untraced after retry: {len(still)}")
+        second.text += "\n\n" + UNVERIFIED + ": " + ", ".join(still) + "."
     return Reply(second.text, calls)
 
 

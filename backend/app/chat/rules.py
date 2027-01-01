@@ -15,13 +15,31 @@ from typing import Any
 from app.chat.agent import Provider, Reply
 from app.clock import today as _today
 
+_THANKS = re.compile(r"\s*(?:ok(?:ay)?[\s,]+)?(?:many\s+)?(?:thanks?(?:\s+(?:you|a\s+lot|so\s+much|bhai|ji))*|thank\s*u|thx|ty|shukriya|dhanyavaad|dhanyawad|bye|good\s*night|alvida)[\s!.]*(?:ji|bhai)?[\s!.]*$", re.IGNORECASE)
+_FINE = re.compile(r"\s*(?:ok(?:ay)?|k|hmm+|accha|achha|acha|theek(?:\s+hai)?|thik(?:\s+hai)?|great|nice|good|fine|sahi(?:\s+hai)?|badhiya|cool|got\s+it|samajh\s+gaya)[\s!.]*(?:ji|bhai)?[\s!.]*$", re.IGNORECASE)
+_YES = re.compile(r"\s*(?:(?:yes|ha+n|ji|ok(?:ay)?)[\s,]+){0,2}(?:yes|yeah|yep|y|ha+n|ji(?:\s+ha+n)?|haan?\s+ji|sure|confirm(?:\s+(?:it|karo|kar\s+do))?|save(?:\s+(?:it|karo|kar\s+do|please))?|do\s+it|go\s+ahead|kar\s+do|correct|right)[\s!.]*$", re.IGNORECASE)
+
+
+def _small_talk(said: str, history: list[dict[str, str]]) -> str | None:
+    """"Thanks", "ok" and "yes" are not questions. A typed yes never saves: only Confirm on the slip does."""
+    bot = next((t["content"] for t in reversed(history[:-1]) if t["role"] == "assistant"), "")
+    slip = bool(re.search(r"\bConfirm\b.{0,40}$|Nothing is saved until you press Confirm|jab\s+tak\s+aap\s+Confirm", bot, re.IGNORECASE | re.DOTALL))
+    if slip and (_YES.match(said) or _FINE.match(said)):
+        return "To save it, please press **Confirm** on the slip. I never save from a typed message."
+    if _THANKS.match(said):
+        return "You're welcome! Your book is here whenever you need it."
+    if _FINE.match(said) or _YES.match(said):
+        return "All right. Tell me a sale, payment or expense, or ask about your stock and dues."
+    return None
+
+
 MONTHS = {m.lower(): i for i, m in enumerate(calendar.month_name) if m}
 MONTHS.update({m.lower(): i for i, m in enumerate(calendar.month_abbr) if m})
 MONTHS["sept"] = 9
 
 CATEGORY_WORDS = [
     (r"salar|wage|payroll|staff", "Salaries & wages"),
-    (r"\brent\b|lease", "Rent"),
+    (r"\brent\b|\blease\b", "Rent"),
     (r"\bgst\b|\btax|tds", "Taxes & GST"),
     (r"\bemi\b|loan", "Loan EMI & repayments"),
     (r"marketing|\bads?\b|advert", "Marketing & ads"),
@@ -31,7 +49,7 @@ CATEGORY_WORDS = [
     (r"food|swiggy|zomato|meal|lunch", "Food & meals"),
     (r"bank charge|charges|fees", "Bank charges"),
     (r"\batm\b|cash withdraw", "Cash withdrawal"),
-    (r"interest", "Interest income"),
+    (r"\binterest\b", "Interest income"),
     (r"refund", "Refunds & reversals"),
     (r"office|supplies|amazon|flipkart", "Office & supplies"),
     (r"\b(?:spen[dt]|paid|pay|payments?|cost)\b.*(?:suppliers?\b|wholesale|distributors?\b)", "Stock & suppliers"),
@@ -146,15 +164,22 @@ class RulesProvider(Provider):
         from app.ledger.book import effective
         from app.chat.ledger_rules import GREETING, OUT_OF_SCOPE, REDIRECT, ledger_help, ledger_reply
 
-        said = drop_remark(history[-1]["content"].strip())
+        from app.chat.carry import complete
         book = self.tools.store.book
+        said = drop_remark(complete(history, book))
         shield = Shield(effective(book) if book is not None else None, said)   # "Milk 500 ml" is a name: its 500 is not an amount
-        q = normalise(shield.text)                           # Hinglish → the English the rules know
         calls: list[dict[str, Any]] = []
+        try:
+            q = normalise(shield.text)                       # Hinglish → the English the rules know
+        except ValueError as exc:                            # "30 feb ko": that day doesn't exist
+            return Reply(str(exc), calls, confident=False)
         if OUT_OF_SCOPE.search(q):
             return Reply(REDIRECT, calls)
         if GREETING.match(q):
             return Reply("Namaste! " + (ledger_help(book) if book is not None else HELP), calls)
+        if (words := _small_talk(history[-1]["content"], history)):
+            asked = next((t["content"] for t in reversed(history[:-1]) if t["role"] == "assistant"), "").rstrip().endswith("?")
+            return Reply(words, calls, confident=not (asked and words.startswith("All right")))      # "yes" to an AI's own question is for the AI
         if book is not None:
             try:
                 r = ledger_reply(self, q, shield.text, shield)
@@ -165,6 +190,8 @@ class RulesProvider(Provider):
         q = shield.open(q)
         t = q.lower()
         cov = self.tools.get_data_coverage()
+        if book is not None and (r := self._about_the_book(shield, q, calls)) is not None:
+            return r
         if not cov["loaded"]:
             if book is not None:
                 return Reply(ledger_help(book), calls, confident=False)
@@ -173,10 +200,11 @@ class RulesProvider(Provider):
         first, last = date.fromisoformat(cov["from"]), date.fromisoformat(cov["to"])
 
         try:
-            if re.search(r"what if|delay|postpone|late|\bskip\b", t) or (
+            past = re.search(r"\b(did|was|were|spent|paid|received|last|past|so far|in (?:20\d\d|" + "|".join(MONTHS) + r"))\b", t) and not re.search(r"\bif\b|\bwill\b|afford|forecast", t)
+            if re.search(r"what if|delay|postpone|\blate\b|\bskip\b", t) or (not past and
                     re.search(MONEY_VERBS, t) and _amount(re.sub(r"\d+\s*(days?|weeks?)", "", t))):
                 return self._what_if(t, last, calls)
-            if re.search(r"forecast|predict|projection|run (out|short)|next \d* ?(day|week|month)|"
+            if not past and re.search(r"forecast|predict|projection|run (out|short)|next \d* ?(day|week|month)|"
                          r"in \d+ days|will i|coming (week|month)|future|enough (cash|money)|"
                          r"\b(30|60|90) days?\b|low cash|dip below|fall below", t):
                 return self._forecast(t, calls)
@@ -186,19 +214,27 @@ class RulesProvider(Provider):
             if re.search(r"balance|how much (cash|money) (do|have|is)|cash (do i have|right now|today|"
                          r"in (the |my )?(bank|account))|current cash", t):
                 return self._cash(calls)
-            start, end, label = self._period(t, first, last)
+            start, end, label, note = self._period(t, first, last)
+            if note and start is None:
+                return Reply(note, calls, confident=False)
+            self._note = note
             if re.search(r"biggest|largest|\btop\b|highest|major", t):
                 inflow = bool(re.search(r"income|receipt|received|paid me|client|customer|inflow|earn", t))
-                return self._largest("inflow" if inflow else "outflow", start, end, label, calls)
+                return self._noted(self._largest("inflow" if inflow else "outflow", start, end, label, calls))
             if re.search(r"who paid|paid me|received|receipts|\bincome\b|inflows?|customers|clients|"
                          r"money (in|came)", t):
-                return self._inflows(start, end, label, calls)
+                return self._noted(self._inflows(start, end, label, calls))
+            if re.search(r"\battendance\b|\bleave\b|\bexpiry\s+date", t):
+                return Reply("I don't keep that. I know your stock, sales, dues, payments, expenses and bank statement.", calls, confident=False)
             for pattern, category in CATEGORY_WORDS:
                 if re.search(pattern, t):
-                    return self._category(category, start, end, label, calls)
+                    return self._noted(self._category(category, start, end, label, calls))
+            if (on := re.search(r"\bspen[dt]\b.*?\bon\s+(?:the\s+|my\s+)?([a-z]{3,})", t)) and on.group(1) not in MONTHS and not start:
+                return Reply(f"I can't see “{on.group(1)}” on its own in your bank statement. I can show a type of spending, for example **How much did I spend on rent?** "
+                             "or **What were my biggest expenses?**", calls, confident=False)
             if re.search(r"summary|overall|how (did|was|is)|spen[dt]|expenses?|cash ?flow|profit|net|"
                          r"month|week|quarter|year|money (out|go)", t) or start:
-                return self._summary(start, end, label, calls)
+                return self._noted(self._summary(start, end, label, calls))
         except ValueError as exc:
             return Reply(str(exc), calls, confident=False)
         return Reply(HELP, calls, confident=False)
@@ -207,35 +243,63 @@ class RulesProvider(Provider):
         """Hybrid mode: an instant free answer if this question is clearly one free mode
         handles well; None means "send it to the AI"."""
         from app.chat.hinglish import normalise
-        q = normalise(history[-1]["content"].strip())
-        if not is_simple(q, has_history=len(history) > 1):
+        from app.chat.carry import complete
+        last = history[-1]["content"].strip()
+        whole = complete(history, self.tools.store.book)
+        q = normalise(whole)
+        if not is_simple(q, has_history=len(history) > 1 and whole == last):      # a follow-up we could complete stands on its own
             return None
         reply = self.respond(history)
         return reply if reply.confident else None
 
     # ---- period parsing -------------------------------------------------
-    def _period(self, t: str, first: date, last: date) -> tuple[str | None, str | None, str]:
-        def month_range(y: int, m: int) -> tuple[str, str, str]:
-            s, e = date(y, m, 1), date(y, m, calendar.monthrange(y, m)[1])
-            return s.isoformat(), e.isoformat(), f"{calendar.month_name[m]} {y}"
-        if "last month" in t or "previous month" in t:
-            prev = date(last.year, last.month, 1) - timedelta(days=1)
-            # if the latest month is complete, "last month" means the latest month in the data
-            if last.day >= 28:
-                return month_range(last.year, last.month)
-            return month_range(prev.year, prev.month)
-        if "this month" in t:
-            return month_range(last.year, last.month)
-        for word in sorted(MONTHS, key=len, reverse=True):
-            if re.search(rf"\b{word}\b", t):
-                m = MONTHS[word]
-                y = last.year if m <= last.month else last.year - 1
-                return month_range(y, m)
-        mdays = re.search(r"last (\d+) days", t)
-        if mdays:
-            s = last - timedelta(days=int(mdays.group(1)) - 1)
-            return s.isoformat(), last.isoformat(), f"the last {mdays.group(1)} days"
-        return None, None, f"{first:%d %b %Y} to {last:%d %b %Y}"
+    _note = ""
+
+    def _about_the_book(self, shield, q: str, calls: list) -> Reply | None:
+        """A person or an item was named and the shop rules had no answer: the bank statement's totals aren't one."""
+        from app.chat import asks
+        w = asks.who(shield.book, shield.text)
+        if re.search(r"\bwhat if\b|\bif\b|afford|forecast|\blate\b", q, re.IGNORECASE):
+            return None
+        from app.chat import reading
+        from app.chat.ledger_rules import _NOT_HAPPENED
+        kind = reading.event_kind(shield.text, q)
+        if (w.parties or w.unknown) and kind in ("negative", "plan") and reading.numbers_in(q):
+            return Reply(_NOT_HAPPENED[kind], calls, confident=False)
+        if reading.numbers_in(q) and not asks._ASKS.search(shield.text) and "?" not in shield.text and not re.search(r"^\s*(?:forecast|next|will|compare|top|biggest)\b", q, re.IGNORECASE):
+            from app.chat.careful import NOT_READ
+            return Reply(_NOT_HAPPENED[kind] if kind in ("negative", "plan") else NOT_READ, calls, confident=False)
+        if w.parties:
+            p = w.parties[0]
+            return Reply(shield.open((asks.SUPPLIER_NO if p.kind == "supplier" else asks.PARTY_NO).format(who=p.name)), calls, confident=False)
+        return None
+
+    def _period(self, t: str, first: date, last: date) -> tuple[str | None, str | None, str, str]:
+        """(from, to, its name, a note when the statement doesn't cover it)."""
+        from app.chat import periods
+        whole = f"{first:%d %b %Y} to {last:%d %b %Y}"
+        got = periods.find(t, first)
+        if got.problem:
+            return None, None, whole, got.problem
+        if got.span is None:
+            return None, None, whole, ""
+        s, e = got.span
+        full = s.day == 1 and (s.year, s.month) == (e.year, e.month)
+        name = f"{calendar.month_name[s.month]} {s.year}" if full else f"{s:%d %b %Y}" if s == e else f"{s:%d %b %Y} to {e:%d %b %Y}"
+        if s > last:
+            m = date(last.year, last.month, 1)
+            return m.isoformat(), last.isoformat(), f"{calendar.month_name[m.month]} {m.year}", \
+                f"Your bank statement ends on {last:%d %b %Y}, so it has nothing for {name}. This is the last month it covers."
+        if e < first:
+            return None, None, whole, f"Your bank statement starts on {first:%d %b %Y}, so it has nothing for {name}."
+        note = f"Your bank statement ends on {last:%d %b %Y}, so this counts up to that day." if e > last and s <= last and not full else ""
+        return s.isoformat(), e.isoformat(), name, note
+
+    def _noted(self, r: Reply) -> Reply:
+        if self._note and r.confident:
+            r.text = self._note + "\n\n" + r.text
+        self._note = ""
+        return r
 
     # ---- answers ----------------------------------------------------------
     def _cash(self, calls) -> Reply:
@@ -330,6 +394,8 @@ class RulesProvider(Provider):
         return Reply("\n".join(lines), calls)
 
     def _forecast(self, t: str, calls) -> Reply:
+        if re.search(r"\b(?:for|in)\s+(?:" + "|".join(MONTHS) + r")\b", t):
+            return Reply("I can only look ahead a number of days from your last statement, not at one month. Ask **Forecast the next 60 days**.", calls, confident=False)
         m = re.search(r"(\d+)\s*days?", t)
         days = int(m.group(1)) if m else (90 if "quarter" in t or "3 months" in t else
                                           60 if "2 months" in t else 7 if "week" in t else 30)
@@ -365,6 +431,9 @@ class RulesProvider(Provider):
         return Reply("\n".join(lines), calls)
 
     def _what_if(self, t: str, last: date, calls) -> Reply:
+        if re.search(r"%|\bper\s?cent\b|\bgoes? up\b|\bgoes? down\b|\bincreases?\b|\bdrops?\b|\bfalls?\b|\bdoubles?\b|\bhalves\b|\b(?:a|per|every|each) month\b|\bmonthly\b", t):
+            return Reply("I can only try one payment or one late customer at a time, not a percentage or a monthly change. For example **what if I spend ₹20,000 on "
+                         "10 Jan?** or **what if Acme pays 15 days late?**", calls, confident=False)
         rec = self.tools.get_recurring_items()
         # "what if Sharma pays late" is about money coming in, never about an employee's salary
         pays_late = re.search(r"\bpays?\b|\bpaying\b|\bpayment\b", t) and re.search(r"\blate\b|delay", t) \
@@ -410,7 +479,7 @@ class RulesProvider(Provider):
                              "**what if I stop the Google subscription?** or **what if I spend ₹1.5 lakh "
                              "on 10 Dec?**", calls, confident=False)
             incoming = bool(re.search(r"receive|get paid|\bsell|\bsold\b|\bsale\b|comes? in|\bwin\b|earn|inflow|new client", t))
-            when = _date_in(t, last) or last + timedelta(days=7)
+            when = _date_in(t, last) or (max(_today(), last) + timedelta(days=1) if "tomorrow" in t else None) or last + timedelta(days=7)
             label = ("loan to someone" if re.search(r"\b(lend|lent|led|loan)\b", t) else
                      "receipt" if incoming else "payment")
             changes.append({"kind": "one_off", "name": "Planned " + label,

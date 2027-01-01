@@ -21,57 +21,10 @@ UNIT = (r"cartons?|ctns?|bags?|tins?|packs?|packets?|pkts?|box(?:es)?|cases?|sac
         r"sachets?|strips?|grams?|gms?|g|ml")
 
 # ---------------------------------------------------------------- numbers --
-WORD_NUM = {
-    "ek": 1, "do": 2, "teen": 3, "char": 4, "chaar": 4, "paanch": 5, "panch": 5, "chhe": 6, "chhah": 6, "che": 6,
-    "saat": 7, "sat": 7, "aath": 8, "aat": 8, "nau": 9, "das": 10, "dus": 10, "gyarah": 11, "barah": 12, "baarah": 12,
-    "pandrah": 15, "bees": 20, "bis": 20, "pachees": 25, "pachis": 25, "tees": 30, "chalis": 40, "chaalis": 40,
-    "pachas": 50, "pachaas": 50, "saath": 60, "sattar": 70, "assi": 80, "nabbe": 90,
-    "dedh": Decimal("1.5"), "dhai": Decimal("2.5"), "dhaai": Decimal("2.5"), "adhai": Decimal("2.5"),
-    "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
-    "eleven": 11, "twelve": 12, "fifteen": 15, "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50,
-}
-MULT = {"k": 1000, "thousand": 1000, "hundred": 100, "sau": 100, "lakh": 100000, "lakhs": 100000, "lac": 100000,
-        "lacs": 100000, "crore": 10000000, "crores": 10000000, "karod": 10000000}
-_HAZAAR = r"ha[zj]aa?r"
-_MULTS = rf"(?:{'|'.join(sorted(MULT, key=len, reverse=True))}|{_HAZAAR})"
-_WORDS = "|".join(sorted(WORD_NUM, key=len, reverse=True))
-_FIG = r"\d[\d,]*(?:\.\d+)?"
-_PAIR = rf"(?:(?:saadhe|sadhe|saade|sade)\s+)?(?:{_FIG}\s*|(?:{_WORDS})\s+){_MULTS}\b"
-_SEQ = re.compile(rf"(?<![\w.,])(?:{_PAIR})(?:\s+(?:and\s+)?{_PAIR})*", re.IGNORECASE)
-_ONE = re.compile(rf"(?:(saadhe|sadhe|saade|sade)\s+)?({_FIG}|{_WORDS})\s*({_MULTS})\b", re.IGNORECASE)
-# a spoken count right before a unit: "paanch bori", "five bags"
-_COUNT = re.compile(rf"\b({_WORDS})(?=\s+(?:{UNIT}|bori|"
-                    r"boriyan|katta|katte|peti|petiyan|dabba|dabbe|dibba|dibbe)\b)", re.IGNORECASE)
-
-
-def _plain(n: Decimal) -> str:
-    return str(int(n)) if n == n.to_integral() else format(n.normalize(), "f")
-
-
 def expand_numbers(text: str) -> str:
-    """'1.5k' -> '1500', '2 hazaar paanch sau' -> '2500'. Figures without a unit are left alone."""
-    def seq(m: re.Match) -> str:
-        parts = []
-        for p in _ONE.finditer(m.group(0)):
-            w = p.group(2).lower()
-            n = Decimal(w.replace(",", "")) if w[0].isdigit() else Decimal(WORD_NUM[w])
-            if p.group(1):
-                n += Decimal("0.5")
-            mult = MULT.get(p.group(3).lower(), 1000)
-            parts.append((n * mult, mult))
-        after = m.string[m.end():]
-        rupees = (max(x for _, x in parts) >= 1000 and re.search(r"(?:k|lakhs?|lacs?|crores?)$", m.group(0), re.IGNORECASE)
-                  and not re.search(r"(?:₹|rs\.?|inr|@|\bat)\s*$", m.string[:m.start()], re.IGNORECASE)
-                  and not re.match(r"\s*(?:rs\b|rupees|rupaye|bags?|tins?|cartons?|packets?|packs?|box|kgs?|litres?|pieces?|units?|bori|peti)",
-                                   after, re.IGNORECASE))            # nobody says "5k" for bags of sugar
-        sign = "₹" if rupees else ""
-        if all(parts[i][1] > parts[i + 1][1] for i in range(len(parts) - 1)):
-            return sign + _plain(sum((v for v, _ in parts), Decimal("0")))
-        return " ".join(_plain(v) for v, _ in parts)
-    out = _SEQ.sub(seq, text)
-    out = re.sub(r"\b(\d+)\s+(?:dozens?|darjan)\s+(?=(?:bags?|tins?|cartons?|packets?|packs?|box|pieces?|bottles?)\b)",
-                 lambda m: f"{int(m[1]) * 12} ", out, flags=re.IGNORECASE)
-    return _COUNT.sub(lambda m: _plain(Decimal(WORD_NUM[m.group(1).lower()])), out)
+    """'1.5k' -> '₹1500', '2 hazaar paanch sau' -> '2500', 'twenty five bags' -> '25 bags'. Figures on their own stay as typed."""
+    from app.chat import numbers
+    return numbers.expand(text, UNIT)
 
 
 # ------------------------------------------------------------------ dates --
@@ -83,14 +36,19 @@ _DAYS = {"monday": 0, "tuesday": 1, "wednesday": 2, "thursday": 3, "friday": 4, 
          "somvar": 0, "somwar": 0, "mangalvar": 1, "mangalwar": 1, "budhvar": 2, "budhwar": 2, "guruvar": 3, "guruwar": 3,
          "shukravar": 4, "shukrawar": 4, "shanivar": 5, "shaniwar": 5, "ravivar": 6, "raviwar": 6, "itvar": 6, "itwar": 6}
 _KO = r"(?:\s+(?:ko|ka|ki|ke)\b)?"
-_DM = re.compile(rf"(?:\bon\s+|\bdated?\s+)?\b(\d{{1,2}})(?:st|nd|rd|th)?\s+(?:of\s+)?({_MON})\b\.?(?:,?\s*(20\d\d)\b)?{_KO}", re.IGNORECASE)
+_DM = re.compile(rf"(?:\bon\s+|\bdated?\s+)?\b(\d{{1,2}})(?:st|nd|rd|th)?[\s-]+(?:of\s+)?({_MON})\b\.?(?:,?[\s-]*(20\d\d)\b|[\s-]*['’](\d\d)\b|-(\d\d)\b)?{_KO}", re.IGNORECASE)
 _MD = re.compile(rf"(?:\bon\s+|\bdated?\s+)?\b({_MON})\s+(\d{{1,2}})(?:st|nd|rd|th)?\b(?!\s*(?:bags?|tins?|cartons?|kg|bori))"
                  rf"(?:,?\s*(20\d\d)\b)?{_KO}", re.IGNORECASE)
 _NUMERIC = re.compile(rf"(?:\bon\s+|\bdated?\s+)?(?<![\d/.-])(\d{{1,2}})[/-](\d{{1,2}})(?:[/-](20\d\d|\d\d))?(?![\d/-]){_KO}", re.IGNORECASE)
+_DOTTED = re.compile(rf"(?:\bon\s+|\bdated?\s+|\bdt\.?\s+)?(?<![\d.])(\d{{1,2}})\.(\d{{1,2}})\.(20\d\d|\d\d)(?![\d.]){_KO}", re.IGNORECASE)
+# "on the 28th", "28th ko", "25 tarikh ko": this month's, or last month's if that is still to come
+_NTH = re.compile(rf"\b(?:on\s+)?(?:the\s+)?(\d{{1,2}})(?:(?:st|nd|rd|th)\b(?!\s*(?:floor|class|std|standard|block|cross|main|lane|street|road|time|week|half|quarter))|\s*(?:tarikh|tareekh|taarikh|tariq)\b){_KO}", re.IGNORECASE)
+_SHORT_DAY = re.compile(rf"\b(?:on|last|this)\s+(mon|tues?|wed|thurs?|fri|sat|sun)\b\.?|\b(budh|shukr)\s+ko\b", re.IGNORECASE)
+_TARSO = re.compile(r"\b(?:tarso|tarson|(narso|narson))\b", re.IGNORECASE)
 _ISO = re.compile(r"(?:\bon\s+)?\b(20\d\d)-(\d\d)-(\d\d)\b")
 _AGO = re.compile(r"\b(\d{1,2})\s*(?:days?\s+(?:ago|back)|din\s+(?:pehle|pahle|pehele))\b", re.IGNORECASE)
-_DBY = re.compile(r"\b(?:the\s+)?day\s+before\s+yesterday(?:'s)?\b|\bparson?\b(?:\s+(?:ki|ka|ke|ko)\b)?", re.IGNORECASE)
-_YDAY = re.compile(r"\byesterday\b|\bkal\b", re.IGNORECASE)
+_DBY = re.compile(r"\b(?:the\s+)?day\s+before\s+yesterday(?:'s)?\b|\bpars(?:on?|oo?n?)\b(?:\s+(?:ki|ka|ke|ko)\b)?", re.IGNORECASE)
+_YDAY = re.compile(r"\byesterday\b|\blast\s+(?:night|evening)\b|\bkal\b|\byday\b", re.IGNORECASE)
 _WEEKDAY = re.compile(rf"(?:\b(?:on|last)\s+)?\b({'|'.join(_DAYS)})\b{_KO}", re.IGNORECASE)
 
 
@@ -124,10 +82,13 @@ def find_date(text: str) -> tuple[date | None, str]:
         return _make(int(m[1]), int(m[2]), int(m[3])), cut(m)
     if (m := _DM.search(text)):
         mon = MONTHS[m[2].lower()]
-        return (_make(int(m[3]), mon, int(m[1])) if m[3] else _recent(mon, int(m[1]), now)), cut(m)
+        y = int(m[3]) if m[3] else 2000 + int(m[4] or m[5]) if m[4] or m[5] else 0
+        return (_make(y, mon, int(m[1])) if y else _recent(mon, int(m[1]), now)), cut(m)
     if (m := _MD.search(text)):
         mon = MONTHS[m[1].lower()]
         return (_make(int(m[3]), mon, int(m[2])) if m[3] else _recent(mon, int(m[2]), now)), cut(m)
+    if (m := _DOTTED.search(text)):
+        return _make(int(m[3]) if len(m[3]) == 4 else 2000 + int(m[3]), int(m[2]), int(m[1])), cut(m)
     if (m := _NUMERIC.search(text)):
         d, mon = int(m[1]), int(m[2])
         if mon > 12 or d > 31 or d == 0 or mon == 0:
@@ -140,11 +101,24 @@ def find_date(text: str) -> tuple[date | None, str]:
         return now - timedelta(days=int(m[1])), cut(m)
     if (m := _DBY.search(text)):
         return now - timedelta(days=2), cut(m)
+    if (m := _TARSO.search(text)):
+        return now - timedelta(days=4 if m[1] else 3), cut(m)
     if _YDAY.search(text):
         return now - timedelta(days=1), text
     if (m := _WEEKDAY.search(text)):
         back = (now.weekday() - _DAYS[m[1].lower()]) % 7
+        if not back and re.match(r"\s*last\b", m[0], re.IGNORECASE):
+            back = 7                                       # "last Friday", said on a Friday
         return now - timedelta(days=back), cut(m)
+    if (m := _SHORT_DAY.search(text)):
+        want = {"mon": 0, "tue": 1, "wed": 2, "thu": 3, "fri": 4, "sat": 5, "sun": 6, "bud": 2, "shu": 4}[(m[1] or m[2]).lower()[:3]]
+        return now - timedelta(days=(now.weekday() - want) % 7 or (7 if m[0].lower().startswith("last") else 0)), cut(m)
+    if (m := _NTH.search(text)) and 1 <= int(m[1]) <= 31:
+        first = now.replace(day=1)
+        for _ in range(3):                                 # "the 31st" in a month of 30 days is the month before's
+            if int(m[1]) <= calendar.monthrange(first.year, first.month)[1] and first.replace(day=int(m[1])) <= now:
+                return first.replace(day=int(m[1])), cut(m)
+            first = (first - timedelta(days=1)).replace(day=1)
     if re.search(r"\b(today|aaj)\b", text, re.IGNORECASE):
         return now, text
     return None, text
@@ -195,13 +169,22 @@ def find_period(text: str) -> tuple[dict[str, str], str] | None:
 
 # ------------------------------------------- did it happen, or is it a question or plan? --
 _COMMAND = re.compile(r"^\s*(?:please\s+)?(?:record|add|enter|log|note|save)\b", re.IGNORECASE)
-_QUESTION = re.compile(r"\?\s*$|^\s*(?:kya|has|did|does|do|is|are|was|were|when|why|who|whom|which|how|what|where|"
-                       r"have\s+(?:i|we|they|you))\b|\bkya\s*[.!]*\s*$|\bkya\s*\?", re.IGNORECASE)
-_NEGATIVE = re.compile(r"\b(?:not|nahi|nahin|nahee|never|didnt|hasnt|havent|dont|wont)\b|n['’]t\b", re.IGNORECASE)
-_PLAN = re.compile(r"\b(?:will|going to|gonna|need to|needs to|have to|has to|want to|wants to|must|plan to|promised|promises|promise|expecting|remind me|"
-                   r"tomorrow|next (?:week|month)|dega|degi|denge|dunga|doonga|dungi|doongi|lunga|loonga|karunga|karungi|"
-                   r"karenge|karega|karegi|karna hai|karni hai|milega|milegi|milenge|aayega|aayegi|aayenge|bhejega|"
-                   r"bhejunga|yaad dila\w*)\b", re.IGNORECASE)
+_QUESTION = re.compile(r"\?\s*$|^\s*(?:kya|has|did|does|do(?=\s+(?:i|we|you|they|my|our|the|these|those|any|all|customers?|people|suppliers?)\b)|is|are|was|were|when|why|who|whom|which|how|what|where|"
+                       r"have\s+(?:i|we|they|you))\b|\bkya\s*[.!]*\s*$|\bkya\s*\?|"
+                       r"\b(?:kab|kitn[aei]|kisne|kisko|kiske|kyun?|kyon|kyoon|kaise|kaun\w*|kahan|kaha\s+se)\b|"
+                       r"\b(?:check|tell\s+me|see|confirm|verify|know|find\s+out)\s+(?:if|whether)\b|\b(?:right|correct|na|sahi)\s*[?]*\s*$|^\s*agar\b", re.IGNORECASE)
+_NEGATIVE = re.compile(r"\b(?:not|nahi|nahin|nahee|nahee?n|nahii|nhi|nhin|nai|never|didnt|dint|hasnt|havent|dont|wont|cant|cannot|couldnt|wouldnt|isnt|wasnt|arent|"
+                       r"refus\w*|unable|fail(?:ed|s)?|bounce[ds]?|declined|rejected|denied|denies|forgot|cancell?ed|called\s+off|maaf|waived|"
+                       r"took\s+(?:it|them)\s+back|no\s+(?:payment|sale|sales)|without\s+paying|in\s+vain)\b|n['’]t\b|"
+                       r"\b(?:ni|na|mat)\s+(?:diya|di|diye|aaya|aayi|aaye|liya|li|kiya|hua|hui|bhara|becha|bika|mila|mile)\b", re.IGNORECASE)
+_PLAN = re.compile(r"\b(?:will|going to|gonna|need to|needs to|have to|has to|want to|wants to|wanted to|must|plan to|planning|promised|promises|promise|expect\w*|remind\w*|"
+                   r"yet to|about to|trying to|tried to|almost|nearly|supposed to|agreed to|intends?|might|(?<!\d )(?<!\d)(?<!\dst )(?<!\dnd )(?<!\drd )(?<!\dth )(?<!in )(?<!of )(?<!since )may(?!\s+(?:\d{1,2}|20\d\d)(?:st|nd|rd|th)?\b)|maybe|perhaps|possibly|probably|shayad|i think|i guess|"
+                   r"claims?|claimed|says?|said|could have|would have|ask(?:ed|ing|s)?|request\w*|demand\w*|waiting|chasing|"
+                   r"tom+or+ow|tmrw|tmr|coming|upcoming|next|by\s+(?:mon|tues|wednes|thurs|fri|satur|sun)day|budget|target|estimate\w*|quotation|quote|enquiry|inquiry|usually|normally|generally|last time|"
+                   r"every\s+(?:day|week|month)|monthly|every time|"
+                   r"[dl]eg[ai]|[dl]enge|(?!omega\b)\w{2,}(?:[uo]+ng[ai]|enge|aega|aegi|yega|yegi|ega|egi)|hog[aei]|honge|hote?\s+to|hoti\s+to|hota\s+to|"
+                   r"(?:karna|karni|karne|dena|deni|dene|lena|leni|lene|bharna|bharni|bhejna|bhejni|aana|aani|aane|jaana|jana|hona|honi|kharidna|bechna|mangwana)\s+(?:hai|hain|padega|padegi|padta|chahiye|baaki|baki|tha|thi)|"
+                   r"chahiye|bhar\s+(?:do|dena|dijiye)|bharwa\s+do|hone\s+wal[aei]|jaane\s+wal[aei]|yaad dila\w*)\b", re.IGNORECASE)
 _UNPAID = re.compile(r"\b(?:due|pending|unpaid|dena hai|deni hai|bharna hai|baki hai|baaki hai|aaya|aayi|aa gaya|aa gayi|"
                      r"has come|came)\b", re.IGNORECASE)
 _PAID = re.compile(r"\b(?:paid|pay kiya|gave|spent|diya|diye|dia|de di|di|bhara|bhar diya|kiya|laga|lage|kharch\w*)\b", re.IGNORECASE)

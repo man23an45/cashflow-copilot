@@ -15,13 +15,14 @@ from __future__ import annotations
 
 import re
 
+from app.chat import numbers
 from app.chat.reading import UNIT, drop_remark, event_kind, expand_numbers, find_date, numbers_in
 from app.clock import today
 
 # Hindi words for things a shop sells → the English names the item list understands.
 ITEM_WORDS = [
     (r"\b(tel|tael)\b", "oil"), (r"\b(cheeni|chini|shakkar)\b", "sugar"), (r"\b(chawal|chaawal)\b", "rice"),
-    (r"\b(aata|atta)\b", "atta"), (r"\b(daal|dal|arhar|toor)\b", "dal"), (r"\bchai ?patti\b", "tea"),
+    (r"\b(aata|atta|ata|aataa)\b", "atta"), (r"\b(?:arhar|tur)\s+(?:daal|dal)\b", "toor dal"), (r"\b(?:daal)\b", "dal"), (r"\barhar\b", "toor dal"), (r"\bchai ?patti\b", "tea"),
     (r"\b(?:ande|anda|andey)\b", "eggs"), (r"\b(?:doodh|dudh)\b", "milk"), (r"\bsabun\b", "soap"), (r"\bnamak\b", "salt"),
     (r"\bhaldi\b", "turmeric powder"), (r"\b(?:lal\s+)?mirchi?\s+powder\b|\blal\s+mirchi?\b", "red chilli powder"),
     (r"\bek\b(?=\s+(bag|bags|tin|tins|carton|cartons|packet|packets|box|boxes|kg|bori|peti))", "1"),
@@ -33,6 +34,9 @@ ITEM_WORDS = [
 
 # Everyday spellings and fillers, tidied before the rules (Notion #23: real shopkeeper phrasing).
 TIDY: list[tuple[str, str]] = [
+    (r"\b(ne|ko)\s+(?:baaki|baki|bache\s+hue)\s+(?=(?:₹|rs\.?)?\s*\d)", r"\1 "),
+    # "9500 ki cheeni": a sum of money, never 9500 bags
+    (r"(?<![\w₹.,-])(?:rs\.?\s*)?(\d[\d,]*(?:\.\d+)?)\s*(?:rs|rupaye|rupay|rupees)?\s+(?:ki|ka|ke)\s+(?=(?:cheeni|chini|sugar|atta|aata|chawal|rice|dal|daal|tel|oil|chai|doodh|milk|saman|maal|sabun|namak|maida|poha|ghee|besan|biscuits?)\b)", r"₹\1 ki "),
     # "Sharma Stores ka purana baaki ₹12,000 hai" (before "purana" is tidied away below)
     (r"^\s*(.+?)\s+(?:ka|ke|ki)\s+(?:purana|purane|pichla|pichhla)\s+(?:baki|baaki|udhaar|udhar|hisaab|hisab)\s+"
      r"(?:₹\s*|rs\.?\s*)?(\d[\d,]*(?:\.\d+)?)\s*(?:rupaye|rs)?\s*(?:hai)?\s*$", r"\1 owes me ₹\2 from before"),
@@ -191,7 +195,7 @@ RULES: list[tuple[str, str]] = [
      r"chukaya|chuka diye|transfer kiye|transfer kiya|payment kiya|payment kar diya)\b(.*)$", r"paid ₹\2 to \1\3"),
 
     # ---- goods in / out ----
-    (r"\b(\d[\d,]*(?:\.\d+)?)\s*(?:ke|ki)?\s*(?:rate|bhav|bhaav|daam)\s*(?:se|pe|par|me|mein)?\b", r"at ₹\1 each"),
+    (r"\b(\d[\d,]*(?:\.\d+)?)\s*(?:ke|ki)?\s*(?:rate|bhav|bhaav|daam)\b(?:\s+(?:se|pe|par|me|mein)\b)?", r"at ₹\1 each"),
     (r"\b(?:rate|bhav|bhaav)\s+(\d[\d,]*(?:\.\d+)?)\b", r"at ₹\1 each"),
     (rf"\b{NUM}\s+(?:me|mein)\s+(?=becha|bech|bika|diya)", r"₹\1 "),          # total or rate? the app asks
     (r"^\s*(.+?)\s+se\s+(.+?)\s+(?:aaya|aaye|aayi|mila|mile|aa gaya|aa gaye|utra|utre)\b(.*)$", r"received \2 from \1\3"),
@@ -215,6 +219,26 @@ RULES: list[tuple[str, str]] = [
 # More everyday ways to say it, found by the demo shop's daily simulation (demo/general-store/simulate_day.py).
 # These run first, once the day and "udhaar" have been lifted out.
 _WALLET = r"(?:gpay|g pay|google pay|phonepe|phone pe|paytm|upi|online|bhim)"
+_RS = r"(?:₹\s*|rs\.?\s*)?\d[\d,]*(?:\.\d+)?(?:\s*(?:rupaye|rupay|rs))?"
+_BY = r"(?:\s+(?:cash|nakad|upi|gpay|phonepe|paytm|online|cheque|neft|card)(?:\s+(?:se|me|mein))?)?"
+# the same few things in every word order people use, brought to one: "X ne N diye", "X ko N diye"
+ORDER: list[tuple[str, str]] = [
+    (rf"^\s*(.+?)\s+ko\s+({_RS})\s+(?:ka\s+|ki\s+)?(salary|pagar|tankhwah|tankha)\s+(?:di|diye|diya|de\s+di)\b", r"paid ₹\2 salary \1"),
+    (r"\b(?:rupay|rupey|rupiye|rupaya|rupye|rupe|rupai|rupaiya)\b", "rupaye"), (r"(?<![\w.])(\d+(?:\.\d+)?)(bori|peti|katta|katte|dabba|dabbe|kilo|packet)\b", r"\1 \2"),
+    (r"\b(sharma|gupta|patel|verma|singh|mehta|yadav|khan|reddy|nair|jain|agarwal|aggarwal|shah|joshi|mishra)(?:ji|bhai|sahab|saab)\b", r"\1"),
+    (r"\b(ne|ko|se)\s+(?:mujhe|hume|humko|hamko|maine|humne|hamne)\s+", r"\1 "), (r"^\s*(?:maine|humne|hamne|mujhe|hume|humko)\s+(?=\S+\s+(?:\S+\s+)?(?:ko|se|ne)\b)", ""),
+    (rf"^\s*(.+?)\s+(ne|ko)\s+(?:diye|diya|paid)\s+({_RS})\s*$", r"\1 \2 \3 diye"),
+    (rf"^\s*({_RS}{_BY})\s+(?:diye|diya|bheje)\s+(.+?)\s+(ne|ko)\s*$", r"\2 \3 \1 diye"), (rf"^\s*(?:mujhe\s+|hume\s+|humko\s+)?({_RS}{_BY})\s+(?:mile|mila|aaye|aaya)\s+(.+?)\s+se\s*$", r"\2 se \1 mile"),
+    (rf"^\s*(.+?\s+ne\s+{_RS}{_BY})\s+(?:chuka\s+diye|chuka\s+diya|chukaye|chukaya|jama\s+kar(?:waye|aye|waya|aya)|jama\s+kiye|lauta\s+ke\s+diye)\b", r"\1 diye"),
+    (rf"^\s*(.+?\s+ko\s+{_RS}{_BY})\s+(?:chuka\s+diye|chuka\s+diya|chukaye|chukaya|pay\s+kiy[ae]|pay\s+kar\s+diy[ae]|paid|(?:ki\s+|ka\s+)?payment\s+(?:ki|kari|kiya|kar\s+di|kar\s+diya))\b", r"\1 diye"),
+    (rf"^\s*(.+?)\s+ko\s+(?:paid|payment\s+(?:ki|kari|kiya|kar\s+di|kar\s+diya))\s+({_RS})\s*$", r"\1 ko \2 diye"),
+    (rf"^\s*(.+?)\s+ka\s+payment\s+(?:kiya|kar\s+diya|ho\s+gaya)\s+({_RS})\s*$", r"\1 ko \2 diye"),
+    (rf"^\s*(\D+?)(?<!\bne)(?<!\bko)(?<!\bse)\s+({_RS}{_BY})\s+(?:de\s+gay[aei]|de\s+gaye)\b", r"\1 ne \2 diye"),
+    (rf"^\s*(\D+?)(?<!\bne)(?<!\bko)(?<!\bse)\s+({_RS}{_BY})\s+le\s+gay[aei]\s*$", r"\1 ko \2 diye"),
+    (rf"^\s*(.+?\s+se\s+{_RS}{_BY})\s+(?:mil\s+gay[aei]|liye|liya|vasool\s+kiye)\b", r"\1 mile"),
+    (r"\b(?:bechi|bech\s+di|bech\s+diy[ae]|bik\s+gay[aei]|bik\s+gaye)\b", "becha"), (r"\b(?:mangayi|mangaayi|mangwayi|kharidi|kharid\s+li|kharid\s+liya)\b", "mangaya"),
+]
+_ORDER = [(re.compile(p, re.IGNORECASE), r) for p, r in ORDER]
 SAID: list[tuple[str, str]] = [
     # "Ramesh ne 150 gpay kiya", "Patel ko 2000 phonepe kiya"
     (rf"^\s*(.+?)\s+ne\s+{NUM}\s*(?:rupaye|rs)?\s*(?:ka |ke )?{_WALLET}\s+(?:kiya|kiye|kar\s?diya|kar\s?diye|bheja|bheje)\b(.*)$", r"received ₹\2 from \1 by UPI\3"),
@@ -237,6 +261,7 @@ ENGLISH: list[tuple[str, str]] = [
     (rf"^\s*(?!i\b|we\b|was\b|not\b)(\D+?)\s+(?:has\s+|have\s+)?(?:delivered|supplied)\s+({_QTY_UNIT}.+)$", r"received \2 from \1"),
     # "Received 2235 from Gupta Tea Stall in cash": how it was paid says it's money, not goods
     (rf"^\s*(received|got|collected)\s+(\d[\d,]*(?:\.\d+)?)\s+from\s+(?=.*\b(?:(?:in|by)\s+(?:cash|upi|card|cheque|check|bank transfer)|on\s+gpay)\b)", r"\1 ₹\2 from "),
+    (r"^(\s*(?:naya|nayi|new|add)\s+(?:customer|grahak|supplier|vendor|party))\s+(?:jodo|jodiye|banao|add)\s+", r"\1 "),
     (r"\bgot\s+(?=(?:damaged|broken|spoil(?:ed|t)|expired|stolen|lost)\b)", ""),
     (r"^(\s*(?:naya|nayi|new|add)\s+(?:customer|grahak|supplier|vendor|party)\s+\S.*?)\s+(?:jodo|jod do|jodna|add karo|add kar do|likho|likh lo|banao|bana do)\s*[.!]*\s*$", r"\1"),
 ]
@@ -244,9 +269,10 @@ _SAID = [(re.compile(p, re.IGNORECASE), r) for p, r in SAID]
 _ENGLISH = [(re.compile(p, re.IGNORECASE), r) for p, r in ENGLISH]
 _COMPILED = [(re.compile(p, re.IGNORECASE), r) for p, r in RULES]
 _TIDY = [(re.compile(p, re.IGNORECASE), r) for p, r in TIDY]
+_ITEM_UNITS = [re.compile(p, re.IGNORECASE) for p in (r"\b(?:bori|boriyan|boriya|katta|katte)\b", r"\b(?:peti|petiyan|petiya)\b", r"\b(?:dabba|dabbe|dibba|dibbe|piipa|peepa|peepe)\b")]
 _ITEMS = [(re.compile(p, re.IGNORECASE), r) for p, r in ITEM_WORDS]
 HINDI_HINT = re.compile(
-    r"\b(hai|hain|kitna|kitne|kitni|diye|diya|de|mile|mila|aaya|aaye|becha|bikri|ko|se|ne|ka|ke|ki|aaj|kal|agar|"
+    r"\b(hai|hain|dalwaya|dalwaye|bharwaya|bechi|rupaye|rupay|rupey|mangaya|mangayi|kharidi|kitna|kitne|kitni|diye|diya|de|mile|mila|aaya|aaye|becha|bikri|ko|se|ne|ka|ke|ki|aaj|kal|agar|"
     r"bacha|bache|baki|baaki|lena|dena|bhejo|bhara|kharcha|naya|nayi|purana|kya|kaunsa|kisko|kisne|mujhe|sakta|"
     r"doon|dun|tel|cheeni|chawal|daal|bori|peti|udhaar|udhar|galla|bhada|kiraya|bijli|tankhwah|kal|jama|rokad|nakad|"
     r"vasooli|vasuli|hisaab|hisab|dabba|dabbe|wali|wale|dia|gaya|scan|mangwana|fasa|purane|party|bhai|ji|kiya|"
@@ -318,6 +344,9 @@ def _rewrite(text: str) -> str:
         out = re.sub(r"\s*\bon credit\b\s*", " ", out)
     else:
         credit = False
+    for rx, rep in _ORDER:
+        out = rx.sub(rep, out)
+    out = _ITEM_UNITS[0].sub("bags", _ITEM_UNITS[1].sub("cartons", _ITEM_UNITS[2].sub("tins", out)))
     for rx, rep in _SAID:
         out = rx.sub(rep, out)
     for rx, rep in _TIDY:
@@ -346,9 +375,18 @@ DEV_WORDS = {
     "उधार": "udhaar", "पुराना": "purana", "नया": "naya", "ग्राहक": "grahak", "किसने": "kisne", "किसको": "kisko",
     "पैसे": "paise", "यूपीआई": "UPI", "कैश": "cash", "नकद": "nakad", "स्टॉक": "stock", "कम": "kam",
     "ख़त्म": "khatam", "खत्म": "khatam", "रेट": "rate", "भाव": "bhav", "रुपया": "rupaya",
+    "नहीं": "nahi", "नही": "nahi", "मत": "mat", "ना": "na", "शायद": "shayad", "चाहिए": "chahiye", "चाहिये": "chahiye", "भरना": "bharna", "भरूंगा": "bharunga", "करना": "karna",
+    "परसों": "parso", "पहले": "pehle", "पिछले": "pichle", "पिछला": "pichla", "पिछली": "pichli", "हफ्ते": "hafte", "हफ़्ते": "hafte", "महीने": "mahine", "दिन": "din", "साल": "saal", "तारीख": "tarikh",
+    "जनवरी": "january", "फरवरी": "february", "मार्च": "march", "अप्रैल": "april", "मई": "may", "जून": "june", "जुलाई": "july", "अगस्त": "august", "सितंबर": "september", "सितम्बर": "september",
+    "अक्टूबर": "october", "अक्तूबर": "october", "नवंबर": "november", "नवम्बर": "november", "दिसंबर": "december", "दिसम्बर": "december",
+    "सोमवार": "somvar", "मंगलवार": "mangalvar", "बुधवार": "budhvar", "गुरुवार": "guruvar", "शुक्रवार": "shukravar", "शनिवार": "shanivar", "रविवार": "ravivar",
+    "कब": "kab", "कौन": "kaun", "क्यों": "kyun", "कैसे": "kaise", "कहां": "kahan", "कहाँ": "kahan", "और": "aur", "किलो": "kilo", "ग्राम": "gram", "पैकेट": "packet", "टिन": "tin",
+    "खरीदी": "kharidi", "खरीदा": "kharida", "बेची": "bechi", "बेचे": "beche", "भेजी": "bheji", "ली": "li", "लिया": "liya", "ले": "le", "मुझे": "mujhe", "मैंने": "maine", "हमने": "humne",
+    "जोड़ो": "jodo", "जोड़ें": "jodo", "दूध": "doodh", "नमक": "namak", "साबुन": "sabun", "बासमती": "basmati", "मैदा": "maida", "घी": "ghee", "हिसाब": "hisaab", "बताओ": "batao", "दिखाओ": "dikhao",
     "वापस": "wapas", "वापिस": "wapas", "खराब": "kharab", "ख़राब": "kharab", "घर": "ghar", "लिए": "liye", "लिये": "liye", "हो": "ho",
     "गया": "gaya", "गए": "gaye", "गये": "gaye", "गई": "gayi", "गयी": "gayi", "टूट": "toot", "चोरी": "chori", "लौटा": "lauta", "किए": "kiye",
 }
+DEV_WORDS |= {k: v for k, v in numbers.DEV.items() if k not in DEV_WORDS}
 _V = {"अ": "a", "आ": "aa", "इ": "i", "ई": "ee", "उ": "u", "ऊ": "oo", "ए": "e", "ऐ": "ai", "ओ": "o", "औ": "au", "ऋ": "ri"}
 _M = {"ा": "aa", "ि": "i", "ी": "ee", "ु": "u", "ू": "oo", "े": "e", "ै": "ai", "ो": "o", "ौ": "au", "ृ": "ri"}
 _C = {"क": "k", "ख": "kh", "ग": "g", "घ": "gh", "ङ": "n", "च": "ch", "छ": "chh", "ज": "j", "झ": "jh", "ञ": "n",

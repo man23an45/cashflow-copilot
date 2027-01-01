@@ -21,6 +21,8 @@ BASE = "https://generativelanguage.googleapis.com/v1beta"
 _model_cache: dict[str, str] = {}          # key suffix -> model that last worked
 RETRYABLE = {404, 429, 500, 503, 504}      # overloaded, rate-limited or retired model
 MAX_FALLBACKS = 4
+ONE_CALL = 9.0                             # seconds for one model to answer
+_slow_until: dict[str, float] = {}         # model -> don't try it first again before this time
 RACE_WIDTH = 3                             # models tried in parallel before one is known to work
 _cooldown_until: dict[str, float] = {}     # key suffix -> time when quota errors may have cleared
 
@@ -83,6 +85,7 @@ class GeminiProvider(Provider):
              "parametersJsonSchema": t["input_schema"]} for t in tools.schemas]}]
 
     thinking = True
+    deadline: float | None = None             # time.monotonic() by which the whole answer must be ready
 
     def _gen_config(self) -> dict[str, Any]:
         cfg: dict[str, Any] = {"maxOutputTokens": config.MAX_TOKENS}
@@ -176,7 +179,7 @@ class GeminiProvider(Provider):
 
         def call(model: str):
             try:
-                r = self.http.post(f"{BASE}/models/{model}:generateContent", headers=self.headers, json=body)
+                r = self._post(model, body)
                 return model, r
             except (httpx.HTTPError, Exception):   # timeout or network error: treat as no answer
                 return model, None
@@ -198,6 +201,17 @@ class GeminiProvider(Provider):
             return None
         finally:
             pool.shutdown(wait=False, cancel_futures=True)
+
+    def _post(self, model: str, body: dict[str, Any]):
+        """One call, never longer than the time this answer has left (`deadline`, set by the API)."""
+        import time
+        wait = {}
+        if self.deadline is not None:
+            left = self.deadline - time.monotonic()
+            if left < 1:
+                raise RuntimeError("Gemini: out of time for this answer")
+            wait = {"timeout": min(ONE_CALL, left)}
+        return self.http.post(f"{BASE}/models/{model}:generateContent", headers=self.headers, json=body, **wait)
 
     def _generate(self, body_for: Any) -> dict[str, Any]:
         """POST generateContent, moving to the next model if one is overloaded or gone."""
@@ -224,13 +238,18 @@ class GeminiProvider(Provider):
                 raise QuotaExceeded("Gemini quota exceeded on every model tried.")
             errors.append("no model answered the first request")
         for model in self._ordered_models():
+            if _slow_until.get(model, 0) > time.time() and not self.strict and self.deadline is not None:
+                errors.append(f"{model}: slow a moment ago")
+                continue
             self.model = model
             for _ in range(2):                       # second try only if thinking was rejected
                 try:
-                    r = self.http.post(f"{BASE}/models/{model}:generateContent",
-                                       headers=self.headers, json=body_for())
+                    r = self._post(model, body_for())
                 except httpx.TimeoutException:
                     errors.append(f"{model}: timeout")
+                    _slow_until[model] = time.time() + 180
+                    if _model_cache.get(k) == model:
+                        del _model_cache[k]
                     break
                 if r.status_code == 400 and self.thinking and "think" in r.text.lower():
                     self.thinking = False

@@ -216,6 +216,33 @@ LEDGER_TOOLS: list[dict[str, Any]] = [
                                                "this_month", "last_month", "this_year", "last_year"]},
          "start_date": {"type": "string", "description": "YYYY-MM-DD, with end_date, instead of period"},
          "end_date": {"type": "string"}}}},
+    {"name": "get_money_received",
+     "description": "Payments customers made towards their dues in a period, for everyone or one customer. Entries in the book only, not the bank statement.",
+     "input_schema": {"type": "object", "properties": {"party": {"type": "string"},
+         "period": {"type": "string", "enum": ["today", "yesterday", "this_week", "last_week",
+                                               "this_month", "last_month", "this_year", "last_year"]},
+         "start_date": {"type": "string", "description": "YYYY-MM-DD, with end_date, instead of period"},
+         "end_date": {"type": "string"}}}},
+    {"name": "get_goods_received",
+     "description": "Goods bought or received from suppliers in a period, by item; optionally one item or one supplier. Entries in the book only.",
+     "input_schema": {"type": "object", "properties": {"item": {"type": "string"}, "party": {"type": "string"},
+         "period": {"type": "string", "enum": ["today", "yesterday", "this_week", "last_week",
+                                               "this_month", "last_month", "this_year", "last_year"]},
+         "start_date": {"type": "string", "description": "YYYY-MM-DD, with end_date, instead of period"},
+         "end_date": {"type": "string"}}}},
+    {"name": "get_returns_and_losses",
+     "description": "Goods returned by customers, sent back to suppliers, damaged or lost, or taken for home, in a period. Entries in the book only.",
+     "input_schema": {"type": "object", "properties": {"kind": {"type": "string", "enum": ["sales_return", "purchase_return", "stock_loss", "own_use"]},
+         "item": {"type": "string"}, "party": {"type": "string"},
+         "period": {"type": "string", "enum": ["today", "yesterday", "this_week", "last_week", "this_month", "last_month", "this_year", "last_year"]},
+         "start_date": {"type": "string"}, "end_date": {"type": "string"}}, "required": ["kind"]}},
+    {"name": "get_stock_on",
+     "description": "How much of one item was in stock at the end of a past day.",
+     "input_schema": {"type": "object", "properties": {"item": {"type": "string"}, "date": {"type": "string", "description": "YYYY-MM-DD"}},
+                      "required": ["item", "date"]}},
+    {"name": "get_invoice",
+     "description": "One sales invoice or purchase bill by its number: who, when, how much, and what is still unpaid.",
+     "input_schema": {"type": "object", "properties": {"invoice": {"type": "string"}}, "required": ["invoice"]}},
     {"name": "get_activity_log",
      "description": "Entries saved through the chat (newest first).",
      "input_schema": {"type": "object", "properties": {"limit": {"type": "integer", "default": 10}}}},
@@ -269,6 +296,7 @@ class ToolRunner:
     def __init__(self, store: TransactionStore) -> None:
         self.store = store
         self.pending = None          # set by prepare_entry; the API shows it for confirmation
+        self.one_slip = self.left_out = False
         self._handlers: dict[str, Callable[..., Any]] = {
             "get_data_coverage": self.get_data_coverage,
             "get_cash_position": self.get_cash_position,
@@ -289,6 +317,11 @@ class ToolRunner:
             "get_sold": self.get_sold,
             "get_best_sellers": self.get_best_sellers,
             "get_supplier_payments": self.get_supplier_payments,
+            "get_money_received": self.get_money_received,
+            "get_goods_received": self.get_goods_received,
+            "get_returns_and_losses": self.get_returns_and_losses,
+            "get_stock_on": self.get_stock_on,
+            "get_invoice": self.get_invoice,
             "prepare_entry": self.prepare_entry,
         }
 
@@ -303,8 +336,11 @@ class ToolRunner:
             return {"error": f"Unknown tool {name}"}
         try:
             return handler(**(args or {}))
-        except (ValueError, TypeError) as exc:   # bad dates/args or a validation problem
+        except ValueError as exc:                # bad dates or figures: the words are for the owner
             return {"error": str(exc)}
+        except Exception as exc:  # noqa: BLE001  a lookup asked for in a way it can't be answered
+            print(f"tool {name} failed: {type(exc).__name__}")
+            return {"error": "That couldn't be looked up. Please check the names, dates and figures."}
 
     def _txs(self) -> list[Transaction]:
         txs = self.store.transactions
@@ -489,6 +525,48 @@ class ToolRunner:
         from app.ledger import book as L
         return L.paid_to_suppliers(self._book(), **self._days(period, start_date, end_date))
 
+    def get_money_received(self, party: str = "", period: str = "this_month", start_date: str | None = None, end_date: str | None = None) -> dict[str, Any]:
+        from app.ledger import book as L
+        b = self._book()
+        return L.money_received(b, L.find_party(b, party, "customer").name if party else "", **self._days(period, start_date, end_date))
+
+    def get_goods_received(self, item: str = "", party: str = "", period: str = "this_month", start_date: str | None = None, end_date: str | None = None) -> dict[str, Any]:
+        from app.ledger import book as L
+        b = self._book()
+        return L.goods_received(b, L.find_item(b, item).sku if item else "", L.find_party(b, party, "supplier").name if party else "",
+                                **self._days(period, start_date, end_date))
+
+    def get_returns_and_losses(self, kind: str, item: str = "", party: str = "", period: str = "this_month", start_date: str | None = None,
+                               end_date: str | None = None) -> dict[str, Any]:
+        from app.ledger import book as L
+        if kind not in L.ADJUSTED:
+            raise ValueError("kind is one of: " + ", ".join(L.ADJUSTED))
+        b = self._book()
+        return L.adjustments_in(b, kind, L.find_item(b, item).sku if item else "", L.find_party(b, party).name if party else "",
+                                **self._days(period, start_date, end_date))
+
+    def get_stock_on(self, item: str, date: str) -> dict[str, Any]:
+        from datetime import date as d
+        from app.ledger import book as L
+        b = self._book()
+        it, on = L.find_item(b, item), d.fromisoformat(date)
+        first = min((m.date for m in b.movements if m.sku == it.sku), default=None)
+        if first is None or on < first:
+            return {"error": f"Your book has nothing for {it.name} before {first:%d %b %Y}." if first else f"Your book has no stock entries for {it.name}."}
+        q = L.stock_of(b, it.sku, on)
+        if q < 0:                                           # sales were entered for days before the stock was counted
+            return {"error": f"I can't tell for {it.name}: its stock was first counted after {on:%d %b %Y}."}
+        return {"item": it.name, "unit": it.unit, "quantity": L._num(q), "as_of": on.isoformat()}
+
+    def get_invoice(self, invoice: str) -> dict[str, Any]:
+        from app.ledger import book as L
+        b = self._book()
+        inv = next((i for i in b.invoices if i.id.upper() == invoice.upper()), None)
+        if inv is None:
+            return {"error": f"I couldn't find {invoice} in your book. Ask **Who owes me money?** to see the unpaid ones."}
+        return {"invoice": inv.id, "kind": inv.kind, "party": inv.party, "date": inv.date.isoformat(), "due": inv.due.isoformat(),
+                "amount": _money(inv.amount), "outstanding": _money(L.outstanding(b, inv))}
+
     def get_sales_and_expenses(self, period: str = "today", start_date: str | None = None, end_date: str | None = None) -> dict[str, Any]:
         from app.ledger import book as L
         out = L.sales_and_expenses(self._book(), **self._days(period, start_date, end_date))
@@ -549,6 +627,9 @@ class ToolRunner:
             p = L.prepare_expense(b, amount, category, method or "cash", "", date)
         else:
             raise ValueError(f"Unknown action {action}.")
+        if self.one_slip and self.pending is not None and self.pending.fingerprint != p.fingerprint:
+            self.left_out = True                 # an AI that prepares two: the first stays, and the owner is told
+            return {"error": "Only one entry at a time. Show the first one and ask the user to tell you the other after confirming it."}
         self.pending = p
         return {"status": "waiting_for_confirmation", "summary": p.lines,
                 "instruction": "Not saved yet. Show this summary and ask the user to press Confirm."}

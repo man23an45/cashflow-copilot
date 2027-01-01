@@ -82,7 +82,8 @@ def test_nuanced_questions_go_to_ai(q):
 def test_follow_ups_go_to_ai():
     c = client()
     hist = [{"role": "user", "content": "How did November go?"}, {"role": "assistant", "content": "…"}]
-    assert chat(c, "and October?", hist)["mode"] == "ai"
+    assert chat(c, "and why was that?", hist)["mode"] == "ai"
+    assert chat(c, "and October?", hist)["mode"] == "free"        # this one can be completed: "How did October go?"
     assert not is_simple("what about that one?", has_history=True)
 
 

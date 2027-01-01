@@ -15,7 +15,7 @@ from app.engine.summary import inr
 from typing import Any
 
 from app.chat.agent import Reply
-from app.chat import reading
+from app.chat import careful, reading
 from app.chat.adjust_rules import adjustment_reply
 from app.chat.names import Shield
 
@@ -129,7 +129,7 @@ _ENDS_NAME = re.compile(r"^(?:at|for|by|on|in|with|and|aur|yesterday|today|each|
                         r"rtgs|imps|gpay|phonepe|paytm|online|old|dues|balance|before|paid|received|against|total|only|as|via|hai|hain|"
                         r"ne|ko|se|ka|ke|ki|wala|wali|this|last|full|credit|udhaar|worth|of|from|to|bill|invoice|advance|owe|owes|have|still|today|now|need|cost|it|this|that)$", re.IGNORECASE)
 _NOT_A_NAME = re.compile(r"^(?:me|us|i|we|he|she|they|him|her|them|home|counter|galla|customers?|suppliers?|walk-?in|the|a|an|my|our|your|"
-                         r"shop|dukaan|someone|somebody|everyone|new|date|cash|upi|card|bank|online|cheque|goods|stock|maal|saman|items?|grahak|"
+                         r"shop|dukaan|someone|somebody|everyone|everybody|anyone|anybody|nobody|all|any|each|new|date|cash|upi|card|bank|online|cheque|goods|stock|maal|saman|items?|grahak|"
                          r"payments?|amount|money|paise|paisa|rupees?|rs|today'?s?|yesterday'?s?|aaj|kal|total|sales?|bikri|record|add|enter|"
                          r"log|note|please|sold|bought|got|gave|paid|received|receive|purchased|expenses?|delivery|bill|just|also|have|"
                          r"pay|buy|sell|spend|get|be|do|expand|collect|see|call|follow|reorder|order|keep|make|stop|lend|hire|know|check|"
@@ -201,6 +201,8 @@ def _check_before_slip(book, args: dict, question: str, no_names: str, kind: str
         return
     if kind == "unpaid" and action != "expense":
         kind = "happened"
+    if kind == "plan" and action == "opening_due" and re.search(r"\b(?:dena|dene|lena|lene)\b", question, re.IGNORECASE):
+        kind = "happened"                                # "Ramesh se 8000 lene hain" is what he owes, not a plan
     if kind == "question":
         who = next(iter(parties), None)
         extra = ""
@@ -245,6 +247,11 @@ def _check_before_slip(book, args: dict, question: str, no_names: str, kind: str
         raise _Ask(_about_leftover(args, left[0], question))
 
 
+def _many(unit: str, q: Any) -> str:
+    """"2 tin" -> "2 tins"; units that don't change (kg, pcs) stay."""
+    return unit + ("es" if unit.endswith("x") else "s") if q != 1 and unit in ("bag", "tin", "box", "carton", "packet", "crate", "tray", "bottle", "piece", "sack", "case") else unit
+
+
 def _about_leftover(args: dict, n: Decimal, question: str) -> str:
     shown = inr(n).removesuffix(".00")
     q, item, who = args.get("quantity"), args.get("item"), args.get("party")
@@ -252,7 +259,7 @@ def _about_leftover(args: dict, n: Decimal, question: str) -> str:
         return ("I see more than one amount. If part was cash and part UPI, please tell me each one separately, for example "
                 f"**Sold ₹5,000 cash** and then **Sold {shown} by UPI**. Nothing has been recorded yet.")
     if args["action"] in ("sales_return", "purchase_return") and q and item and not args.get("rate"):
-        what = f"{q:g} {args['unit']} of {item}" if args.get("unit") else f"{q:g} {item}"
+        what = f"{q:g} {_many(args['unit'], q)} of {item}" if args.get("unit") else f"{q:g} {item}"
         said = f"{who or 'Customer'} returned {what}" if args["action"] == "sales_return" else f"Returned {what} to {who}"
         return (f"Is {shown} the price for each, or the total? Please say it like **{said} at {shown} each** or **{said} "
                 f"for {shown}**. Nothing has been recorded yet.")
@@ -262,7 +269,7 @@ def _about_leftover(args: dict, n: Decimal, question: str) -> str:
                     f"from {who}**. Nothing has been recorded yet.")
     elif q and item:
         verb = "Sold" if args["action"] != "receive_goods" else "Received"
-        what = f"{q:g} {args['unit']} of {item}" if args.get("unit") else f"{q:g} {item}"
+        what = f"{q:g} {_many(args['unit'], q)} of {item}" if args.get("unit") else f"{q:g} {item}"
         return (f"Is {shown} the price for each, or the total? Please say it like **{verb} {what} at {shown} each** or "
                 f"**{verb} {what} for {shown}**. Nothing has been recorded yet.")
     return (f"I also see {shown.removeprefix('₹')} in your message and I'm not sure what it's for. Please tell me one entry at a "
@@ -319,13 +326,60 @@ def ledger_reply(provider, question: str, original: str, shield: Shield) -> Repl
     return r
 
 
+_N = r"(?:₹\s*|rs\.?\s*)?(\d[\d,]*(?:\.\d+)?)\s*(?:rs|rupees|/-)?"
+
+
+def _plain_price(text: str) -> str:
+    """"at 7500 total" and "7500 altogether" are for the lot; "for 1500 apiece" and "each for 1500" are for each."""
+    text = re.sub(rf"(?:\b(?:at|for)\s+|@\s*)?{_N}\s+(?:in\s+total|total|in\s+all|for\s+all|for\s+the\s+lot|altogether|all\s+together|kul)\b(?!\s*(?:sales?|cash|bikri|stock))", r"for ₹\1", text, flags=re.IGNORECASE)
+    text = re.sub(rf"\beach\s+(?:for|at|@)\s*{_N}", r"at ₹\1 each", text, flags=re.IGNORECASE)
+    text = re.sub(r"^(\s*(?:i\s+|we\s+)?(?:sold|made|got)(?:\s+(?:for|worth))?)\s+(\d[\d,]*(?:\.\d+)?)\s+((?:in\s+|by\s+|on\s+|via\s+)?(?:cash|upi|card))(?=\s*[.!]?\s*(?:$|today\b|on\b))", r"\1 ₹\2 \3", text, flags=re.IGNORECASE)      # "sold 5000 cash"
+    return re.sub(rf"(?:\b(?:at|for)\s+|@\s*)?{_N}\s+(?:only\s+each|a\s?piece|per\s+(?:piece|pc|pcs)|every\s+(?:{UNITS})|rate)\b(?!\s*(?:of|is|hai))", r"at ₹\1 each", text, flags=re.IGNORECASE)
+
+
+_YEAR_SAID = re.compile(rf"(?:{reading._MON})\W{{0,3}}(?:\d{{1,2}}\W{{1,3}})?20\d\d\b|\d[./-]\d{{1,2}}[./-]\d|['’]\d\d\b|\b20\d\d-\d", re.IGNORECASE)
+
+
+def _sort_of(book, t: str) -> list:
+    """"How much oil is left?" in a shop with three oils: all three."""
+    for w in re.findall(r"[a-z]{3,}", t):
+        w = w[:-1] if w.endswith("s") and len(w) > 4 else w
+        if w in ("stock", "left", "much", "many", "pack", "loose", "what", "have", "item", "kg", "how", "the", "are", "available", "remaining", "good"):
+            continue
+        hits = [i for i in book.items if re.search(rf"\b{re.escape(w)}s?\b", i.name.lower())]
+        if hits:
+            return hits
+    return []
+
+
+def dues_of(run, name: str, calls: list) -> Reply:
+    """What one customer or supplier owes, bill by bill."""
+    out = run("get_balances", {"party": name})
+    if "error" in out:
+        return Reply(out["error"], calls)
+    key = "owes_you" if "owes_you" in out else "you_owe"
+    total = out[key]["display"]
+    if not out["open_invoices"]:
+        return Reply(f"**{name}** has nothing outstanding.", calls)
+    head = (f"**{name}** owes you **{total}**:" if key == "owes_you"
+            else f"You owe **{name}** **{total}**:")
+    rows = [f"- {r['invoice']} ({date.fromisoformat(r['date']):%d %b}): {r['outstanding']['display']} "
+            f"of {r['amount']['display']}, due {date.fromisoformat(r['due']):%d %b}"
+            + (f" · {r['days_overdue']} days overdue" if r["days_overdue"] else "")
+            for r in out["open_invoices"]]
+    return Reply("\n".join([head] + rows), calls)
+
+
 def _ledger_reply(provider, question: str, original: str, calls: list[dict[str, Any]], shield: Shield) -> Reply | None:
+    from app.chat.hinglish import transliterate
     from app.ledger import book as L
 
     book = shield.book                                   # names swapped for stand-ins; cancelled entries left out
-    kind = reading.event_kind(original, question)
+    nameless = lambda x: careful._cut_names(x, [n for p in L.parties_in_text(shield.book, x) for n in (p.name, p.name.split()[0])], "Qzname")  # noqa: E731
+    kind = reading.event_kind(nameless(transliterate(original)), nameless(question))
     named_day, question = reading.find_date(question)
     when = named_day.isoformat() if named_day else None
+    question = _plain_price(question)
     t = question.lower()
     parties = L.parties_in_text(book, question)
     unknown = _unknown_name(book, question)
@@ -341,10 +395,31 @@ def _ledger_reply(provider, question: str, original: str, calls: list[dict[str, 
     items = L.items_in_text(book, no_names)
     money = _money(question)
 
+    typed = transliterate(original)
+
     def run(name: str, args: dict) -> dict:
-        if name == "prepare_entry":
-            _check_before_slip(book, args, question, no_names, kind, parties, items)
-        return provider._run(name, shield.open(args), calls)
+        if name != "prepare_entry" or args.get("action") not in _ENTRY_ACTIONS:
+            return provider._run(name, shield.open(args), calls)
+        _check_before_slip(book, args, question, no_names, kind, parties, items)
+        ask = careful.doubt(book, args, typed, question, parties, items, bool(when), bool(_YEAR_SAID.search(typed)))
+        if ask:
+            raise _Ask(ask)
+        out = provider._run(name, shield.open(args), calls)
+        if (p := provider.tools.pending) is not None and "error" not in out:
+            known = [x for q in parties for x in (q.name, *q.name.split())] + [x for i in items for x in (i.name, *i.aliases)] + list(shield.names)
+            words = careful.unused(typed, known, " ".join([*p.lines, *(str(v) for v in args.values())]))
+            if (other := careful.other_name(book, question, words, parties, items, bool(args.get("item")))):
+                raise _Ask(other)
+            if args["action"] == "receive_goods" and re.search(r"\b(?:paid|cash|upi|cheque|neft|gpay|phonepe|paytm|nakad)\b", typed, re.IGNORECASE) and args.get("party") and (p.data.get("rate") or p.data.get("total")):
+                p.lines.append(f"This saves the bill as unpaid. After Confirm, tell me the payment: Paid (amount) to {args['party']}")
+                out["summary"] = p.lines
+            if (far := careful.odd_price(book, p)):
+                p.lines.append(far)
+                out["summary"] = p.lines
+            if words:                                     # said, but not on the slip: the owner sees it before Confirm
+                p.lines.append(f"Not used from your message: {', '.join(words)}")
+                out["summary"] = p.lines
+        return out
 
     # ---- "X owes me 8,000": a claim to check, not a question about everyone ----------
     def _slip(args: dict) -> Reply:
@@ -368,7 +443,10 @@ def _ledger_reply(provider, question: str, original: str, calls: list[dict[str, 
 
     # ---- how much in December, on 22 Dec, in the last 30 days -------------------------------
     if not HYPOTHETICAL.search(question):
+        from app.chat import asks
         from app.chat.hinglish import normalise
+        if (done := asks.answer(provider, book, question, typed, lambda x: _unknown_name(book, normalise(x)), lambda x: L.items_in_text(book, x), run, calls)):
+            return done
         from app.chat.period_rules import period_reply
         done = period_reply(book, question, original, lambda x: L.parties_in_text(book, x), lambda x: _unknown_name(book, normalise(x)),
                             lambda x: L.items_in_text(book, normalise(x)), run, bool(provider.tools.store.transactions), calls)
@@ -486,8 +564,13 @@ def _ledger_reply(provider, question: str, original: str, calls: list[dict[str, 
                          calls, confident=False)
         if not name:
             return Reply("Who owes the money? For example **Ramesh owes me ₹8,000 from before**.", calls, confident=False)
+        if items and any(m.group(2) and Decimal(m.group(1).replace(",", "")) == num for m in QTY.finditer(question)):
+            # "Sharma ko 2 bori cheeni di, ab kitna baaki": the 2 is bags, not ₹2 of old dues
+            return Reply("That's goods and a balance in one message. Please tell me one at a time, so each one is saved "
+                         "correctly. Nothing has been recorded yet.", calls, confident=False)
         known = next((p for p in parties if p.kind == ("customer" if direction == "owes_you" else "supplier")), None)
-        if known and not old_word and L._owed(book, known) > 0:
+        before = re.search(r"\b(old|opening|before|purana|purane|pichla|pichhla|pehle|add)\b", t) or re.search(r"\b(purana|purane|pichla|pichhla|pehle)\b", typed, re.IGNORECASE)
+        if known and not before and L._owed(book, known) > 0:
             # already in the book with dues: check first instead of adding to them
             side = "owes_you" if direction == "owes_you" else "you_owe"
             out = run("get_balances", {"party": known.name})
@@ -503,10 +586,6 @@ def _ledger_reply(provider, question: str, original: str, calls: list[dict[str, 
             return Reply(head + f", not {inr(num)}. I haven't changed anything. If a sale or payment is missing, "
                          f"tell me what happened (for example **Received ₹5,000 from {known.name}**). If it's money "
                          f"from before you started, say **Add {inr(num)} old dues for {known.name}**.", calls)
-        if items and any(m.group(2) and Decimal(m.group(1).replace(",", "")) == num for m in QTY.finditer(question)):
-            # "Sharma ko 2 bori cheeni di, ab kitna baaki": the 2 is bags, not ₹2 of old dues
-            return Reply("That's goods and a balance in one message. Please tell me one at a time, so each one is saved "
-                         "correctly. Nothing has been recorded yet.", calls, confident=False)
         return _slip({"action": "opening_due", "party": known.name if known else name, "amount": float(num),
                       "direction": direction, "date": when})
 
@@ -545,7 +624,7 @@ def _ledger_reply(provider, question: str, original: str, calls: list[dict[str, 
                      "to keep your stock right. For example: **Bought 20 bags of sugar from Shree Sugar Co "
                      "at ₹1,800 each**. Nothing has been recorded yet.", calls, confident=False)
     goods_with_price = RATE.search(question) or (items and unit_given)
-    is_question = "?" in question or re.match(r"\s*(how|what|show|tell|kitn|kya|which|did|do|have)\b", t)
+    is_question = kind == "question" or "?" in question or re.match(r"\s*(how|what|show|tell|kitn|kya|which|did|do|have)\b", t)
     has_figure = bool(reading.numbers_in(question))
     invoice_m = re.search(r"\b(?:INV|BILL|OB\d*|BAL\d*)-[\w-]*\w", question, re.IGNORECASE)
     invoice = invoice_m.group(0).upper() if invoice_m else None
@@ -637,6 +716,12 @@ def _ledger_reply(provider, question: str, original: str, calls: list[dict[str, 
         rest = rest[:total_m.start()] + " " * (total_m.end() - total_m.start()) + rest[total_m.end():]
     counts = [m for m in QTY.finditer(rest) if not re.search(r"(-|no\.?\s?|#)$", rest[max(0, m.start() - 4):m.start()].lower())]
     qty_m = next((m for m in counts if m.group(2)), counts[0] if counts else None)
+    counts = [m for m in counts if not re.match(r"\s*(?:rs|rupees?|rupaye|/-)", rest[m.end():], re.IGNORECASE)
+              and not re.search(r"\b(?:rs\.?|rupees?)\s*$", rest[:m.start()], re.IGNORECASE)]
+    if qty_m and not counts and items and money is not None and not hypo and kind == "happened" and re.search(goods_in_words + r"|\b(?:sold|gave)\b", t):
+        return Reply(f"How many {items[0].unit} of {items[0].name}? Please say it like **Sold 2 {items[0].unit} of {items[0].name} for {inr(money)}**. "
+                     "Nothing has been recorded yet.", calls, confident=False)
+    qty_m = next((m for m in counts if m.group(2)), counts[0] if counts else None)
     goods_in = re.search(goods_in_words, t)
     goods_out = re.search(r"\b(sold|sell|sale|dispatched|delivered to|supplied to|gave|issued|outward)\b", t)
     took = re.search(r"\b(bought|purchased|took|taken|received|got)\b", t)
@@ -673,7 +758,7 @@ def _ledger_reply(provider, question: str, original: str, calls: list[dict[str, 
                 return Reply(other, calls)
         if not items:
             # an item the user named but we don't stock -> let validation say so
-            m = re.search(rf"{re.escape(qty_m.group(1))}\s*(?:{UNITS})?\s*(?:of\s+)?([a-z][a-z ]{{1,30}}?)\s+"
+            m = re.search(rf"{re.escape(qty_m.group(1))}\s*(?:(?:{UNITS})\b)?\s*(?:of\s+)?([a-z][a-z ]{{1,30}}?)\s+"
                           r"(?:received|arrived|from|sold|to|delivered|came|bought|purchased|at|for|@)\b", t)
             cand = m.group(1).strip() if m else ""
             verbs = r"\b(received|arrived|from|sold|to|delivered|came|bought|purchased|record|of)\b"
@@ -686,6 +771,8 @@ def _ledger_reply(provider, question: str, original: str, calls: list[dict[str, 
         # one more amount: the lot's price when it can't be anything else, otherwise ask (checkpoint)
         if rate is None and total is None:
             others = reading.leftover_numbers(question, [Decimal(qty)])
+            if len([m for m in QTY.finditer(question) if m.group(2)]) > 1:
+                others = []                                # "1 carton and 5 packets": the 5 is not a price
             if len(others) == 1 and (Decimal(qty) == 1 or (money == others[0] and is_sale and method_said)):
                 total = others[0]
         num = lambda v: float(v) if v is not None else None  # noqa: E731
@@ -744,6 +831,16 @@ def _ledger_reply(provider, question: str, original: str, calls: list[dict[str, 
             lines.append("I can't work out profit yet, because I don't know what your goods cost you.")
         return Reply("\n".join(lines), calls)
 
+    # ---- who is this about? "Sharma" may be two people, and "Ramesh Yadav" none of ours ----------
+    if re.search(r"\b(remind\w*|draft|owes?|dues?|balance|overdue|pending|unpaid|outstanding)\b", t):
+        from app.chat import asks
+        w = asks.who(book, re.sub(r"\b(?:draft|write|a|send|reminder|message|polite)\b", " ", typed, flags=re.IGNORECASE), "customer" if re.search(r"\bremind", t) else None)
+        if w.unsure:
+            return Reply(asks._unsure(w.unsure), calls, confident=False)
+        if w.unknown:
+            return Reply(asks._nobody(w.unknown), calls, confident=False)
+        if w.parties:
+            parties, unknown = w.parties, None
     # ---- collections ------------------------------------------------------------
     if re.search(r"\b(draft|write|prepare|make|create|send)\b.{0,30}\b(reminder|message|msg|whatsapp|sms|note)\b", t):
         who = next((p for p in parties if p.kind == "customer"), None)
@@ -757,7 +854,7 @@ def _ledger_reply(provider, question: str, original: str, calls: list[dict[str, 
             return Reply(out["error"], calls)
         return Reply(f"Here's a reminder for **{who.name}** you can copy and send yourself "
                      f"(I never send messages):\n\n{out['draft']}", calls)
-    if re.search(r"follow ?up|\bchase\b|\bcollect\w*\b|who should i (call|remind|contact|ask)|overdue|who to call", t):
+    if re.search(r"follow ?up|\bchase\b|\bcollect\w*\b(?!.*\b(?:gst|tax)\b)(?<!gst)|who should i (call|remind|contact|ask)|overdue|who to call", t):
         out = run("get_follow_ups", {})
         rows = out["follow_ups"]
         if not rows:
@@ -771,7 +868,7 @@ def _ledger_reply(provider, question: str, original: str, calls: list[dict[str, 
         return Reply("\n".join(lines), calls)
 
     # ---- stock ------------------------------------------------------------------
-    if re.search(r"running low|low stock|low on|\breorder|re-order|need to (buy|order|restock)|out of stock|"
+    if re.search(r"running low|low stock|low on|\b(?:are|is) low\b|going low|\breorder|re-order|need to (buy|order|restock)|out of stock|"
                  r"what should i (buy|order)|restock", t):
         out = run("get_low_stock", {})
         rows = out["low_stock"]
@@ -783,6 +880,10 @@ def _ledger_reply(provider, question: str, original: str, calls: list[dict[str, 
             lines.append(f"- **{r['item']}**: {r['quantity']} {r['unit']} left "
                          f"(reorder at {r['reorder_level']}){sup}")
         return Reply("\n".join(lines), calls)
+    if items and re.search(r"\b(spent|spend|spending|expenses?|kharch\w*|cost)\b", t):
+        return None                                       # "how much did I spend on tea": not the tea in stock
+    if items and "?" in question + "?" and (other := wrong_kind(book, no_names)) and re.search(r"\bstock\b|\bleft\b|how (much|many)|available", t):
+        return Reply(other, calls)
     if items and re.search(r"\bstock\b|\bleft\b|remaining|how (much|many)|available|in hand|have (i|we) got|do (i|we) have", t):
         lines = []
         for it in items[:3]:
@@ -803,7 +904,12 @@ def _ledger_reply(provider, question: str, original: str, calls: list[dict[str, 
                 line += f" ⚠ Below the reorder level of {out['reorder_level']}."
             lines.append(line)
         return Reply("\n\n".join(lines), calls)
-    if re.search(r"\b(all|full|current|whole|total) stock\b|stock (list|position|report|summary)|\binventory\b|"
+    if not items and (kinds := _sort_of(book, t)) and re.search(r"\bstock\b|\bleft\b|remaining|how (much|many)|available|in hand|do (i|we) have", t) and not re.search(r"\b(sold|sell|bought|owe|spent|paid)\b", t):
+        rows = [run("get_stock", {"item": i.name}) for i in kinds[:8]]
+        return Reply("\n".join(["Current stock:", *[f"- {r['item']}: {r['quantity']} {r['unit']}{' ⚠ low' if r['below_reorder_level'] else ''}" for r in rows]]), calls)
+    if not book.items and re.search(r"\bstock\b|\binventory\b", t):
+        return Reply(ledger_help(book), calls, confident=False)
+    if re.search(r"\bwhat stock\b|\b(all|full|current|whole|total) stock\b|stock (list|position|report|summary)|\binventory\b|"
                  r"^\s*stock\s*\??$", t):
         out = run("get_stock", {})
         lines = ["Current stock:"]
@@ -821,20 +927,7 @@ def _ledger_reply(provider, question: str, original: str, calls: list[dict[str, 
             return Reply(f"I couldn't find anyone called “{unknown}” in your book. Records → Customers and suppliers lists "
                          f"everyone. If they're new, say **Add customer {unknown}**.", calls)
         if parties:
-            out = run("get_balances", {"party": parties[0].name})
-            if "error" in out:
-                return Reply(out["error"], calls)
-            key = "owes_you" if "owes_you" in out else "you_owe"
-            total = out[key]["display"]
-            if not out["open_invoices"]:
-                return Reply(f"**{parties[0].name}** has nothing outstanding.", calls)
-            head = (f"**{parties[0].name}** owes you **{total}**:" if key == "owes_you"
-                    else f"You owe **{parties[0].name}** **{total}**:")
-            rows = [f"- {r['invoice']} ({date.fromisoformat(r['date']):%d %b}): {r['outstanding']['display']} "
-                    f"of {r['amount']['display']}, due {date.fromisoformat(r['due']):%d %b}"
-                    + (f" · {r['days_overdue']} days overdue" if r["days_overdue"] else "")
-                    for r in out["open_invoices"]]
-            return Reply("\n".join([head] + rows), calls)
+            return dues_of(run, parties[0].name, calls)
         out = run("get_balances", {})
         if payables:
             rows = out["unpaid_purchase_bills"]
@@ -862,6 +955,8 @@ def _ledger_reply(provider, question: str, original: str, calls: list[dict[str, 
         lines = ["Recently saved entries:"]
         lines += [f"- {e['id']} · {e['summary'].split(';')[0]}" for e in out["entries"]]
         return Reply("\n".join(lines), calls)
+    if re.fullmatch(r"\s*(cancel|stop|no|nahi|rehne do|cancel (it|this|karo|kar do))\s*[.!]*\s*", t):
+        return Reply("Nothing is saved until you press Confirm. To drop a slip, press **Cancel** on it. To undo a saved entry, say **Cancel E0003** with its number.", calls)
     if re.match(r"\s*(help|what can you do|how do i (use|start|add|record)\b.*|kaise (use )?kar\w*.*|kya kar sakte ho.*)\s*\??\s*$", t):
         return Reply(ledger_help(book), calls)
     return None

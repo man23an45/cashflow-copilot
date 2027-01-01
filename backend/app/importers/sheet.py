@@ -95,9 +95,11 @@ def read_table(filename: str, content: bytes) -> list[list[str]]:
                   for ws in wb.worksheets[:10]]
         rows = next((x for x in sheets if _has_header(x)), sheets[0])     # a cover sheet may come first
     elif name.endswith((".csv", ".txt")):
-        from app.importers.csv_importer import decode, delimiter
-        text = decode(content)
-        rows = [[c.strip() for c in r] for r in csv.reader(io.StringIO(text), delimiter=delimiter(text))]
+        from app.importers.csv_importer import decode, read_rows
+        try:
+            rows = [[c.strip() for c in r] for r in read_rows(decode(content))]
+        except ValueError as exc:
+            raise SheetError(str(exc)) from exc
     elif name.endswith(".pdf"):
         from app.importers.statement_files import StatementFileError, _open_pdf
         try:

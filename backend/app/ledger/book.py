@@ -18,9 +18,9 @@ import re
 from datetime import date, datetime, timedelta, timezone
 from decimal import ROUND_HALF_UP, Decimal
 from difflib import SequenceMatcher
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import AfterValidator, BaseModel, Field, field_validator
+from pydantic import AfterValidator, BaseModel, Field, PrivateAttr, field_validator, model_validator
 
 from app.clock import today as _today
 from app.engine.summary import inr
@@ -212,6 +212,16 @@ class Book(BaseModel):
     adjustments: list[Adjustment] = Field(default_factory=list)
     reversals: list[Reversal] = Field(default_factory=list)
     log: list[LogEntry] = Field(default_factory=list)
+    _seen: Any = PrivateAttr(default=None)                # see _index(): never saved, never sent
+
+    @model_validator(mode="after")
+    def _no_blank_names(self) -> "Book":
+        """A customer or an item with no name can't be asked about, and would break every lookup by name."""
+        if any(not p.name.strip() for p in self.parties):
+            self.parties = [p for p in self.parties if p.name.strip()]
+        if any(not i.name.strip() for i in self.items):
+            self.items = [i for i in self.items if i.name.strip()]
+        return self
 
 
 class Pending(BaseModel):
@@ -379,7 +389,9 @@ def party_mentions(book: Book, text: str) -> list[tuple[int, int, list[Party]]]:
         for m in re.finditer(rf"(?<!\w){re.escape(words[0])}(?!\w)", t):
             if any(m.start() < y and x < m.end() for x, y, _ in full):
                 continue
-            if words[0] in goods and len(words) > 1 and (full or _COUNTED.search(t[:m.start()])):
+            if words[0] in goods and len(words) > 1 and (full or _COUNTED.search(t[:m.start()]) or not (
+                    re.search(r"\b(?:to|from|for|does|is|of|with|and|owe|remind\w*|pay|paid|customer|supplier)\s+$", t[:m.start()])
+                    or re.match(r"\s+(?:ko|ne|se|ka|ki|ke|pe|par|owes?|paid|has|ji|wal[aei])\b", t[m.end():]))):
                 continue                          # "3 kg of Poha to Flat 105": the goods, not Poha Point
             if re.match(_JOINED, t[m.end():]) and not re.search(r"&|\band\b", p.name.lower()):
                 continue                          # "Gupta & Sons" is not Gupta Kirana either
@@ -407,14 +419,36 @@ def _sign_of(m: Movement) -> int:
     return -1 if m.type == "sold" or (m.type == "adjustment" and m.id.startswith(LESS)) else 1
 
 
-def stock_of(book: Book, sku: str) -> Decimal:
+def _index(book: Book) -> tuple[dict[str, Decimal], dict[str, "StockChange"]]:
+    """Stock in hand and last change of every item, worked out in one pass and kept until an entry is added:
+    a shop with hundreds of items asks for each of them on one screen."""
+    key = (len(book.movements), len(book.adjustments), id(book.movements), id(book.adjustments))
+    if book._seen is None or book._seen[0] != key:
+        have: dict[str, Decimal] = {}
+        for m in book.movements:
+            have[m.sku] = have.get(m.sku, Decimal("0")) + _sign_of(m) * m.qty
+        for a in book.adjustments:
+            if a.sku and a.qty:
+                have[a.sku] = have.get(a.sku, Decimal("0")) + ((a.qty if a.restock else 0) if a.kind == "sales_return" else -a.qty)
+        last: dict[str, StockChange] = {}
+        for c in stock_changes(book):
+            if c.sku not in last or (c.date, c.id) > (last[c.sku].date, last[c.sku].id):
+                last[c.sku] = c
+        book._seen = (key, have, last)
+    return book._seen[1], book._seen[2]
+
+
+def stock_of(book: Book, sku: str, on: date | None = None) -> Decimal:
+    """In hand now, or at the end of a past day."""
+    if on is None:
+        return _index(book)[0].get(sku, Decimal("0"))
     total = Decimal("0")
     for m in book.movements:
-        if m.sku != sku:
+        if m.sku != sku or (on and m.date > on):
             continue
         total += _sign_of(m) * m.qty
     for a in book.adjustments:
-        if a.sku == sku and a.qty:
+        if a.sku == sku and a.qty and not (on and a.date > on):
             total += (a.qty if a.restock else 0) if a.kind == "sales_return" else -a.qty
     return total
 
@@ -442,8 +476,7 @@ def stock_changes(book: Book) -> list[StockChange]:
 
 
 def last_movement(book: Book, sku: str) -> StockChange | None:
-    ms = [m for m in stock_changes(book) if m.sku == sku]
-    return max(ms, key=lambda m: (m.date, m.id)) if ms else None
+    return _index(book)[1].get(sku)
 
 
 def stock_report(book: Book, item: Item) -> dict:
@@ -647,6 +680,9 @@ def _qty(value, item: Item, unit_word: str | None) -> Decimal:
             if q != q.quantize(Decimal("0.001")):
                 raise LedgerError("Please give the quantity with at most 3 decimals.")
             return Decimal(_num(q))
+        if u == "pack" and own in ("bag", "tin", "sack", "piece", "drum"):      # a packet of sugar is not a 50 kg bag of it
+            note = f" ({item.unit_note})" if size_unsaid(item.name, item.unit_note) else ""
+            raise LedgerError(f"{item.name} is counted in {item.unit}{note}. How many {item.unit}?")
         single = own not in _HOLDS_MANY                      # "6 pieces" of eggs counted in trays is not 6 trays
         if u != own and not (u == "unit" or (single and u in ("piece", "pack"))):
             note = f" ({item.unit_note})" if size_unsaid(item.name, item.unit_note) else ""
@@ -916,6 +952,9 @@ def prepare_expense(book: Book, amount, category: str = "", paid_from: str | Non
     return _pending("expense", lines, data, headline=f"Expense {inr(a)} for {cat} ({METHOD_WORD[m]})")
 
 
+_SAID_DAYS = {*range(2, 11), 12, 14, 15, 20, 21, 25, 28, 30, 45, 60, 90, 100, 120, 180, 365}      # the day counts people actually say
+
+
 def _period(period: str | None, start: date | None = None, end: date | None = None,
             today: date | None = None) -> tuple[date, date, str]:
     today = today or _today()
@@ -934,6 +973,8 @@ def _period(period: str | None, start: date | None = None, end: date | None = No
             label = f"{start:%B %Y}"
         elif (start.month, start.day) == (1, 1) and start.year == end.year and (after.year > start.year or end == today):
             label = str(start.year)
+        elif end == today and (end - start).days + 1 not in _SAID_DAYS:
+            label = f"since {start.day} {start:%b %Y}"
         elif end == today:
             label = f"the last {(end - start).days + 1} days"
         else:
@@ -1049,6 +1090,49 @@ def paid_to_suppliers(book: Book, period: str | None = None, start: date | None 
 
 
 # ---------------------------------------------------- new parties, old dues, corrections --
+def money_received(book: Book, party: str = "", start: date | None = None, end: date | None = None, period: str | None = None,
+                   today: date | None = None) -> dict:
+    """Payments customers made towards their dues, newest first. Entries saved in the book only."""
+    s, e, label = _period(period, start, end, today)
+    rows = sorted((p for p in book.payments if p.direction == "in" and s <= p.date <= e and (not party or p.party == party)),
+                  key=lambda p: (p.date, p.id), reverse=True)
+    return {"period": label, "from": s.isoformat(), "to": e.isoformat(), "received_total": _money(sum((p.amount for p in rows), Decimal("0"))),
+            "payments": [{"party": p.party, "date": p.date.isoformat(), "amount": _money(p.amount)} for p in rows[:50]], "count": len(rows)}
+
+
+def goods_received(book: Book, sku: str = "", party: str = "", start: date | None = None, end: date | None = None, period: str | None = None,
+                   today: date | None = None) -> dict:
+    """What came in from suppliers, by item. Opening stock isn't a purchase."""
+    s, e, label = _period(period, start, end, today)
+    by: dict[str, Decimal] = {}
+    for m in book.movements:
+        if m.type == "received" and s <= m.date <= e and (not sku or m.sku == sku) and (not party or m.party == party):
+            by[m.sku] = by.get(m.sku, Decimal("0")) + m.qty
+    names = {i.sku: i for i in book.items}
+    return {"period": label, "from": s.isoformat(), "to": e.isoformat(),
+            "received": [{"item": names[k].name, "unit": names[k].unit, "quantity": _num(v)} for k, v in sorted(by.items(), key=lambda kv: -kv[1]) if k in names]}
+
+
+ADJUSTED = {"sales_return": "Returned by customers", "purchase_return": "Sent back to suppliers", "stock_loss": "Damaged or lost", "own_use": "Taken for home"}
+
+
+def adjustments_in(book: Book, kind: str, sku: str = "", party: str = "", start: date | None = None, end: date | None = None,
+                   period: str | None = None, today: date | None = None) -> dict:
+    """Returns, damaged goods or home use in a period, by item, with any money."""
+    s, e, label = _period(period, start, end, today)
+    names = {i.sku: i for i in book.items}
+    by: dict[str, Decimal] = {}
+    money = Decimal("0")
+    for a in book.adjustments:
+        if a.kind != kind or not s <= a.date <= e or (sku and a.sku != sku) or (party and a.party != party):
+            continue
+        money += a.amount or 0
+        if a.sku and a.qty:
+            by[a.sku] = by.get(a.sku, Decimal("0")) + a.qty
+    return {"period": label, "from": s.isoformat(), "to": e.isoformat(), "what": ADJUSTED[kind], "amount": _money(money),
+            "items": [{"item": names[k].name, "unit": names[k].unit, "quantity": _num(v)} for k, v in by.items() if k in names]}
+
+
 def _owned_by(obj_id: str, entry: str) -> bool:
     return obj_id == entry or obj_id.endswith(f"-{entry}")
 
@@ -1575,6 +1659,11 @@ def commit(book: Book, pending: Pending, now: datetime | None = None, again: str
     entry_id = f"E{n:04d}"
     day = date.fromisoformat(d["date"])
     # re-validate against the current book (stock or balances may have changed)
+    for who in {d.get("party"), d.get("customer")} - {None, ""}:
+        if any(p.name == who for p in new.parties) and not any(p.name == who for p in view.parties):
+            raise LedgerError(f"{who} is no longer in your book.")
+    if d.get("sku") and pending.action != "add_item" and not any(i.sku == d["sku"] for i in view.items):
+        raise LedgerError("That item no longer exists.")
     if pending.action == "receive_goods":
         it = next((i for i in new.items if i.sku == d["sku"]), None)
         if it is None:

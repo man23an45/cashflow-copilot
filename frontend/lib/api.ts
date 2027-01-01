@@ -78,6 +78,11 @@ export class NetworkError extends Error {
   constructor() { super("Can't reach the server. Check your connection and try again."); this.name = "NetworkError"; }
 }
 
+/** The server answered, but what came back was cut off or isn't from us (a hotel Wi-Fi page). For a save, it may or may not have gone through. */
+export class BrokenReply extends NetworkError {}
+/** It took longer than we wait. Not sent again by itself: the first one may still be working. */
+export class TooSlow extends NetworkError {}
+
 /** Which book a request goes to: the signed-in shop, or this device's guest book. */
 export function currentShop(): string { return signed?.businessId ?? "guest"; }
 
@@ -85,31 +90,44 @@ export function currentShop(): string { return signed?.businessId ?? "guest"; }
 const SAVES = ["/api/ledger/confirm", "/api/import/commit", "/api/books/", "/api/account", "/api/shops", "/api/invites",
   "/api/people/", "/api/statements/save", "/api/statements/remove", "/api/chat/clear", "/api/chat/slip", "/api/feedback"];
 
-async function fetchWithin(url: string, init: RequestInit, ms = 45000): Promise<Response> {
+/** The reply and its body, read in full before the time is up (a body can stall after a quick start). */
+async function fetchWithin(url: string, init: RequestInit, ms: number): Promise<{ res: Response; body: unknown }> {
   const ctl = new AbortController();
-  const timer = setTimeout(() => ctl.abort(), ms);
-  try { return await fetch(url, { ...init, signal: init.signal ?? ctl.signal }); } finally { clearTimeout(timer); }
+  let late = false;
+  const timer = setTimeout(() => { late = true; ctl.abort(); }, ms);
+  try {
+    const res = await fetch(url, { ...init, signal: ctl.signal });
+    const raw = await res.text();
+    let body: unknown;
+    try { body = JSON.parse(raw); } catch { body = undefined; }
+    return { res, body };
+  } catch (e) {
+    throw late ? new TooSlow() : e;
+  } finally { clearTimeout(timer); }
 }
 
 async function request<T>(path: string, init?: RequestInit, renewed = false): Promise<T> {
-  let res: Response;
+  let got: { res: Response; body: unknown };
   const headers = new Headers(init?.headers);
   if (signed && !headers.has("Authorization")) headers.set("Authorization", `Bearer ${signed.token}`);
   // A phone network can drop a connection that was kept open between taps; a fresh one usually works.
   // So a request that cannot save anything twice is tried once more before we give up.
   const once = SAVES.some((p) => path.startsWith(p));
+  const ms = path === "/api/chat" ? 35000 : 45000;             // the server gives the AI 22 s at most, then answers itself
   try {
-    res = await fetchWithin(`${API_URL}${path}`, { ...init, headers });
-  } catch {
-    if (once) throw new NetworkError();
+    got = await fetchWithin(`${API_URL}${path}`, { ...init, headers }, ms);
+  } catch (e) {
+    if (once || e instanceof TooSlow) throw e instanceof TooSlow ? e : new NetworkError();
     try {
       await new Promise((r) => setTimeout(r, 600));
-      res = await fetchWithin(`${API_URL}${path}`, { ...init, headers });
-    } catch {
-      throw new NetworkError();
+      got = await fetchWithin(`${API_URL}${path}`, { ...init, headers }, ms);
+    } catch (again) {
+      throw again instanceof TooSlow ? again : new NetworkError();
     }
   }
-  const body = await res.json().catch(() => ({}));
+  const { res } = got;
+  if (res.ok && (got.body === null || typeof got.body !== "object")) throw new BrokenReply();   // never treat it as an answer
+  const body = (got.body ?? {}) as { detail?: unknown; duplicate_of?: unknown };
   if (!res.ok) {
     // refused before anything was done, so the same request is safe to send again with a renewed sign-in
     if (res.status === 401 && signed && renew && !renewed) {
@@ -145,15 +163,17 @@ export async function sampleStatement(): Promise<{ name: string; text: string }>
   return request("/api/sample");
 }
 
-export function sendMessage(
+type ChatAnswer = { reply: string; tool_calls: ToolCall[]; provider: string; mode?: "free" | "ai" | "fallback"; outcome?: string; lost?: boolean; said?: string | null; replaces?: boolean;
+  pending?: Pending | null };
+
+export async function sendMessage(
   message: string,
   statements: Statement[],
   history: Turn[],
   book: Book | null,
   via: "typed" | "voice" | "suggestion" = "typed",
-): Promise<{ reply: string; tool_calls: ToolCall[]; provider: string; mode?: "free" | "ai" | "fallback"; outcome?: string; lost?: boolean; said?: string | null;
-             pending?: Pending | null }> {
-  return request("/api/chat", {
+): Promise<ChatAnswer> {
+  const r = await request<ChatAnswer>("/api/chat", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(withShop({
@@ -165,6 +185,8 @@ export function sendMessage(
       via,
     })),
   });
+  if (typeof r.reply !== "string" || (r.pending && !isSlip(r.pending))) throw new BrokenReply();
+  return { ...r, tool_calls: Array.isArray(r.tool_calls) ? r.tool_calls.filter((c) => c && typeof c.name === "string" && !!c.output && typeof c.output === "object") : [] };
 }
 
 export function sendFeedback(body: string): Promise<{ ok: boolean }> {
@@ -172,17 +194,34 @@ export function sendFeedback(body: string): Promise<{ ok: boolean }> {
                                     body: JSON.stringify({ body, business_id: signed?.businessId ?? null }) });
 }
 
-export function sampleBook(): Promise<Book> {
-  return request("/api/ledger/sample");
+/** A book this app can open: checked before one is kept, and when one is read back. */
+export function isBook(v: unknown): v is Book {
+  const b = v as (Book & Record<string, unknown>) | null;
+  return !!b && typeof b === "object" && typeof b.business === "string"
+    && ["items", "parties", "movements", "invoices", "payments", "log"].every((k) => Array.isArray(b[k]));
+}
+export function isSlip(v: unknown): v is Pending {
+  const p = v as Pending | null;
+  return !!p && typeof p === "object" && typeof p.id === "string" && typeof p.action === "string" && Array.isArray(p.lines)
+    && p.lines.every((l) => typeof l === "string");
+}
+
+export async function sampleBook(): Promise<Book> {
+  const b = await request<Book>("/api/ledger/sample");
+  if (!isBook(b)) throw new BrokenReply();
+  return b;
 }
 
 /** `again`: the owner's second yes, naming the matching entry they were just shown. */
-export function confirmEntry(book: Book, pending: Pending, again?: string): Promise<{ book: Book; message: string; entry?: { id: string } }> {
-  return request("/api/ledger/confirm", {
+export async function confirmEntry(book: Book, pending: Pending, again?: string): Promise<{ book: Book; message: string; entry?: { id: string } }> {
+  const r = await request<{ book: Book; message: string; entry?: { id: string } }>("/api/ledger/confirm", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(withShop({ book, pending, lang: replyLang, ...(again ? { again } : {}) })),
   });
+  // "Saved" is only ever said for a book that came back whole and holds this entry
+  if (!isBook(r.book) || !r.book.log.some((e) => e.pending_id === pending.id)) throw new BrokenReply();
+  return r;
 }
 
 // ---- people in a shop (signed in) ---------------------------------------------------

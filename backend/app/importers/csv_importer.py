@@ -145,7 +145,7 @@ def parse_amount(text: str) -> Decimal | None:
         d = Decimal(t)
     except InvalidOperation:
         return None
-    return sign * d if d.is_finite() else None
+    return sign * d if d.is_finite() and -4 <= d.as_tuple().exponent <= 12 and abs(d) < 10 ** 12 else None   # no shop has ₹1 lakh crore
 
 
 def _cell(row: list[str], cols: dict[str, int], role: str) -> str:
@@ -171,7 +171,7 @@ def _headerless(rows: list[list[str]]) -> dict[str, int] | None:
 
 
 def import_csv_text(text: str, source: str = "") -> ImportResult:
-    rows = list(csv.reader(io.StringIO(text.lstrip("﻿")), delimiter=delimiter(text)))
+    rows = read_rows(text.lstrip("﻿"))
     header_at = next((i for i, r in enumerate(rows) if _is_header(r)), None)
     if header_at is None:
         cols = _headerless(rows)
@@ -291,6 +291,15 @@ def decode(raw: bytes) -> str:
         except UnicodeDecodeError:
             continue
     return raw.decode("latin-1")
+
+
+def read_rows(text: str) -> list[list[str]]:
+    """Every row of a CSV file, whichever line ends it was saved with. Anything that isn't one is said so plainly."""
+    text = text.replace("\r\n", "\n").replace("\r", "\n").replace("\x00", "")
+    try:
+        return list(csv.reader(io.StringIO(text), delimiter=delimiter(text)))
+    except csv.Error as exc:
+        raise ValueError("I couldn't read that file. Please save it again as CSV or Excel and try again.") from exc
 
 
 def delimiter(text: str) -> str:

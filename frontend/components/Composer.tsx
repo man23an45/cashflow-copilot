@@ -46,7 +46,8 @@ export function Composer({ value, onChange, onSubmit, busy, disabled, onFiles, u
     if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); }
   }, [focusKey]);
 
-  const canSend = !!value.trim() && !busy && !disabled;
+  const over = value.trim().length - 2000;                  // the server's limit: said, never cut off silently
+  const canSend = !!value.trim() && over <= 0 && !busy && !disabled;
 
   function submit(e?: FormEvent) {
     e?.preventDefault();
@@ -82,7 +83,7 @@ export function Composer({ value, onChange, onSubmit, busy, disabled, onFiles, u
               ref={ref}
               rows={rows}
               value={value}
-              maxLength={2000}
+              aria-invalid={over > 0 || undefined}
               onChange={(e) => onChange(e.target.value)}
               onKeyDown={onKeyDown}
               placeholder={placeholder ?? t.composer.placeholder}
@@ -97,7 +98,8 @@ export function Composer({ value, onChange, onSubmit, busy, disabled, onFiles, u
               <span className="sr-only">{busy ? t.composer.sending : t.composer.send}</span>
             </button>
           </div>
-          <p id={`${id}-hint`} className="composer-hint meta">{hint ?? t.composer.hint}</p>
+          {over > 0 ? <p id={`${id}-hint`} className="status-error meta" role="alert">{t.composer.tooLong(over)}</p>
+            : <p id={`${id}-hint`} className="composer-hint meta">{hint ?? t.composer.hint}</p>}
         </div>
       </form>
     </ViewTransition>

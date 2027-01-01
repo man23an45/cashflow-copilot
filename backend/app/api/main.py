@@ -11,23 +11,25 @@ from __future__ import annotations
 import logging
 import os
 import re
+import time
 from datetime import date
 from decimal import Decimal
 from pathlib import Path
 from typing import Any, Callable, Literal
 
 from fastapi import APIRouter, FastAPI, File, HTTPException, Request, UploadFile
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app import config
-from app.chat.agent import Provider, answer, make_provider, reply_language
+from app.chat.agent import Provider, answer, make_provider, reply_language, system_prompt
 from app.brief import morning_brief
 from app.chat.hinglish_out import row_note, to_hinglish
 from app.importers.csv_importer import decode as decode_text
 from app.chat.miss import shape
-from app.chat import safety
+from app.chat import aftercare, safety
 from app.chat.rules import RulesProvider
 from app.chat.tools import ToolRunner
 from app.ledger import book as ledger
@@ -48,7 +50,13 @@ class Statement(BaseModel):
 
 class Turn(BaseModel):
     role: str = Field(pattern="^(user|assistant)$")
-    content: str = Field(max_length=8000)
+    content: str
+
+    @field_validator("content")
+    @classmethod
+    def _enough(cls, v: str) -> str:
+        """A long list we sent ourselves comes back as history: keep the start, never refuse the next question for it."""
+        return v[:8000]
 
 
 class ChatIn(BaseModel):
@@ -149,6 +157,7 @@ class ChatOut(BaseModel):
     mode: str = "ai"          # "free" (answered by free mode), "ai", or "fallback" (AI failed)
     pending: ledger.Pending | None = None    # an entry waiting for the user's Confirm
     outcome: str = "answered"  # answered, entry_prepared, not_understood, out_of_scope, chat, ai_failed
+    replaces: bool = False     # a correction of the slip just shown ("no, make it 3"): the old one is set aside
     guard: str | None = None   # which safety rule answered (app/chat/safety.py)
     said: str | None = None    # the message with private numbers hidden, to show and keep instead of what was typed
     lost: bool = False         # true only when all we could say was the general help; a question back to the owner is not that
@@ -281,6 +290,20 @@ def _setup_problem(exc: Exception) -> str:
     return f"Server error ({type(exc).__name__})."
 
 
+MOST_LINES = 25
+
+
+def _short_list(reply: str) -> str:
+    """A shop with 150 names owing gets the first 25 in chat and is told where the rest are. Totals above the list stay whole."""
+    lines = reply.split("\n")
+    rows = [i for i, line in enumerate(lines) if line.startswith("- ")]
+    if len(rows) <= MOST_LINES + 5:
+        return reply
+    drop = set(rows[MOST_LINES:])
+    at = rows[MOST_LINES]
+    return "\n".join(x for i, line in enumerate(lines) for x in ([f"- and {len(drop)} more. Open **Records** for the full list."] if i == at else []) + ([] if i in drop else [line]))
+
+
 def _unusable_input(exc: Exception) -> bool:
     """The request itself held something no shop would send (odd characters, a number out of range)."""
     if isinstance(exc, (RecursionError, UnicodeError)):
@@ -354,6 +377,18 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
         if _unusable_input(exc):
             return JSONResponse({"detail": "Something in that couldn't be read. Please check it and try again."}, status_code=422)
         return JSONResponse({"detail": _setup_problem(exc)}, status_code=500)
+
+    @app.exception_handler(RequestValidationError)
+    async def odd_request(request: Request, exc: RequestValidationError):
+        """One plain sentence, never the library's own list (which can't even be written out when it holds NaN)."""
+        errors = exc.errors()
+        first = errors[0] if errors else {}
+        where = str(first.get("loc", ("", ""))[-1])
+        said = str((first.get("ctx") or {}).get("error", ""))
+        words = {("message", "string_too_long"): "That message is too long. Please send it in smaller parts.",
+                 ("message", "string_too_short"): "Please type a message first.",
+                 ("statements", "too_long"): "That's more than 12 bank statements. Please remove some and try again."}
+        return JSONResponse({"detail": words.get((where, first.get("type")), said or "Something in that couldn't be read. Please check it and try again.")}, status_code=422)
 
     def use_hybrid() -> bool:
         return config.hybrid_enabled() if hybrid is None else hybrid
@@ -816,13 +851,13 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
         try:
             with db.as_user(user.id, user.email) as cur:
                 book_store.add_chat(cur, body.business_id, [
-                    {"role": "user", "text": out.said or body.message},
+                    {"role": "user", "text": out.said or safety.mask(body.message)},
                     {"role": "assistant", "text": out.reply, "toolCalls": out.tool_calls, "mode": out.mode,
-                     "question": out.said or body.message,
+                     "question": out.said or safety.mask(body.message),
                      "pending": out.pending.model_dump(mode="json") if out.pending else None},
                 ])
         except Exception as exc:      # syncing the chat must never lose the answer
-            print(f"chat sync failed: {exc!r}"[:300])
+            print(f"chat sync failed: {type(exc).__name__}")
         miss = shape(body.message) if out.outcome in ("not_understood", "out_of_scope") else {}
         _record(user, body.business_id, kind="message", outcome=out.outcome, **miss,
                 intent=(out.pending.action if out.pending else
@@ -851,7 +886,7 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
         """Settings > Send feedback (signed in). Stored as written, for the pilot review."""
         from app.storage import db
         user = _need_user(request)
-        words = body.body.replace("\x00", "").strip()
+        words = safety.mask(body.body.replace("\x00", "").strip())
         if not words:
             raise HTTPException(422, "Please write something first.")
         with db.as_user(user.id, user.email) as cur:
@@ -869,13 +904,18 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
             return ChatOut(reply=stop.reply, tool_calls=[], provider="rules", mode="free", outcome="out_of_scope", guard=stop.kind,
                            said=hidden if hidden != body.message else None)
         out = _usual_answer(body, store)
+        if out.pending is not None:
+            from app.chat.carry import corrects_open_slip
+            out.replaces = corrects_open_slip([*(t.model_dump() for t in body.history[-MAX_HISTORY:]), {"role": "user", "content": body.message}], store.book)
         if out.outcome == "not_understood" and (calm := safety.soothe(body.message, body.lang)):
             return ChatOut(reply=calm.reply, tool_calls=[], provider="rules", mode="free", outcome="not_understood", guard=calm.kind)
+        if out.pending is None:
+            out.reply = _short_list(out.reply)
         out.reply = safety.caveat(body.message, body.lang) + out.reply
         return out
 
     def _usual_answer(body: ChatIn, store: TransactionStore) -> ChatOut:
-        history = [t.model_dump() for t in body.history[-MAX_HISTORY:]]
+        history = [{"role": t.role, "content": safety.mask(t.content)} for t in body.history[-MAX_HISTORY:]]
         history.append({"role": "user", "content": body.message})
         if body.free_only:
             runner = ToolRunner(store)
@@ -894,17 +934,26 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
         provider = None
         try:
             provider = factory(store)
-            with reply_language(body.lang):
-                reply = answer(provider, history)
             name = provider.name
             if name == "rules":
                 mode = "free"
+                reply = answer(provider, history)
+            else:
+                provider.deadline = time.monotonic() + aftercare.SECONDS - 2
+                if (tools := getattr(provider, "tools", None)) is not None:
+                    tools.one_slip = True
+                with reply_language(body.lang):
+                    reply = aftercare.in_time(lambda: answer(provider, history))
+                    reply, slip = aftercare.fit(reply, getattr(tools, "pending", None), history, system_prompt(),
+                                                left_out=getattr(tools, "left_out", False))
+                if tools is not None:
+                    tools.pending = slip
         except Exception as exc:  # AI misconfigured or its API failed: answer in free mode
-            print(f"AI provider failed, using free mode: {exc!r}"[:500])
+            print(f"AI provider failed, using free mode: {type(exc).__name__}: {exc}"[:200])
             provider = RulesProvider(ToolRunner(store))
             reply = provider.respond(history)
-            why = ("The AI's usage limit has been reached for now"
-                   if "quota" in str(exc).lower() else "The AI service didn't respond")
+            why = ("The AI's usage limit has been reached for now" if "quota" in str(exc).lower() else
+                   "The AI's answer didn't pass our checks" if isinstance(exc, aftercare.Unfit) and "no answer" not in str(exc) else "The AI service didn't respond")
             reply.text = f"({why}, so this answer comes from free mode.)\n\n" + reply.text
             name = "rules"
             mode = "fallback"

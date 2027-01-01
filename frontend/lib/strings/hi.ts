@@ -31,6 +31,7 @@ export const hi = {
     bringParties: "Nayi customer report upload kijiye", bringItems: "Stock report upload kijiye",
     sampleShop: "Ye sample dukaan hai, iske figures asli nahi hain.",
     offline: "Server tak nahi pahunch paa rahe. Apna connection dekhiye aur phir try kijiye.",
+    tryAgain: "Jawab theek se nahi aaya. Kripya phir se try kijiye.",
     couldNotAnswer: "Jawab nahi mil paaya.",
     notSaved: "Save nahi hua.",
     cancelled: "Cancel kar diya. Kuch save nahi hua.",

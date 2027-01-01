@@ -15,7 +15,7 @@ import { plainText } from "@/components/CopyButton";
 import type { SlipState } from "@/components/EntrySlip";
 import type { Undo } from "@/components/UndoToast";
 import {
-  ApiError, booksSetup, chatHistory, clearChat, confirmEntry, health, me as fetchMe, overview as fetchOverview, parseStatement,
+  ApiError, BrokenReply, TooSlow, isBook, isSlip, booksSetup, chatHistory, clearChat, confirmEntry, health, me as fetchMe, overview as fetchOverview, parseStatement,
   removeShopStatements, removeOnLeaving, keepSlip, sampleBook, sampleStatement, saveStatement, type ImportPreview, sendMessage, setReplyLang, setSigned, signedHere, onSessionExpired, NetworkError, currentShop, shopBook,
   type Book, type BookSetup, type Overview, type Pending, type Shop, type Statement, type ToolCall, type Turn,
 } from "@/lib/api";
@@ -66,6 +66,7 @@ function read<T>(key: string, fallback: T, store: "local" | "session" = "local")
 function write(key: string, value: unknown, store: "local" | "session" = "local"): "ok" | "full" | "blocked" {
   try {
     const s = store === "local" ? localStorage : sessionStorage;
+    if (value === undefined) return "ok";                // nothing to keep: what is there stays
     if (value === null) s.removeItem(key); else s.setItem(key, JSON.stringify(value));
     return "ok";
   } catch (e) {
@@ -79,9 +80,8 @@ function readBook(): Book | null {
   try { raw = localStorage.getItem(BOOK_KEY); } catch { return null; }
   if (raw === null) return null;
   try {
-    const b = JSON.parse(raw) as Book & Record<string, unknown>;
-    if (b && typeof b.business === "string"
-        && ["items", "parties", "movements", "invoices", "payments", "log"].every((k) => Array.isArray(b[k]))) return b;
+    const b: unknown = JSON.parse(raw);
+    if (isBook(b)) return b;
   } catch { /* fall through: keep a copy */ }
   try { localStorage.setItem(`${BOOK_KEY}:unreadable`, raw); } catch { /* full */ }
   return null;
@@ -89,9 +89,16 @@ function readBook(): Book | null {
 function readChat(): { statements: Statement[]; messages: Message[] } {
   const v = read<{ statements?: unknown; messages?: unknown } | null>(STORE_KEY, null);
   return { statements: list<Statement>(v?.statements).filter((x) => x && typeof x.text === "string"),
-           messages: list<Message>(v?.messages).filter((m) => m && typeof m.text === "string") };
+           messages: list<Message>(v?.messages).filter((m) => m && typeof m.text === "string" && ["user", "assistant", "error"].includes(m.role))
+             .map((m): Message => (m.role !== "assistant" ? m : { ...m, toolCalls: goodCalls(m.toolCalls), pending: isSlip(m.pending) ? m.pending : null })) };
 }
+/** Only look-ups this app can show; anything odd in storage is left out rather than breaking the screen. */
+const goodCalls = (v: unknown) => list<ToolCall>(v).filter((c) => c && typeof c.name === "string" && !!c.output && typeof c.output === "object");
+/** The last 40 messages, and any older slip still waiting for Confirm. */
+const recent = (messages: Message[]) => messages.filter((m, i) => i >= messages.length - 40
+  || (m.role === "assistant" && !!m.pending && ["open", "saving", "waiting", "duplicate"].includes(m.pendingState ?? "")));
 // A removal whose Undo is still open is noted on this device, so closing the app can't bring back what was removed.
+const MOST_STATEMENTS = 12;                                 // what one question can carry (the server's limit)
 const LEAVING_KEY = "cashflow-copilot:removing:v1";
 type Removal = { what: "chat" | "statements"; shop: string; user: string; at: number; tab: string };
 const TAB = Math.random().toString(36).slice(2);
@@ -113,6 +120,11 @@ function otherTabOpen(tab: string): Promise<boolean> {
 }
 const secondsSince = (at: number) => Math.max(0, (Date.now() - at) / 1000);
 const readOutbox = () => list<Waiting>(read<unknown>(OUTBOX_KEY, [])).filter((x) => x?.pending?.id);
+/** A question whose answer never came (the app was closed) comes back with Retry. */
+const withRetry = (m: Message[], words: string): Message[] => {
+  const last = m.at(-1);
+  return last?.role === "user" ? [...m, { role: "error", text: words, retry: last.text }] : m;
+};
 /** A slip left on "Saving…" (the app was closed, or New chat was pressed) gets its true state back. */
 function settle(messages: Message[], book: Book | null): Message[] {
   const waiting = new Set(readOutbox().map((x) => x.pending.id));
@@ -303,7 +315,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     const saved = readChat();
     const b = readBook();
     setStatements(saved.statements);
-    setMessages(settle(saved.messages, b));
+    setMessages(withRetry(settle(saved.messages, b), chatText(read<Partial<Settings>>(SETTINGS_KEY, {}).replyLang).chat.couldNotAnswer));
     if (b) {
       setBook(b);
       setReady(true);
@@ -376,9 +388,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     const cancelled = new Set(list<string>(read<unknown>(CANCELLED_KEY, [])));
     setMessages(settle(h.messages.map((m): Message => {
       if (m.role !== "assistant") return { role: m.role as "user" | "error", text: String(m.text ?? "") } as Message;
-      const pending = (m.pending as Pending | null) ?? null;
+      const pending = isSlip(m.pending) ? m.pending : null;
       const saved = pending ? b.book.log.find((e) => e.pending_id === pending.id) : undefined;
-      return { role: "assistant", text: String(m.text ?? ""), toolCalls: (m.toolCalls as ToolCall[]) ?? [],
+      return { role: "assistant", text: String(m.text ?? ""), toolCalls: goodCalls(m.toolCalls),
                mode: m.mode as "free" | "ai" | "fallback", question: m.question as string | undefined, pending,
                pendingState: pending ? (saved ? "saved" : cancelled.has(pending.id) ? "cancelled" : "open") : undefined, savedId: saved?.id };
     }), b.book));
@@ -402,7 +414,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   // ---- load once -------------------------------------------------------------
   useEffect(() => {
-    setInput(read<string>(DRAFT_KEY, "", "session"));
+    const draft = read<unknown>(DRAFT_KEY, "", "session");
+    setInput(typeof draft === "string" ? draft : "");
     setSettings((s) => ({ ...s, ...read<Partial<Settings>>(SETTINGS_KEY, {}) }));
     health().then((h) => { setProvider(h.provider); setHybrid(!!h.hybrid); })
       .catch(() => setNotice(OFFLINE_NOTICE));
@@ -459,7 +472,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (fromOtherTab.current) { fromOtherTab.current = false; return; }
-    if (ready && !signedRef.current && write(STORE_KEY, { statements, messages: messages.slice(-40) }) === "full")
+    if (ready && !signedRef.current && write(STORE_KEY, { statements, messages: recent(messages) }) === "full")
       setNotice(t.chat.storageFull);
   }, [ready, statements, messages]);
   useEffect(() => { write(DRAFT_KEY, input, "session"); }, [input]);
@@ -490,7 +503,10 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const saveBook = useCallback((b: Book | null) => { setBook(b); if (!signedRef.current) write(BOOK_KEY, b); }, []);
   /** a saved entry: never say "Saved" for something this phone could not keep */
   const keepEntry = useCallback((b: Book) => {
-    if (!signedRef.current && write(BOOK_KEY, b) === "full") throw new Error(t.chat.storageFull);
+    if (!isBook(b)) throw new BrokenReply();            // never let a half-received answer replace the book
+    const kept = signedRef.current ? "ok" : write(BOOK_KEY, b);
+    if (kept === "full") throw new Error(t.chat.storageFull);
+    if (kept === "blocked") setNotice(t.chat.storageBlocked);
     bookRef.current = b;
     setBook(b);
   }, []);
@@ -510,6 +526,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     // banks reuse file names: a different file called the same is kept beside the first, never instead of it
     const taken = new Map(statementsRef.current.map((x) => [x.name, x.text]));
     for (const file of picked) {
+      if (taken.size >= MOST_STATEMENTS) { problems.push(`${file.name}: ${t.chat.tooManyStatements(MOST_STATEMENTS)}`); continue; }
       try {
         const st = await parseStatement(file);
         st.name = freeName(st.name, st.text, taken);
@@ -558,6 +575,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     const before = messages;
     chatNo.current += 1;
     setMessages([]);
+    asking.current = false;
     setBusy(false);
     setEvidence(null);
     const at = signedHere();
@@ -565,9 +583,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     undoOf.current = "chat";
     setUndo({ message: chatText(settings.replyLang).chat.newConversation, undo: () => {
       cancel();
-      const back = settle(before, bookRef.current), last = back.at(-1);
-      // a question whose answer was still on its way comes back with Retry
-      setMessages(last?.role === "user" ? [...back, { role: "error", text: chatText(settings.replyLang).chat.couldNotAnswer, retry: last.text }] : back);
+      setMessages(withRetry(settle(before, bookRef.current), chatText(settings.replyLang).chat.couldNotAnswer));
     } });
   }, [messages, removeLater, settings.replyLang]);
 
@@ -631,6 +647,20 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const outbox = readOutbox;
   const keepOutbox = (w: Waiting[]) => { write(OUTBOX_KEY, w); setWaitingCount(w.filter((x) => x.shop === currentShop()).length); };
 
+  /** "Already saved": an earlier try did save it and only the answer was lost, or another tab confirmed it. Shown as what it is. */
+  const alreadyKept = useCallback(async (e: unknown, pending: Pending): Promise<boolean> => {
+    if (!(e instanceof ApiError) || e.status !== 409 || e.duplicateOf) return false;
+    const now = signedRef.current ? (shopRef.current ? (await shopBook(shopRef.current).catch(() => null))?.book ?? null : null) : readBook();
+    const entry = now?.log.find((x) => x.pending_id === pending.id);
+    if (!now || !entry) return false;
+    bookRef.current = now;
+    setBook(now);
+    keepOutbox(outbox().filter((x) => x.pending.id !== pending.id));
+    setSlipById(pending.id, "saved", { savedId: entry.id });
+    setAnnounce(chatText(settings.replyLang).slip.saved);
+    return true;
+  }, [setSlipById, settings.replyLang]);
+
   const flushOutbox = useCallback(async () => {
     if (flushing.current) return;
     const shop = currentShop();
@@ -651,6 +681,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         } catch (e) {
           if (e instanceof NetworkError || passing(e)) break;         // still no signal, or the server is busy: keep it, try later
           const msg = (e as Error).message;
+          if (await alreadyKept(e, next.pending)) continue;
           const dup = isRepeat(e);
           setSlipById(next.pending.id, dup ? "duplicate" : "failed", { slipNote: msg, againOf: dup ? (e as ApiError).duplicateOf : undefined });
           setAnnounce(msg);
@@ -659,7 +690,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       }
     } finally { flushing.current = false; }
     refreshOverviewRef.current();
-  }, [keepEntry, setSlipById, inTurn]);
+  }, [keepEntry, setSlipById, inTurn, alreadyKept]);
 
   const refreshOverviewRef = useRef<() => void>(() => undefined);
   useEffect(() => { refreshOverviewRef.current = refreshOverview; }, [refreshOverview]);
@@ -673,9 +704,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     return () => { window.removeEventListener("online", online); clearInterval(id); };
   }, [ready, flushOutbox, account]);
 
+  const confirming = useRef(new Set<string>());            // slips being sent right now: a second tap does nothing
   /** The ONLY save path in the app: the owner pressed Confirm on a slip. */
   const confirm = useCallback(async (index: number, pending: Pending, again?: string) => {
-    if (!book) return;
+    if (!book || confirming.current.has(pending.id)) return;
+    confirming.current.add(pending.id);
     dropUndo("chat", "book");
     setSlip(index, "saving", { slipNote: undefined, againOf: undefined });
     try {
@@ -697,14 +730,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         setAnnounce(chatText(settings.replyLang).slip.waitingNote);
         return;
       }
-      if (e instanceof ApiError && e.status === 409 && /already saved|pehle hi save/i.test(msg) && signedRef.current && shopRef.current) {
-        // an earlier try did save it and only the answer was lost: show the shop's book as it is
-        const now = await shopBook(shopRef.current).catch(() => null);
-        if (now) setBook(now.book);
-        setSlipById(pending.id, "saved");
-        setAnnounce(chatText(settings.replyLang).slip.saved);
-        return;
-      }
+      if (await alreadyKept(e, pending)) return;
       if (isRepeat(e)) {
         setSlipById(pending.id, "duplicate", { slipNote: msg, againOf: e.duplicateOf });
         setAnnounce(msg);
@@ -720,8 +746,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       setSlipById(pending.id, "failed", { slipNote: msg });
       setMessages((m) => [...m, { role: "error", text: `${ct.notSaved} ${msg}` }]);
       setAnnounce(`${ct.notSaved} ${msg}`);
-    }
-  }, [book, keepEntry, setSlip, setSlipById, settings.replyLang, inTurn, dropUndo]);
+    } finally { confirming.current.delete(pending.id); }
+  }, [book, keepEntry, setSlip, setSlipById, settings.replyLang, inTurn, dropUndo, alreadyKept]);
 
   const cancel = useCallback((index: number) => {
     setSlip(index, "cancelled");
@@ -753,9 +779,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   const viaRef = useRef<"typed" | "voice">("typed");
   const markVoice = useCallback(() => { viaRef.current = "voice"; }, []);
+  const asking = useRef(false);                            // at once, before the screen has redrawn
   const ask = useCallback(async (text: string, via?: "typed" | "voice" | "suggestion") => {
     const q = text.trim();
-    if (!q || busy) return;
+    if (!q || busy || asking.current) return;
+    asking.current = true;
     const how = via ?? viaRef.current;
     viaRef.current = "typed";
     goToChat();
@@ -764,7 +792,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     const mine = chatNo.current;
     const history: Turn[] = messages
       .filter((m): m is Exclude<Message, { role: "error" }> => m.role !== "error")
-      .map((m) => ({ role: m.role, content: m.text }))
+      .map((m) => ({ role: m.role, content: m.text.slice(0, 8000) }))
       .slice(-12);
     setInput((cur) => (cur.trim() === q ? "" : cur));
     setMessages((m) => {
@@ -781,6 +809,13 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       const res = await sendMessage(q, statements, history, book, how);
       if (mine !== chatNo.current) return;              // New chat was pressed meanwhile
       const said = res.said ?? q;                       // a card or Aadhaar number typed here is hidden at once, and never sent again
+      if (res.replaces) {                               // "no, make it 3": the old slip can't be confirmed as well
+        const old = messagesRef.current.findLast((x) => x.role === "assistant" && x.pending && x.pendingState === "open");
+        if (signedRef.current && old?.role === "assistant" && old.pending)
+          write(CANCELLED_KEY, [...list<string>(read<unknown>(CANCELLED_KEY, [])), old.pending.id].slice(-200));
+        setMessages((m) => { const at = m.findLastIndex((x) => x.role === "assistant" && x.pending && x.pendingState === "open");
+          return at < 0 ? m : m.map((x, i) => (i === at ? { ...x, pendingState: "cancelled" } as Message : x)); });
+      }
       setMessages((m) => [...(said === q ? m : m.map((x) => (x.role === "user" && x.text === q ? { ...x, text: said } : x))), {
         role: "assistant", text: res.reply, toolCalls: res.tool_calls, mode: res.mode, question: said, outcome: res.outcome, lost: res.lost,
         pending: res.pending ?? null, pendingState: res.pending ? "open" : undefined,
@@ -790,11 +825,11 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     } catch (e) {
       // the question stays in the conversation with Retry, so nothing typed is lost
       if (mine !== chatNo.current) return;
-      const msg = `${ct.couldNotAnswer} ${e instanceof NetworkError ? ct.offline : (e as Error).message}`;
+      const msg = `${ct.couldNotAnswer} ${e instanceof TooSlow || e instanceof BrokenReply ? ct.tryAgain : e instanceof NetworkError ? ct.offline : e instanceof ApiError ? e.message : ct.tryAgain}`;
       setMessages((m) => [...m, { role: "error", text: msg, retry: q }]);
       setAnnounce(msg);
     } finally {
-      if (mine === chatNo.current) setBusy(false);
+      if (mine === chatNo.current) { asking.current = false; setBusy(false); }
     }
   }, [busy, messages, statements, book, goToChat, settings.replyLang, dropUndo, runRemoval]);
 
