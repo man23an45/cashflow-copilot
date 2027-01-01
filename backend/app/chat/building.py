@@ -53,6 +53,17 @@ def piece(said: str, before: str, bot: str, book) -> str | None:
     return built
 
 
+def _count_in(old: str, book):
+    """Where the count is: "3 cups of curd", or "3 curd" with no unit said."""
+    from app.ledger import book as L
+    if (q := _HAS_COUNT.search(old)):
+        return q
+    for a, _, _ in L.item_mentions(book, old):
+        if (q := re.search(r"(?<![\w.₹])(\d+(?:\.\d+)?)(?=\s*$)", old[:a])):
+            return q
+    return None
+
+
 def _fit(old: str, core: str, led: bool, slip: bool, bot: str, before: str, book) -> str | None:
     from app.ledger import book as L
     # the one they meant, out of the two we asked about
@@ -73,7 +84,7 @@ def _fit(old: str, core: str, led: bool, slip: bool, bot: str, before: str, book
         cut = re.sub(r"\s*\b(?:by\s+|in\s+|on\s+|via\s+)?(?:cash|upi|gpay|phonepe|paytm|card|cheque|nakad)\b(?:\s+(?:se|me|mein|pe)\b)?", "", old, flags=I)
         return f"{cut.rstrip(' .')} {'by ' + m[1] if m[1].lower() != 'cash' or 'sold' not in cut.lower() else m[1]}"
     if (m := _COUNT.match(core)):
-        if (q := _HAS_COUNT.search(old)):
+        if (q := _count_in(old, book)):
             return old[:q.start()] + m[1] + old[q.end():]
         items = L.item_mentions(book, old)
         if len(items) == 1 and not reading.numbers_in(old):
@@ -81,9 +92,9 @@ def _fit(old: str, core: str, led: bool, slip: bool, bot: str, before: str, book
             return f"{old[:a]}{core} {old[a:]}"
         return None
     if (m := _PRICE.match(core)):
-        goods = bool(_HAS_COUNT.search(old) or L.items_in_text(book, old))
+        goods = bool(_count_in(old, book) or L.items_in_text(book, old))
         nums = reading.numbers_in(old)
-        if goods and _HAS_COUNT.search(old) and (m[2] or re.match(r"at|@|(?:the\s+)?(?:price|rate|bhav|daam)", core, I) or not led):
+        if goods and _count_in(old, book) and (m[2] or re.match(r"at|@|(?:the\s+)?(?:price|rate|bhav|daam)", core, I) or not led):
             new = f"at ₹{m[1]} each" if m[2] or re.match(r"@|(?:the\s+)?(?:price|rate|bhav|daam)", core, I) else f"{m[1]}"
             if (p := _HAS_PRICE.search(old)):
                 if not led and new == m[1]:
@@ -95,7 +106,7 @@ def _fit(old: str, core: str, led: bool, slip: bool, bot: str, before: str, book
                 return f"{old.rstrip(' .')} ₹{m[1]}"
             if led and len(nums) == 1:
                 return re.sub(r"(?<![\w.])\d[\d,]*(?:\.\d+)?", m[1], old, count=1)
-        if led and not m[2] and (q := _HAS_COUNT.search(old)):               # "make it 5"
+        if led and not m[2] and (q := _count_in(old, book)):               # "make it 5"
             return old[:q.start()] + m[1] + old[q.end():]
         return None
     # a person or an item, said on its own after "no", "wrong", "actually"

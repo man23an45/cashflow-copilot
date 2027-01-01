@@ -31,6 +31,7 @@ def data(r):
     (("paid patel", "8000", "yesterday actually", "no 9000"), {"amount": "9000.00"}),
     (("sold sugar to sharma", "3 bags", "2100 each"), {"qty": "3", "rate": "2100.00", "party": "Sharma Stores"}),
     ((SALE, "no wait make it 5"), {"qty": "5", "rate": "2100.00"}),
+    (("Sold 3 sugar to Sharma at 2100 each", "no wait, make it 2"), {"qty": "2", "party": "Sharma Stores"}),
     ((SALE, "price was 1850"), {"qty": "3", "rate": "1850.00"}),
     ((SALE, "to Gupta"), {"party": "Gupta Kirana", "qty": "3"}),
     ((SALE, "Sharma nahi Gupta"), {"party": "Gupta Kirana"}),

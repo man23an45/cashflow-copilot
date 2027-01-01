@@ -148,7 +148,7 @@ async function request<T>(path: string, init?: RequestInit, renewed = false): Pr
   return body as T;
 }
 
-export function health(): Promise<{ status: string; provider: string; hybrid?: boolean }> {
+export function health(): Promise<{ status: string; provider: string; hybrid?: boolean; ai_for_accounts?: boolean }> {
   return request("/api/health");
 }
 

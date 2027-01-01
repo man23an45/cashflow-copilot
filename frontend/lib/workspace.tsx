@@ -27,6 +27,7 @@ export type Message =
   | { role: "user"; text: string }
   | { role: "assistant"; text: string; toolCalls: ToolCall[]; mode?: "free" | "ai" | "fallback";
       pending?: Pending | null; pendingState?: SlipState; savedId?: string; slipNote?: string; againOf?: string; question?: string;
+      changed?: boolean;                                    // set aside by the owner's own correction: the next one builds on it
       outcome?: string; lost?: boolean }
   | { role: "error"; text: string; retry?: string };
 
@@ -124,7 +125,7 @@ const readOutbox = () => list<Waiting>(read<unknown>(OUTBOX_KEY, [])).filter((x)
 const whatBecame = (m: Message): string => {
   if (m.role !== "assistant" || !m.pending) return m.text;
   if (m.pendingState === "saved") return `Saved as ${m.savedId ?? "an entry"}.\n${m.pending.lines.map((l) => `- ${l}`).join("\n")}`;
-  if (m.pendingState === "cancelled") return "That slip was cancelled. Nothing was recorded.";
+  if (m.pendingState === "cancelled" && !m.changed) return "That slip was cancelled. Nothing was recorded.";
   return m.text;
 };
 /** A question whose answer never came (the app was closed) comes back with Retry. */
@@ -240,6 +241,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const [notice, setNotice] = useState<string | null>(null);
   const [provider, setProvider] = useState<string | null>(null);
   const [hybrid, setHybrid] = useState(false);
+  const [aiForShops, setAiForShops] = useState(false);     // off: a signed-in shop is answered by free mode only
   const [settings, setSettings] = useState<Settings>({ theme: "system", minBalance: null });
   const [overview, setOverview] = useState<Overview | null>(null);
   const [overviewError, setOverviewError] = useState(false);
@@ -424,7 +426,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     const draft = read<unknown>(DRAFT_KEY, "", "session");
     setInput(typeof draft === "string" ? draft : "");
     setSettings((s) => ({ ...s, ...read<Partial<Settings>>(SETTINGS_KEY, {}) }));
-    health().then((h) => { setProvider(h.provider); setHybrid(!!h.hybrid); })
+    health().then((h) => { setProvider(h.provider); setHybrid(!!h.hybrid); setAiForShops(!!h.ai_for_accounts); })
       .catch(() => setNotice(OFFLINE_NOTICE));
     if (!accountsEnabled) { loadGuest(); return; }
     const sb = getSupabase();
@@ -821,7 +823,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         if (signedRef.current && old?.role === "assistant" && old.pending)
           write(CANCELLED_KEY, [...list<string>(read<unknown>(CANCELLED_KEY, [])), old.pending.id].slice(-200));
         setMessages((m) => { const at = m.findLastIndex((x) => x.role === "assistant" && x.pending && x.pendingState === "open");
-          return at < 0 ? m : m.map((x, i) => (i === at ? { ...x, pendingState: "cancelled" } as Message : x)); });
+          return at < 0 ? m : m.map((x, i) => (i === at ? { ...x, pendingState: "cancelled", changed: true } as Message : x)); });
       }
       setMessages((m) => [...(said === q ? m : m.map((x) => (x.role === "user" && x.text === q ? { ...x, text: said } : x))), {
         role: "assistant", text: res.reply, toolCalls: res.tool_calls, mode: res.mode, question: said, outcome: res.outcome, lost: res.lost,
@@ -841,7 +843,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   }, [busy, messages, statements, book, goToChat, settings.replyLang, dropUndo, runRemoval]);
 
   const badge = provider
-    ? (provider === "rules" ? t.mode.free : hybrid ? t.mode.hybrid(provider) : t.mode.ai(provider))
+    ? (provider === "rules" || (account.status === "signed" && !aiForShops) ? t.mode.free : hybrid ? t.mode.hybrid(provider) : t.mode.ai(provider))
     : null;
   const closeUndo = useCallback(() => { undoOf.current = null; setUndo(null); }, []);
   const closeDone = useCallback(() => setDone(null), []);
