@@ -113,3 +113,23 @@ def test_a_count_without_a_unit_can_be_changed_in_a_general_store():
         d = r["pending"]["data"]
         assert (d["qty"], d["party"], d["rate"]) == want
         history += [{"role": "user", "content": m}, {"role": "assistant", "content": r["reply"]}]
+
+
+def test_one_of_something_is_worded_as_one():
+    from decimal import Decimal
+    from app.ledger.book import _many
+    assert [_many(Decimal(1), u) for u in ("kg", "cups", "bags", "boxes", "litres", "pieces", "dozen")] == \
+        ["1 kg", "1 cup", "1 bag", "1 box", "1 litre", "1 piece", "1 dozen"]
+    assert _many(Decimal(2), "cups") == "2 cups"
+
+
+def test_a_what_if_about_a_shared_name_asks_which_person():
+    import json
+    from pathlib import Path
+    from app.chat import phrases
+    from app.ledger import book as L
+    data = json.loads((Path(__file__).parent / "general_store_book.json").read_text())
+    book = L.load(data.get("book", data)) if hasattr(L, "load") else L.Book.model_validate(data.get("book", data))
+    text = "if gupta pays 5000 how much is left"
+    said = phrases.same_as(text, [{"role": "user", "content": text}], book)
+    assert said == "How much does gupta owe me?"

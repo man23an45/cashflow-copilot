@@ -306,6 +306,9 @@ def same_as(text: str, history: list[dict], book) -> str:
             if len(vague) == 1:
                 x, y, _ = vague[0]
                 return f"{asked[-1][:x]}{p.name}{asked[-1][y:]}"
+    if len(spots) == 1 and len(spots[0][2]) > 1 and re.match(r"(?:if|agar)\b", t, I) and reading_numbers(t) and re.search(r"\b(?:left|bach\w*|baaki|baki|remain\w*|pending|balance|due)\b", t, I):
+        a, b, _ = spots[0]
+        return f"How much does {t[a:b]} owe me?"            # two people share the name: ask which one
     # ---- nobody named, but the last turn was about one person ------------------------------------------------------------------
     if asked and not spots:
         who = next((g[0] for text_ in reversed(asked) for _, _, g in [*L.party_mentions(book, text_)][:1] if len(g) == 1), None)

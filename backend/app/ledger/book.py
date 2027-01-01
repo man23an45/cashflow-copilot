@@ -252,7 +252,9 @@ def _num(x: Decimal) -> str:
 
 def _many(q: Decimal, unit: str) -> str:
     """'1 bag', '2 bags', '3 kg'."""
-    one = next((k for k, v in UNIT_PLURALS.items() if v == unit and v != k), None)
+    one = next((k for k, v in UNIT_PLURALS.items() if v == unit and len(k) < len(v)), None)
+    if one is None and re.fullmatch(r"(?:cup|tube|tub|sachet|bar|strip|can|crate|pair|plate|tablet|pad|book|pen)s", unit):
+        one = unit[:-1]
     return f"{_num(q)} {one if one and q == 1 else unit}"
 
 
