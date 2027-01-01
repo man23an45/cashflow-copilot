@@ -10,10 +10,10 @@ import time
 import urllib.error
 import urllib.request
 
-APP = os.environ.get("APP_URL", "https://cashflow-copilot-tawny.vercel.app").rstrip("/")
-SITE = os.environ.get("SITE_URL", "https://cashflow-copilot-site.vercel.app").rstrip("/")
+APP = (os.environ.get("APP_URL") or "https://cashflow-copilot-tawny.vercel.app").rstrip("/")
+SITE = (os.environ.get("SITE_URL") or "https://cashflow-copilot-site.vercel.app").rstrip("/")
 WAIT = float(os.environ.get("UPTIME_WAIT", "20"))
-SLOW = 25
+SLOW = 15            # seconds: slower than this, three times in a row, counts as broken
 
 
 def get(url, body=None):

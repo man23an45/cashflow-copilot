@@ -6,6 +6,11 @@ on:
   schedule:
     - cron: "7,22,37,52 * * * *"
   workflow_dispatch:
+    inputs:
+      rehearse:
+        description: Pretend the app is down, to see the alert (a normal run closes it again)
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -21,6 +26,9 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - id: look
+        env:
+          APP_URL: ${{ inputs.rehearse && 'https://cashflow-copilot-tawny.vercel.app/not-here' || '' }}
+          UPTIME_WAIT: ${{ inputs.rehearse && '1' || '20' }}
         run: python3 scripts/uptime.py
         continue-on-error: true
       - name: Tell the owner, or close the alert
@@ -28,6 +36,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
           OWNER: ${{ github.repository_owner }}
+          TITLE: ${{ inputs.rehearse && 'Test alert, nothing is wrong' || 'Cashflow Copilot is not working properly' }}
           BAD: ${{ steps.look.outputs.bad }}
           PROBLEMS: ${{ steps.look.outputs.problems }}
           RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
@@ -41,4 +50,4 @@ jobs:
           if [ -n "$open" ]; then echo "Already reported in #$open"; exit 0; fi
           printf 'The check every 15 minutes found this, three times in a row:\n\n%s\n\nDetails: %s\n\nThis closes by itself when the app works again.\n' \
             "${PROBLEMS:-- The check itself could not run}" "$RUN" > body.md
-          gh issue create --title "Cashflow Copilot is not working properly" --label app-down --assignee "$OWNER" --body-file body.md
+          gh issue create --title "$TITLE" --label app-down --assignee "$OWNER" --body-file body.md
