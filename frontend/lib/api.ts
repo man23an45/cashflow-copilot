@@ -151,7 +151,7 @@ export function sendMessage(
   history: Turn[],
   book: Book | null,
   via: "typed" | "voice" | "suggestion" = "typed",
-): Promise<{ reply: string; tool_calls: ToolCall[]; provider: string; mode?: "free" | "ai" | "fallback"; outcome?: string; lost?: boolean;
+): Promise<{ reply: string; tool_calls: ToolCall[]; provider: string; mode?: "free" | "ai" | "fallback"; outcome?: string; lost?: boolean; said?: string | null;
              pending?: Pending | null }> {
   return request("/api/chat", {
     method: "POST",

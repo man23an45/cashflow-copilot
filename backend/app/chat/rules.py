@@ -409,7 +409,7 @@ class RulesProvider(Provider):
                 return Reply("Tell me what to change, for example: **what if Acme pays 15 days late?**, "
                              "**what if I stop the Google subscription?** or **what if I spend ₹1.5 lakh "
                              "on 10 Dec?**", calls, confident=False)
-            incoming = bool(re.search(r"receive|get paid|comes? in|\bwin\b|earn|inflow|new client", t))
+            incoming = bool(re.search(r"receive|get paid|\bsell|\bsold\b|\bsale\b|comes? in|\bwin\b|earn|inflow|new client", t))
             when = _date_in(t, last) or last + timedelta(days=7)
             label = ("loan to someone" if re.search(r"\b(lend|lent|led|loan)\b", t) else
                      "receipt" if incoming else "payment")

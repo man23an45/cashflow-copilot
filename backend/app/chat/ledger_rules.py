@@ -359,6 +359,13 @@ def _ledger_reply(provider, question: str, original: str, calls: list[dict[str, 
 
     asking = HYPOTHETICAL.search(question) or "?" in question
 
+    # ---- a customer's phone number: only what the owner saved, and never an address --------
+    if parties and not re.search(r"\d|\b(add|save|new|naya|change|update|bill|recharge|paid|sold|due|dues|remind\w*)\b", t) \
+            and re.search(r"\b(phone|mobile|contact|address|pata)\b", t):
+        who = parties[0]
+        return Reply((f"**{who.name}**: {who.phone}, as saved in your book." if who.phone else f"No phone number is saved for **{who.name}**.")
+                     + " I only know what you've added yourself: a name and a phone number, never an address.", calls)
+
     # ---- how much in December, on 22 Dec, in the last 30 days -------------------------------
     if not HYPOTHETICAL.search(question):
         from app.chat.hinglish import normalise
@@ -520,6 +527,11 @@ def _ledger_reply(provider, question: str, original: str, calls: list[dict[str, 
     if hypo:
         if money is not None:
             return None          # "can I afford to pay ₹50,000": the what-if tool answers this
+        if items and unit_given and re.search(r"\b(sell|sold|selling|bech\w*)\b", t):
+            out = run("get_stock", {"item": items[0].name})
+            return Reply("That's a what-if, so I haven't made an entry. "
+                         f"**{out['item']}**: {out['quantity']} {out['unit']} in stock now. To see what it does to your cash, "
+                         "add the total, for example **What if I sell goods for ₹10,000 next week?**", calls)
         if items and unit_given and re.search(goods_in_words + r"|\b(buy|order|stock up)\b", t):
             out = run("get_stock", {"item": items[0].name})
             return Reply("That's a question, so I haven't made an entry. "

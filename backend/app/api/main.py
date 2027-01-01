@@ -27,6 +27,7 @@ from app.brief import morning_brief
 from app.chat.hinglish_out import row_note, to_hinglish
 from app.importers.csv_importer import decode as decode_text
 from app.chat.miss import shape
+from app.chat import safety
 from app.chat.rules import RulesProvider
 from app.chat.tools import ToolRunner
 from app.ledger import book as ledger
@@ -148,6 +149,8 @@ class ChatOut(BaseModel):
     mode: str = "ai"          # "free" (answered by free mode), "ai", or "fallback" (AI failed)
     pending: ledger.Pending | None = None    # an entry waiting for the user's Confirm
     outcome: str = "answered"  # answered, entry_prepared, not_understood, out_of_scope, chat, ai_failed
+    guard: str | None = None   # which safety rule answered (app/chat/safety.py)
+    said: str | None = None    # the message with private numbers hidden, to show and keep instead of what was typed
     lost: bool = False         # true only when all we could say was the general help; a question back to the owner is not that
 
 
@@ -292,6 +295,10 @@ def _unusable_input(exc: Exception) -> bool:
 def _lines_hinglish(pending: "ledger.Pending") -> "ledger.Pending":
     """Only the slip's display lines change; what is signed and saved (data, summary) stays as is."""
     return pending.model_copy(update={"lines": [to_hinglish(x) for x in pending.lines]})
+
+
+def _names(book) -> tuple[str, ...]:
+    return tuple(x.name for x in [*book.parties, *book.items]) if book else ()
 
 
 def _lost(text: str, outcome: str) -> bool:
@@ -809,9 +816,9 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
         try:
             with db.as_user(user.id, user.email) as cur:
                 book_store.add_chat(cur, body.business_id, [
-                    {"role": "user", "text": body.message},
+                    {"role": "user", "text": out.said or body.message},
                     {"role": "assistant", "text": out.reply, "toolCalls": out.tool_calls, "mode": out.mode,
-                     "question": body.message,
+                     "question": out.said or body.message,
                      "pending": out.pending.model_dump(mode="json") if out.pending else None},
                 ])
         except Exception as exc:      # syncing the chat must never lose the answer
@@ -855,6 +862,19 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
         return {"ok": True}
 
     def _answer(body: ChatIn, store: TransactionStore) -> ChatOut:
+        """Safety first, in free mode and AI mode alike; then the usual answer."""
+        stop = safety.check(body.message, body.lang, _names(store.book))
+        if stop:
+            hidden = safety.mask(body.message)
+            return ChatOut(reply=stop.reply, tool_calls=[], provider="rules", mode="free", outcome="out_of_scope", guard=stop.kind,
+                           said=hidden if hidden != body.message else None)
+        out = _usual_answer(body, store)
+        if out.outcome == "not_understood" and (calm := safety.soothe(body.message, body.lang)):
+            return ChatOut(reply=calm.reply, tool_calls=[], provider="rules", mode="free", outcome="not_understood", guard=calm.kind)
+        out.reply = safety.caveat(body.message, body.lang) + out.reply
+        return out
+
+    def _usual_answer(body: ChatIn, store: TransactionStore) -> ChatOut:
         history = [t.model_dump() for t in body.history[-MAX_HISTORY:]]
         history.append({"role": "user", "content": body.message})
         if body.free_only:

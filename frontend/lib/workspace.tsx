@@ -780,8 +780,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       await runRemoval("chat");                         // the old chat goes before this question arrives, never with it
       const res = await sendMessage(q, statements, history, book, how);
       if (mine !== chatNo.current) return;              // New chat was pressed meanwhile
-      setMessages((m) => [...m, {
-        role: "assistant", text: res.reply, toolCalls: res.tool_calls, mode: res.mode, question: q, outcome: res.outcome, lost: res.lost,
+      const said = res.said ?? q;                       // a card or Aadhaar number typed here is hidden at once, and never sent again
+      setMessages((m) => [...(said === q ? m : m.map((x) => (x.role === "user" && x.text === q ? { ...x, text: said } : x))), {
+        role: "assistant", text: res.reply, toolCalls: res.tool_calls, mode: res.mode, question: said, outcome: res.outcome, lost: res.lost,
         pending: res.pending ?? null, pendingState: res.pending ? "open" : undefined,
       }]);
       const first = plainText(res.reply).split("\n")[0].slice(0, 160);
