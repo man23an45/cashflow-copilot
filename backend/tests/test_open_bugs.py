@@ -117,3 +117,11 @@ def test_the_records_check_says_yes_or_no_only(monkeypatch):
     monkeypatch.setattr("app.config.storage_enabled", lambda: True)
     r = TestClient(create_app()).get("/api/health/records")
     assert r.status_code == 503 and "topsecret" not in r.text and "127" not in r.text
+
+
+def test_the_app_never_uses_the_servers_own_date():
+    """On a server in UTC, date.today() is yesterday until 5:30 am in India. app/clock.py is the only clock."""
+    from pathlib import Path
+    app = Path(__file__).resolve().parents[1] / "app"
+    used = [str(f.relative_to(app)) for f in app.rglob("*.py") if "date.today()" in f.read_text() or "datetime.now()" in f.read_text()]
+    assert used == []
