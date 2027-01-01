@@ -28,7 +28,7 @@ export const TOOL_LABELS: Record<string, string> = {
   get_follow_ups: "Follow-ups",
   draft_reminder: "Reminder draft",
   get_activity_log: "Saved entries",
-  get_sales_and_expenses: "Sales and expenses", get_sold: "Sold in this period", get_supplier_payments: "Paid to suppliers",
+  get_sales_and_expenses: "Sales and expenses", get_sold: "Sold in this period", get_best_sellers: "Sold most", get_supplier_payments: "Paid to suppliers",
   prepare_entry: "Entry checked",
 };
 

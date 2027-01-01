@@ -83,7 +83,7 @@ export function currentShop(): string { return signed?.businessId ?? "guest"; }
 
 // requests that write to the book: never sent twice automatically
 const SAVES = ["/api/ledger/confirm", "/api/import/commit", "/api/books/", "/api/account", "/api/shops", "/api/invites",
-  "/api/people/", "/api/statements/save", "/api/statements/remove", "/api/chat/clear", "/api/feedback"];
+  "/api/people/", "/api/statements/save", "/api/statements/remove", "/api/chat/clear", "/api/chat/slip", "/api/feedback"];
 
 async function fetchWithin(url: string, init: RequestInit, ms = 45000): Promise<Response> {
   const ctl = new AbortController();
@@ -345,18 +345,31 @@ export function saveStatement(name: string, text: string): Promise<{ id: string 
   });
 }
 
-const inShop = (at: Where): RequestInit => ({
+/** `ago`: seconds since it was pressed, when it is finished later. Whatever was added after that stays. */
+const inShop = (at: Where, ago = 0): RequestInit => ({
   method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${at.token}` },
-  body: JSON.stringify({ business_id: at.businessId }),
+  body: JSON.stringify({ business_id: at.businessId, ago }),
 });
-export function removeShopStatements(at: Where): Promise<{ removed: number }> {
-  return request("/api/statements/remove", inShop(at));
+export function removeShopStatements(at: Where, ago = 0): Promise<{ removed: number }> {
+  return request("/api/statements/remove", inShop(at, ago));
+}
+/** The app is being closed: send the removal in a way the browser finishes after the page is gone. */
+export function removeOnLeaving(what: "chat" | "statements", at: Where, ago: number): void {
+  try {
+    void fetch(`${API_URL}${what === "chat" ? "/api/chat/clear" : "/api/statements/remove"}`,
+               { ...inShop(at, ago), keepalive: true }).catch(() => undefined);
+  } catch { /* an old browser: it is finished the next time the app opens */ }
+}
+/** Keep an import's slip in the synced chat (nothing is saved in the book). */
+export function keepSlip(text: string, pending: Pending): Promise<{ kept: boolean }> {
+  return request("/api/chat/slip", { method: "POST", headers: { "Content-Type": "application/json" },
+                                     body: JSON.stringify({ business_id: signed?.businessId, text, pending }) });
 }
 
 export function chatHistory(): Promise<{ messages: Record<string, unknown>[] }> {
   return request(`/api/chat/history?business_id=${encodeURIComponent(signed?.businessId ?? "")}`);
 }
 
-export function clearChat(at: Where): Promise<{ cleared: number }> {
-  return request("/api/chat/clear", inShop(at));
+export function clearChat(at: Where, ago = 0): Promise<{ cleared: number }> {
+  return request("/api/chat/clear", inShop(at, ago));
 }

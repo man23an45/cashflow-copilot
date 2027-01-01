@@ -45,6 +45,15 @@ FRIENDLY_NAMES = {
 }
 
 
+_SHORT = {"EMI", "FMCG", "UPI", "ATM", "GST", "LIC", "LLP", "SBI", "HDFC", "ICICI", "PNB", "IDFC", "BSNL", "LPG", "BPCL", "HPCL", "IOCL", "SIP",
+          "FD", "RD", "PF", "EPF", "CC", "OD", "POS", "TDS", "CA", "PG", "DTH", "TV", "AC"}
+
+
+def payee_name(key: str) -> str:
+    """'CITY FMCG DISTRIBUTORS' -> 'City FMCG Distributors': short forms stay in capitals."""
+    return " ".join(w if w in _SHORT or (len(w) <= 4 and not re.search(r"[AEIOUY]", w)) else w.capitalize() for w in key.upper().split())
+
+
 def counterparty_key(description: str) -> str:
     """A rough 'who' for a transaction, stable across months.
 
@@ -124,7 +133,7 @@ def find_recurring(txs: list[Transaction], min_occurrences: int = 2) -> list[Rec
         typical = _q(Decimal(median(amounts)))
         sign = 1 if direction == "inflow" else -1
         items.append(RecurringItem(
-            name=FRIENDLY_NAMES.get(group[-1].category, key.title()),
+            name=FRIENDLY_NAMES.get(group[-1].category, payee_name(key)),
             category=group[-1].category,
             direction=direction,
             cadence=cadence,

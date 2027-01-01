@@ -132,6 +132,15 @@ class BusinessIn(BaseModel):
     business_id: str
 
 
+class RemoveIn(BusinessIn):
+    ago: float = Field(default=0, ge=0, le=31_536_000)     # seconds since it was pressed; what came after is kept
+
+
+class SlipIn(BusinessIn):
+    text: str = Field(max_length=2000)
+    pending: ledger.Pending
+
+
 class ChatOut(BaseModel):
     reply: str
     tool_calls: list[dict[str, Any]]
@@ -347,6 +356,27 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
         return {"status": "ok", "provider": config.provider_settings()["label"], "hybrid": use_hybrid(),
                 "ai_for_accounts": config.ai_for_accounts()}
 
+    checked: dict[str, Any] = {"at": 0.0, "ok": True}
+
+    @api.get("/health/records")
+    def health_records() -> dict[str, Any]:
+        """Can shops' records be reached? For the uptime check: yes or no, nothing else. Looked up at most twice a minute."""
+        import time
+        if not config.storage_enabled():
+            return {"ok": True, "accounts": False}
+        if time.monotonic() - checked["at"] > 30 or not checked["at"]:
+            from app.storage import db
+            try:
+                db.ping()
+                ok = config.ledger_secret_ok()
+            except Exception as exc:  # noqa: BLE001
+                print(f"records check failed: {type(exc).__name__}")
+                ok = False
+            checked.update(at=time.monotonic(), ok=ok)
+        if not checked["ok"]:
+            raise HTTPException(503, "The records can't be reached right now.")
+        return {"ok": True, "accounts": True}
+
     @api.get("/ai-check")
     def ai_check(model: str = "", models: bool = False, thinking: bool = True,
                  timeout: float = 25) -> dict[str, Any]:
@@ -516,7 +546,7 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
                 if (result["new"] or result.get("updates")) else None
         except ledger.LedgerError as exc:
             raise HTTPException(409, str(exc)) from exc
-        changed = f", {c['update']} balances to update" if refresh else ""
+        changed = f", {c['update']} {'stock counts' if result['kind'] == 'items' else 'balances'} to update" if refresh else ""
         reply = (f"I checked **{body.filename}**: {c['new']} new {what} to add{changed}, {c['skip']} skipped "
                  f"(already in your book or repeated), {c['error']} with a problem."
                  + (" Please check the slip. **Nothing is saved until you press Confirm.**" if pending else
@@ -688,12 +718,12 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
         return {"id": sid}
 
     @api.post("/statements/remove")
-    def statements_remove(body: BusinessIn, request: Request) -> dict[str, Any]:
+    def statements_remove(body: RemoveIn, request: Request) -> dict[str, Any]:
         from app.storage import book_store, db
         user = _need_user(request)
         with db.as_user(user.id, user.email) as cur:
             _member(cur, body.business_id, write=True)
-            n = book_store.remove_statements(cur, body.business_id)
+            n = book_store.remove_statements(cur, body.business_id, body.ago)
         return {"removed": n}
 
     @api.get("/chat/history")
@@ -706,12 +736,25 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
             return {"messages": book_store.chat_history(cur, business_id)}
 
     @api.post("/chat/clear")
-    def chat_clear(body: BusinessIn, request: Request) -> dict[str, Any]:
+    def chat_clear(body: RemoveIn, request: Request) -> dict[str, Any]:
         from app.storage import book_store, db
         user = _need_user(request)
         with db.as_user(user.id, user.email) as cur:
             _member(cur, body.business_id)
-            return {"cleared": book_store.clear_chat(cur, body.business_id)}
+            return {"cleared": book_store.clear_chat(cur, body.business_id, body.ago)}
+
+    @api.post("/chat/slip")
+    def chat_slip(body: SlipIn, request: Request) -> dict[str, Any]:
+        """Keep an import's slip in the synced chat. It saves nothing in the book: that is still Confirm's job."""
+        from app.storage import book_store, db
+        user = _need_user(request)
+        if body.pending.action != "import_rows" or not ledger.is_ours(body.pending):
+            raise HTTPException(422, "That slip can't be kept.")
+        with db.as_user(user.id, user.email) as cur:
+            _member(cur, body.business_id, write=True)
+            book_store.add_chat(cur, body.business_id, [{"role": "assistant", "text": body.text, "toolCalls": [],
+                                                         "mode": "free", "pending": body.pending.model_dump(mode="json")}])
+        return {"kept": True}
 
     @api.post("/statements/parse")
     async def parse(file: UploadFile = File(...)) -> dict[str, Any]:

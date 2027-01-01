@@ -786,7 +786,7 @@ def _ledger_reply(provider, question: str, original: str, calls: list[dict[str, 
                     verb, last = ("sold at the counter" if last["type"] == "sold" else "received"), last | {"type": "taken home"}
                 name = last["party"] or ("a customer" if last["type"] == "returned by" else "—")
                 line += (f" Last movement: {last['quantity']} {out['unit']} {verb}"
-                         f"{'' if last['type'] in ('damaged or lost', 'taken home') else ' ' + name} on {date.fromisoformat(last['date']):%d %b %Y}.")
+                         f"{'' if last['type'] in ('damaged or lost', 'taken home') or 'stock update' in last['type'] else ' ' + name} on {date.fromisoformat(last['date']):%d %b %Y}.")
             if out["below_reorder_level"]:
                 line += f" ⚠ Below the reorder level of {out['reorder_level']}."
             lines.append(line)

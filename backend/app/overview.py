@@ -186,18 +186,8 @@ def build_insights(book: ledger.Book | None, txs: list[Transaction], as_of: date
 
     # what sells: quantity sold in the last 30 days, with days of stock left at that pace
     since = as_of - timedelta(days=29)
-    sold: dict[str, Decimal] = {}
-    for m in book.movements:
-        if m.type == "sold" and since <= m.date <= as_of:
-            sold[m.sku] = sold.get(m.sku, Decimal("0")) + m.qty
-    for a in book.adjustments:               # what came back wasn't sold
-        if a.kind == "sales_return" and a.sku in sold and since <= a.date <= as_of:
-            sold[a.sku] -= a.qty
-    sold = {k: v for k, v in sold.items() if v > 0}
-    for sku, qty in sorted(sold.items(), key=lambda kv: -kv[1]):
-        it = next((i for i in book.items if i.sku == sku), None)
-        if it is None:
-            continue
+    for it, qty in ledger.top_sellers(book, since, as_of):
+        sku = it.sku
         left = ledger.stock_of(book, sku)
         per_day = qty / Decimal(30)
         cover = int(left / per_day) if per_day > 0 else None

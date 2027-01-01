@@ -46,7 +46,7 @@ export function ImportSheet({ kind, move = false, title, help }:
   }
 
   if (!w.canSave) return null;
-  const word = (st: string) => (st === "new" ? s.statusNew : st === "update" ? s.statusUpdate : st === "skip" ? s.statusSkip : s.statusError);
+  const word = (st: string) => (st === "new" ? s.statusNew : st === "update" ? (preview?.kind === "items" ? s.statusStock : s.statusUpdate) : st === "skip" ? s.statusSkip : s.statusError);
   const toSave = preview ? preview.counts.new + (preview.counts.update ?? 0) : 0;
   return (
     <div className="import-sheet">
@@ -62,10 +62,10 @@ export function ImportSheet({ kind, move = false, title, help }:
       <ExportGuides target={kind === "items" ? "items" : "parties"} />
       {error && <p className="status-error" role="alert">{error}</p>}
       <p className="sr-only" role="status">
-        {preview ? s.summary(preview.counts.new, preview.counts.skip, preview.counts.error, preview.counts.update) : busy ? s.checking : ""}</p>
+        {preview ? s.summary(preview.counts.new, preview.counts.skip, preview.counts.error, preview.counts.update, preview.kind === "items") : busy ? s.checking : ""}</p>
       {preview && (
         <div className="import-preview" role="region" aria-label={s.previewLabel(file)}>
-          <p>{s.summary(preview.counts.new, preview.counts.skip, preview.counts.error, preview.counts.update)}</p>
+          <p>{s.summary(preview.counts.new, preview.counts.skip, preview.counts.error, preview.counts.update, preview.kind === "items")}</p>
           {preview.kind !== kind && <p className="secondary">{s.otherKind(preview.kind === "items")}</p>}
           <div className="table-wrap" tabIndex={0} role="group" aria-label={s.rowsLabel}>
             <table className="import-table">

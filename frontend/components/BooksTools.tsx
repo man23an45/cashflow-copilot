@@ -2,6 +2,7 @@
 
 // What follows from where the shop keeps its books:
 // - PartiesImport: the one-time "Move my balances here", or "Update balances" when the other app is the book.
+// - ItemsImport: add items, or "Update stock" when the other app is the book.
 // - ExportForCA: entries as a file for TallyPrime or Zoho Books (only if the shop chose one and keeps its book here).
 import { useState } from "react";
 
@@ -38,6 +39,14 @@ export function PartiesImport() {
       </details>
     </>
   );
+}
+
+export function ItemsImport() {
+  const setup = setupOf(useWorkspace().book);
+  const app = appName(setup.software);
+  if (setup.mode !== "mirror") return <ImportSheet kind="items" />;
+  return <ImportSheet kind="items" title={`Update stock from ${app}`}
+                      help={`${capital(app)} is your main book. Share or upload its latest stock report here every few days: new items are added and changed stock is brought in line, up or down, after you confirm. A CSV, Excel or PDF report.`} />;
 }
 
 function monthStart() {

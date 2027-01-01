@@ -21,6 +21,9 @@ _NOT_THIS = re.compile(r"\b(?:owes?|owed|due|dues|baaki|baki|left|bach[aei]|stoc
                        r"compare\w*|than|vs|why|kyun?|average|per day|every)\b", re.IGNORECASE)
 
 
+_QTY = re.compile(rf"\b\d[\d,.]*\s*(?:{reading.UNIT})\b(?:\s+of\b)?", re.IGNORECASE)
+
+
 def when(label: str) -> str:
     """'December 2026' → 'in December 2026', '22 Dec 2026' → 'on 22 Dec 2026', 'today' stays."""
     if re.match(r"\d{1,2} [A-Z]", label) and " to " not in label:
@@ -30,7 +33,27 @@ def when(label: str) -> str:
     return "in " + label if re.match(r"[A-Z]|20\d\d|the last", label) else label
 
 
+_TOP = re.compile(r"\bwhat\s+(?:items?\s+|goods\s+)?sells?\s+(?:the\s+)?(?:most|best|more|fastest)\b|"
+                  r"\b(?:best|top|highest|fastest|most)[\s-]+(?:sell(?:ing|ers?)|sold)\b|\bsold\s+(?:the\s+)?most\b|\bsell(?:s|ing)?\s+(?:the\s+)?most\b|"
+                  r"\b(?:sabse|sab\s+se)\s+(?:zyada|jyada|jada)\s+(?:kya\s+|kaun\s?sa\s+(?:\w+\s+)?|kaunsi\s+(?:\w+\s+)?)?(?:bik\w*|becha|bechi|beche|sale)\b|"
+                  r"\b(?:kya|kaun\s?sa\s+\w+|kaunsi\s+\w+)\s+(?:sabse|sab\s+se)\s+(?:zyada|jyada|jada)\s+(?:bik\w*|becha|bechi|sale)\b", re.IGNORECASE)
+
+
+def _best_sellers(original: str, run, calls: list) -> Reply:
+    found = reading.find_period(original)
+    out = run("get_best_sellers", found[0] if found else _last_30())
+    if "error" in out:
+        return Reply(out["error"], calls)
+    at = when(out["period"])
+    if not out["items"]:
+        return Reply(f"No item sales are recorded in your book {at}. Counter totals don't say which items were sold.", calls)
+    return Reply("\n".join([f"Sold most {at}:", *[f"- {r['item']}: **{r['sold']} {r['unit']}** sold, {r['in_stock']} left" for r in out["items"]],
+                            "By quantity, from sales recorded with an item. Counter totals don't say which items were sold."]), calls)
+
+
 def period_reply(book, question: str, original: str, parties_in, unknown_in, items_in, run, has_bank: bool, calls: list) -> Reply | None:
+    if _TOP.search(original) and not items_in(original) and not parties_in(original):
+        return _best_sellers(original, run, calls)
     both = f"{question} {original}"
     found = reading.find_period(original) or reading.find_period(question)
     span, rest = found if found else (None, original)
@@ -43,6 +66,10 @@ def period_reply(book, question: str, original: str, parties_in, unknown_in, ite
         sold = True                                   # "How much sugar did Lakshmi Mess buy": sold, from this side of the counter
     if not (sold or spent or suppliers):
         return None
+    if long and sold and "?" in original and (amount := _QTY.search(rest)):       # "Sold 20 bags in December?": how much was it, then?
+        rest = rest[:amount.start()] + " " + rest[amount.end():]
+        if not items_in(rest):
+            return Reply("Which item? For example **How much sugar did I sell in December?** Nothing has been recorded.", calls, confident=False)
     if reading.numbers_in(rest):
         return None                                   # some other figure is in it: "sold 20 bags in December?"
     items, parties = items_in(rest), parties_in(rest)

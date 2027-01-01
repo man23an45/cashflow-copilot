@@ -194,6 +194,13 @@ LEDGER_TOOLS: list[dict[str, Any]] = [
                                                "this_month", "last_month", "this_year", "last_year"]},
          "start_date": {"type": "string", "description": "YYYY-MM-DD, with end_date, instead of period"},
          "end_date": {"type": "string"}}}},
+    {"name": "get_best_sellers",
+     "description": "The items sold most, by quantity, in a period. Entries in the book only.",
+     "input_schema": {"type": "object", "properties": {
+         "period": {"type": "string", "enum": ["today", "yesterday", "this_week", "last_week",
+                                               "this_month", "last_month", "this_year", "last_year"]},
+         "start_date": {"type": "string", "description": "YYYY-MM-DD, with end_date, instead of period"},
+         "end_date": {"type": "string"}}}},
     {"name": "get_sold",
      "description": "How much of one item was sold, or what one customer bought, in a period. Entries in the book only.",
      "input_schema": {"type": "object", "properties": {
@@ -280,6 +287,7 @@ class ToolRunner:
             "get_activity_log": self.get_activity_log,
             "get_sales_and_expenses": self.get_sales_and_expenses,
             "get_sold": self.get_sold,
+            "get_best_sellers": self.get_best_sellers,
             "get_supplier_payments": self.get_supplier_payments,
             "prepare_entry": self.prepare_entry,
         }
@@ -472,6 +480,10 @@ class ToolRunner:
         if not item and not who:
             raise ValueError("Which item or customer?")
         return L.sold_in(book, L.find_item(book, item).sku if item else "", who, **self._days(period, start_date, end_date))
+
+    def get_best_sellers(self, period: str = "this_month", start_date: str | None = None, end_date: str | None = None) -> dict[str, Any]:
+        from app.ledger import book as L
+        return L.best_sellers(self._book(), **self._days(period, start_date, end_date))
 
     def get_supplier_payments(self, period: str = "this_month", start_date: str | None = None, end_date: str | None = None) -> dict[str, Any]:
         from app.ledger import book as L

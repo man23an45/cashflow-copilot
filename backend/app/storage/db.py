@@ -28,6 +28,11 @@ def _connect() -> psycopg.Connection:
         return psycopg.connect(_url(), **how)
 
 
+def ping() -> None:
+    with _connect() as conn:
+        conn.execute("select 1 from public.businesses limit 0")
+
+
 @contextmanager
 def as_user(user_id: str, email: str = "") -> Iterator[psycopg.Cursor]:
     """A transaction that sees only what this user may see (RLS), committed on success."""

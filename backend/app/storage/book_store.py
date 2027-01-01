@@ -135,9 +135,11 @@ def save_statement(cur: psycopg.Cursor, business_id: str, name: str, text: str) 
     return cur.fetchone()["id"]
 
 
-def remove_statements(cur: psycopg.Cursor, business_id: str) -> int:
+def remove_statements(cur: psycopg.Cursor, business_id: str, ago: float = 0) -> int:
+    """`ago`: seconds since the owner pressed Remove, when it is finished later; anything added since stays."""
     cur.execute("""update public.statements set removed_at = now()
-                   where business_id = %s and removed_at is null""", (business_id,))
+                   where business_id = %s and removed_at is null
+                   and created_at <= now() - make_interval(secs => %s)""", (business_id, ago))
     return cur.rowcount
 
 
@@ -215,8 +217,9 @@ def add_chat(cur: psycopg.Cursor, business_id: str, messages: list[dict[str, Any
                     (business_id, m["role"], psycopg.types.json.Jsonb(body)))
 
 
-def clear_chat(cur: psycopg.Cursor, business_id: str) -> int:
-    cur.execute("delete from public.chat_messages where business_id = %s and user_id = auth.uid()", (business_id,))
+def clear_chat(cur: psycopg.Cursor, business_id: str, ago: float = 0) -> int:
+    cur.execute("""delete from public.chat_messages where business_id = %s and user_id = auth.uid()
+                   and created_at <= now() - make_interval(secs => %s)""", (business_id, ago))
     return cur.rowcount
 
 

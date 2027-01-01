@@ -209,7 +209,8 @@ def _dec(v: str, what: str) -> Decimal:
 def check_rows(book, filename: str, content: bytes, refresh: bool = False) -> dict:
     """Read and check a file against the book. Returns kind, per-row results, and the new rows.
     refresh=True (the shop's other app is its main book): a customer or supplier already in the book
-    whose balance in the file differs is returned in `updates` (status "update") instead of skipped."""
+    whose balance in the file differs, or an item whose stock differs, is returned in `updates`
+    (status "update") instead of skipped."""
     from app.ledger import book as L
     rows = read_table(filename, content)
     kind, cols = detect(rows[0])
@@ -250,6 +251,7 @@ def check_rows(book, filename: str, content: bytes, refresh: bool = False) -> di
         return k, phone, dues, note
 
     seen: set[str] = set()
+    twice: set[str] = set()
     results, new, updates = [], [], []
     for n, r in ((getattr(r, "line", 0) or i, r) for i, r in enumerate(rows[1:], start=2)):
         name = get(r, "name")
@@ -275,6 +277,22 @@ def check_rows(book, filename: str, content: bytes, refresh: bool = False) -> di
                     updates.append({"name": p.name, "kind": p.kind, "before": str(before), "after": str(dues)})
                     res.update(status="update", detail=f"{'owes you' if k == 'customer' else 'you owe'} "
                                                        f"{L.inr(before)} → {L.inr(dues)}")
+            elif nm.lower() in have and refresh and kind == "items" and nm.lower() not in seen and "stock" in cols and get(r, "stock"):
+                it = next(i for i in book.items if nm.lower() in (i.name.lower(), *(a.lower() for a in i.aliases)))
+                if it.sku in twice:
+                    raise SheetError(f"is the same item as another row ({it.name})")
+                twice.add(it.sku)
+                cell = get(r, "stock")
+                m = re.fullmatch(r"(-?[\d,]+(?:\.\d+)?)\s*([A-Za-z.]+)", cell)
+                said = get(r, "unit") or (m[2].rstrip(".") if m else "")
+                if said and L._unit(said) != it.unit:            # 5 cartons and 5 pieces are not the same stock
+                    raise SheetError(f"is counted in {it.unit} in your book but {L._unit(said)} in the file")
+                after, before = _dec(m[1] if m else cell, "Stock"), L.stock_of(book, it.sku)
+                if before == after:
+                    res.update(status="skip", reason="stock already matches")
+                else:
+                    updates.append({"name": it.name, "sku": it.sku, "unit": it.unit, "before": str(before), "after": str(after)})
+                    res.update(status="update", detail=f"{L._num(before)} → {L._num(after)} {it.unit}")
             elif nm.lower() in have:
                 res.update(status="skip", reason="already in your book")
             elif nm.lower() in seen:

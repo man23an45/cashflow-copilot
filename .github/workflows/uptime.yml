@@ -1,0 +1,44 @@
+name: uptime
+
+# Every 15 minutes: is the live app working? If not, one GitHub issue is opened and assigned to the owner, so GitHub
+# emails him; it is closed by itself when the app works again. The repo is public: the issue never holds shop data.
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: uptime
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - id: look
+        run: python3 scripts/uptime.py
+        continue-on-error: true
+      - name: Tell the owner, or close the alert
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          BAD: ${{ steps.look.outputs.bad }}
+          PROBLEMS: ${{ steps.look.outputs.problems }}
+          RUN: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          gh label create app-down --color B3261E --description "Opened by the uptime check" 2>/dev/null || true
+          open=$(gh issue list --label app-down --state open --json number --jq '.[0].number // empty')
+          if [ "$BAD" = "no" ]; then
+            if [ -n "$open" ]; then gh issue close "$open" --comment "Working again. Checked just now."; fi
+            exit 0
+          fi
+          if [ -n "$open" ]; then echo "Already reported in #$open"; exit 0; fi
+          printf 'The check every 15 minutes found this, three times in a row:\n\n%s\n\nDetails: %s\n\nThis closes by itself when the app works again.\n' \
+            "${PROBLEMS:-- The check itself could not run}" "$RUN" > body.md
+          gh issue create --title "Cashflow Copilot is not working properly" --label app-down --assignee "$OWNER" --body-file body.md

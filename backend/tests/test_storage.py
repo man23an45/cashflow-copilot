@@ -724,3 +724,27 @@ def test_before_migration_0013_everything_else_still_works(client, world, dburl)
 def test_migration_0013_can_run_twice(dburl):
     with psycopg.connect(dburl, autocommit=True) as c:
         c.execute((ROOT / "supabase/migrations/0013_returns_losses_home_use.sql").read_text())
+
+
+def test_a_removal_finished_later_keeps_what_came_after(dburl):
+    from app.storage import book_store
+    from psycopg.rows import dict_row
+    uid = _user(dburl, "leaver@example.test")            # a shop of its own: other tests change the shared ones
+    with _as(dburl, uid) as conn:
+        shop = conn.execute("insert into businesses (owner_id, name) values (%s, 'Leaver') returning id::text", (uid,)).fetchone()[0]
+        conn.commit()
+    with psycopg.connect(dburl, row_factory=dict_row) as c, c.cursor() as cur:
+        cur.execute("set role cashflow_api")
+        cur.execute("select set_config('request.jwt.claims', %s, false)", (json.dumps({"sub": uid}),))
+        book_store.save_statement(cur, shop, "old.csv", "a")
+        book_store.add_chat(cur, shop, [{"role": "user", "text": "old"}])
+        cur.execute("reset role")
+        cur.execute("update chat_messages set created_at = now() - interval '60 seconds' where business_id = %s", (shop,))
+        cur.execute("update statements set created_at = now() - interval '60 seconds' where business_id = %s", (shop,))
+        cur.execute("set role cashflow_api")
+        book_store.save_statement(cur, shop, "new.csv", "b")
+        book_store.add_chat(cur, shop, [{"role": "user", "text": "new"}])
+        assert book_store.clear_chat(cur, shop, 30) == 1 and book_store.remove_statements(cur, shop, 30) == 1
+        assert [m["text"] for m in book_store.chat_history(cur, shop)] == ["new"]
+        assert [s["name"] for s in book_store.load_statements(cur, shop)] == ["new.csv"]
+        c.rollback()

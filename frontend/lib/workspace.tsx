@@ -16,7 +16,7 @@ import type { SlipState } from "@/components/EntrySlip";
 import type { Undo } from "@/components/UndoToast";
 import {
   ApiError, booksSetup, chatHistory, clearChat, confirmEntry, health, me as fetchMe, overview as fetchOverview, parseStatement,
-  removeShopStatements, sampleBook, sampleStatement, saveStatement, type ImportPreview, sendMessage, setReplyLang, setSigned, signedHere, onSessionExpired, NetworkError, currentShop, shopBook,
+  removeShopStatements, removeOnLeaving, keepSlip, sampleBook, sampleStatement, saveStatement, type ImportPreview, sendMessage, setReplyLang, setSigned, signedHere, onSessionExpired, NetworkError, currentShop, shopBook,
   type Book, type BookSetup, type Overview, type Pending, type Shop, type Statement, type ToolCall, type Turn,
 } from "@/lib/api";
 import { accountsEnabled, getSupabase } from "@/lib/supabase";
@@ -91,6 +91,27 @@ function readChat(): { statements: Statement[]; messages: Message[] } {
   return { statements: list<Statement>(v?.statements).filter((x) => x && typeof x.text === "string"),
            messages: list<Message>(v?.messages).filter((m) => m && typeof m.text === "string") };
 }
+// A removal whose Undo is still open is noted on this device, so closing the app can't bring back what was removed.
+const LEAVING_KEY = "cashflow-copilot:removing:v1";
+type Removal = { what: "chat" | "statements"; shop: string; user: string; at: number; tab: string };
+const TAB = Math.random().toString(36).slice(2);
+const readRemovals = () => list<Removal>(read<unknown>(LEAVING_KEY, [])).filter((x) => x && typeof x.at === "number" && !!x.shop);
+const sameRemoval = (a: Removal, b: Removal) => a.what === b.what && a.shop === b.shop && a.user === b.user;
+const noteRemoval = (r: Removal) => write(LEAVING_KEY, [...readRemovals().filter((x) => !sameRemoval(x, r)), r]);
+const forgetRemoval = (r: Removal) => { if (readRemovals().some((x) => sameRemoval(x, r))) write(LEAVING_KEY, readRemovals().filter((x) => !sameRemoval(x, r))); };
+/** Is the tab that pressed it still open? It answers within a moment if so. */
+const TABS = "cashflow-copilot:tabs";
+function otherTabOpen(tab: string): Promise<boolean> {
+  if (typeof BroadcastChannel === "undefined") return Promise.resolve(false);
+  return new Promise((done) => {
+    const ch = new BroadcastChannel(TABS);
+    const end = (v: boolean) => { clearTimeout(timer); ch.close(); done(v); };
+    const timer = setTimeout(() => end(false), 250);
+    ch.onmessage = (e) => { if (e.data?.here === tab) end(true); };
+    ch.postMessage({ who: tab });
+  });
+}
+const secondsSince = (at: number) => Math.max(0, (Date.now() - at) / 1000);
 const readOutbox = () => list<Waiting>(read<unknown>(OUTBOX_KEY, [])).filter((x) => x?.pending?.id);
 /** A slip left on "Saving…" (the app was closed, or New chat was pressed) gets its true state back. */
 function settle(messages: Message[], book: Book | null): Message[] {
@@ -220,7 +241,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
 
   // Removals (New chat, Remove statements) reach the server when their Undo closes. Each one remembers the shop it
   // was pressed in, and runs early if something new is about to be added there, so it can never take that with it.
-  const removals = useRef(new Map<"chat" | "statements", { timer: ReturnType<typeof setTimeout>; run: () => Promise<void> }>());
+  const removals = useRef(new Map<"chat" | "statements", { timer: ReturnType<typeof setTimeout>; run: () => Promise<void>; note: Removal }>());
+  const userRef = useRef("");
   const undoOf = useRef<"chat" | "statements" | "book" | "draft" | null>(null);
   const runRemoval = useCallback(async (which?: "chat" | "statements") => {
     for (const key of which ? [which] : (["chat", "statements"] as const)) {
@@ -232,16 +254,38 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       await r.run();
     }
   }, []);
-  const removeLater = useCallback((key: "chat" | "statements", run: () => Promise<unknown>, failed: () => void) => {
-    const go = async () => { await run().catch(failed); };
+  const removeLater = useCallback((key: "chat" | "statements", shop: string, run: () => Promise<unknown>, failed: () => void) => {
+    const note: Removal = { what: key, shop, user: userRef.current, at: Date.now(), tab: TAB };
+    noteRemoval(note);
+    // it stays noted until the server has done it: with no signal, it is finished the next time the app opens
+    const go = async () => { await run().then(() => forgetRemoval(note)).catch(failed); };
     // while its Undo is still on screen (a pointer or the keyboard can hold it there) nothing is removed yet
     const due = () => {
       if (undoOf.current === key) { mine.timer = setTimeout(due, 1000); return; }
       removals.current.delete(key); void go();
     };
-    const mine = { timer: setTimeout(due, 10_500), run: go };
+    const mine = { timer: setTimeout(due, 10_500), run: go, note };
     removals.current.set(key, mine);
-    return () => { clearTimeout(mine.timer); removals.current.delete(key); };
+    return () => { clearTimeout(mine.timer); removals.current.delete(key); forgetRemoval(note); };
+  }, []);
+  useEffect(() => {
+    if (typeof BroadcastChannel === "undefined") return;
+    const ch = new BroadcastChannel(TABS);
+    ch.onmessage = (e) => { if (e.data?.who === TAB) ch.postMessage({ here: TAB }); };
+    return () => ch.close();
+  }, []);
+  useEffect(() => {
+    // the app is closed (or the page reloaded) with an Undo still open: that settles it
+    const leaving = () => {
+      for (const [key, r] of removals.current) {
+        if (tokenRef.current) removeOnLeaving(key, { token: tokenRef.current, businessId: r.note.shop }, secondsSince(r.note.at));
+        clearTimeout(r.timer);
+        removals.current.delete(key);
+        if (undoOf.current === key) { undoOf.current = null; setUndo(null); }
+      }
+    };
+    window.addEventListener("pagehide", leaving);
+    return () => window.removeEventListener("pagehide", leaving);
   }, []);
   /** leaving a shop (or the guest view): nothing of it may follow into the next one */
   const clearScreen = useCallback(() => {
@@ -306,6 +350,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     const shopId = shops.find((b) => b.id === (wanted ?? read<string | null>(SHOP_KEY, null)))?.id ?? shops[0]?.id ?? null;
     const base = { status: "signed" as const, userId: info.user.id, email: info.user.email, name: info.user.name, shops };
     signedRef.current = true;
+    userRef.current = info.user.id;
     clearScreen();
     shopRef.current = shopId;
     if (!shopId) {
@@ -317,6 +362,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     }
     write(SHOP_KEY, shopId);
     setSigned({ token, businessId: shopId });
+    // finish what was removed just before the app was closed; not one whose Undo may still be open in another tab
+    for (const r of readRemovals().filter((x) => x.shop === shopId && x.user === info.user.id && x.tab !== TAB)) {
+      if (secondsSince(r.at) < 15 && await otherTabOpen(r.tab)) continue;
+      const at = { token, businessId: shopId };
+      await (r.what === "chat" ? clearChat(at, secondsSince(r.at)) : removeShopStatements(at, secondsSince(r.at)))
+        .then(() => forgetRemoval(r))
+        .catch((e) => { if (e instanceof ApiError && !passing(e)) forgetRemoval(r); });      // refused for good: don't ask again
+    }
     const [b, h] = await Promise.all([shopBook(shopId), chatHistory()]);
     setBook(b.book);
     setStatements(b.statements as Statement[]);
@@ -496,7 +549,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     setStatements([]);
     const at = signedHere();
     const cancel = signedRef.current && at
-      ? removeLater("statements", () => removeShopStatements(at), () => setNotice(t.records.error)) : () => {};
+      ? removeLater("statements", at.businessId, () => removeShopStatements(at), () => setNotice(t.records.error)) : () => {};
     undoOf.current = "statements";
     setUndo({ message: t.records.removed, undo: () => { cancel(); setStatements(before); } });
   }, [statements, removeLater]);
@@ -508,7 +561,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     setBusy(false);
     setEvidence(null);
     const at = signedHere();
-    const cancel = signedRef.current && at ? removeLater("chat", () => clearChat(at), () => undefined) : () => {};
+    const cancel = signedRef.current && at ? removeLater("chat", at.businessId, () => clearChat(at), () => undefined) : () => {};
     undoOf.current = "chat";
     setUndo({ message: chatText(settings.replyLang).chat.newConversation, undo: () => {
       cancel();
@@ -794,6 +847,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     if (!p.pending) return;
     setMessages((m) => [...m, { role: "assistant", text: p.reply, toolCalls: [], mode: "free", pending: p.pending,
                                 pendingState: "open" } as Message]);
+    // signed in, the chat is kept with the shop; if this fails the slip is still here to confirm
+    if (signedRef.current) void keepSlip(p.reply, p.pending).catch(() => undefined);
     router.push("/");
   }, [router]);
 

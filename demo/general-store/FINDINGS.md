@@ -41,8 +41,8 @@ These are the totals after the last day typed into the live shop. They move with
 | Size shown twice, "Camphor 50 g (50 g)"; "sold to —" for counter sales; import slip split wrongly | fixed |
 | Payments to wholesalers and distributors were "Other expenses" in the bank statement | fixed |
 | First load after a deploy hung about 20 seconds, once; cause not proven. Database connections now give up after 5 seconds and try once more | open: watch it |
-| Signed in: New chat or Remove statements, then closing the app within about 10 seconds, brings them back | open |
-| Import slips leave the chat after a reload (the entries themselves are saved) | open |
-| "Sold 20 bags in December?" is answered with the bank summary for December | open |
-| "What sells most?" isn't understood in Chat (Insights has it) | open |
-| Bank names in small capitals: "City Fmcg Distributors", "Term Loan Emi" | open |
+| Signed in: New chat or Remove statements, then closing the app within about 10 seconds, brings them back | fixed 1 Jan: sent as the app closes, and finished at the next opening if there was no signal |
+| Import slips leave the chat after a reload (the entries themselves are saved) | fixed 1 Jan: kept with the shop's chat |
+| "Sold 20 bags in December?" is answered with the bank summary for December | fixed 1 Jan |
+| "What sells most?" isn't understood in Chat (Insights has it) | fixed 1 Jan |
+| Bank names in small capitals: "City Fmcg Distributors", "Term Loan Emi" | fixed 1 Jan |

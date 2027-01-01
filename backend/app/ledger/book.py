@@ -400,12 +400,19 @@ def parties_in_text(book: Book, text: str) -> list[Party]:
 
 
 # ---------------------------------------------------------------- reads --
+LESS = "LESS"      # an "adjustment" movement whose id starts like this lowers the stock (quantities are always positive)
+
+
+def _sign_of(m: Movement) -> int:
+    return -1 if m.type == "sold" or (m.type == "adjustment" and m.id.startswith(LESS)) else 1
+
+
 def stock_of(book: Book, sku: str) -> Decimal:
     total = Decimal("0")
     for m in book.movements:
         if m.sku != sku:
             continue
-        total += -m.qty if m.type == "sold" else m.qty
+        total += _sign_of(m) * m.qty
     for a in book.adjustments:
         if a.sku == sku and a.qty:
             total += (a.qty if a.restock else 0) if a.kind == "sales_return" else -a.qty
@@ -427,7 +434,9 @@ ADJ_WORD = {"sales_return": "returned by", "purchase_return": "returned to", "st
 
 def stock_changes(book: Book) -> list[StockChange]:
     """Everything that moved stock after it was first counted, whichever kind of entry it came from."""
-    return ([StockChange(**m.model_dump(exclude={"note"})) for m in book.movements if m.type != "opening"]
+    return ([StockChange(**{**m.model_dump(exclude={"note"}),
+                            "type": m.type if m.type != "adjustment" else ("taken off" if _sign_of(m) < 0 else "added") + " by a stock update"})
+             for m in book.movements if m.type != "opening"]
             + [StockChange(id=a.id, date=a.date, type=ADJ_WORD[a.kind], sku=a.sku, qty=a.qty, party=a.party)
                for a in book.adjustments if a.sku and a.qty])
 
@@ -589,6 +598,11 @@ def _sign(p: Pending) -> str:
     body = json.dumps({"id": p.id, "action": p.action, "data": p.data, "fp": p.fingerprint, "summary": p.summary},
                       sort_keys=True, default=str)
     return hmac.new(_secret(), body.encode(), hashlib.sha256).hexdigest()
+
+
+def is_ours(p: Pending) -> bool:
+    """Made by this app and unchanged since."""
+    return hmac.compare_digest(p.signature.encode(), _sign(p).encode())
 
 
 def _pending(action: str, lines: list[str], data: dict, headline: str | None = None) -> Pending:
@@ -983,6 +997,27 @@ def sales_and_expenses(book: Book, period: str | None = "today", start: date | N
     }
 
 
+def top_sellers(book: Book, start: date, end: date) -> list[tuple[Item, Decimal]]:
+    """Items by quantity sold in these days, most first. What customers brought back wasn't sold."""
+    sold: dict[str, Decimal] = {}
+    for m in book.movements:
+        if m.type == "sold" and start <= m.date <= end:
+            sold[m.sku] = sold.get(m.sku, Decimal("0")) + m.qty
+    for a in book.adjustments:
+        if a.kind == "sales_return" and a.sku in sold and start <= a.date <= end:
+            sold[a.sku] -= a.qty
+    by = {i.sku: i for i in book.items}
+    return [(by[k], v) for k, v in sorted(sold.items(), key=lambda kv: -kv[1]) if v > 0 and k in by]
+
+
+def best_sellers(book: Book, period: str | None = None, start: date | None = None, end: date | None = None,
+                 today: date | None = None) -> dict:
+    s, e, label = _period(period, start, end, today)
+    return {"period": label, "from": s.isoformat(), "to": e.isoformat(),
+            "items": [{"item": i.name, "unit": i.unit, "sold": _num(q), "in_stock": _num(stock_of(book, i.sku))}
+                      for i, q in top_sellers(book, s, e)[:5]]}
+
+
 def sold_in(book: Book, sku: str = "", party: str = "", period: str | None = None, start: date | None = None,
             end: date | None = None, today: date | None = None) -> dict:
     """How much of one item was sold, or how much one customer bought, in a period. Entries saved in the book only."""
@@ -1297,9 +1332,10 @@ def prepare_import(book: Book, kind: str, rows: list[dict], filename: str = "",
     if len(rows) > 8:
         lines.append(f"…and {len(rows) - 8} more, all shown in the preview.")
     if updates:
-        lines.append(f"Balances updated: {len(updates)}")
+        lines.append(f"{'Stock counts' if kind == 'items' else 'Balances'} updated: {len(updates)}")
         for u in updates[:8]:
-            lines.append(f"{u['name']}: {'owes you' if u['kind'] == 'customer' else 'you owe'} "
+            lines.append(f"{u['name']}: {_num(Decimal(u['before']))} → {_num(Decimal(u['after']))} {u['unit']}" if kind == "items" else
+                         f"{u['name']}: {'owes you' if u['kind'] == 'customer' else 'you owe'} "
                          f"{inr(Decimal(u['before']))} → {inr(Decimal(u['after']))}")
         if len(updates) > 8:
             lines.append(f"…and {len(updates) - 8} more, all shown in the preview.")
@@ -1307,7 +1343,7 @@ def prepare_import(book: Book, kind: str, rows: list[dict], filename: str = "",
     what = "items" if kind == "items" else "customers and suppliers"
     src = SOFTWARE.get(book.setup.software, "") if book.setup.software not in ("none", "other") else ""
     headline = (f"{MOVE_HEADLINE} {src or (filename[:40] or 'a file')}: {len(rows)} {what}" if move else
-                f"Updated balances from {filename[:40] or 'a file'}: {len(updates)} changed, {len(rows)} new" if updates
+                f"Updated {'stock' if kind == 'items' else 'balances'} from {filename[:40] or 'a file'}: {len(updates)} changed, {len(rows)} new" if updates
                 else f"Imported {len(rows)} {what}" + (f" from {filename[:40]}" if filename else ""))
     return _pending("import_rows", lines, {"kind": kind, "rows": rows, "updates": updates, "file": filename[:80],
                                           "date": _today().isoformat()}, headline=headline)
@@ -1602,7 +1638,17 @@ def commit(book: Book, pending: Pending, now: datetime | None = None, again: str
                     new.invoices.append(Invoice(id=f"OB{i}-{entry_id}", kind="sale" if r["kind"] == "customer" else "purchase",
                                                 party=r["name"], date=day, due=day, amount=Decimal(r["dues"]),
                                                 note="Opening balance (spreadsheet import)"))
-        for i, u in enumerate(d.get("updates", []), start=1):     # balance refresh (other app is the book)
+        for i, u in enumerate(d.get("updates", []) if d["kind"] == "items" else [], start=1):     # stock refresh, same reason
+            it = next((x for x in view.items if x.sku == u["sku"]), None)
+            if it is None or it.unit != u["unit"]:
+                raise LedgerError(f"{u['name']} changed in your book meanwhile. Please check the file again.")
+            if stock_of(view, it.sku) != Decimal(u["before"]):
+                raise LedgerError(f"{it.name}'s stock changed since the file was checked. Please check it again.")
+            delta = Decimal(u["after"]) - Decimal(u["before"])
+            if delta:
+                new.movements.append(Movement(id=f"{'MORE' if delta > 0 else LESS}{i}-{entry_id}", date=day, type="adjustment", sku=it.sku,
+                                              qty=abs(delta), note=f"Stock update from {d.get('file') or 'file'}"))
+        for i, u in enumerate(d.get("updates", []) if d["kind"] == "parties" else [], start=1):     # balance refresh (other app is the book)
             p = _known(view, u["name"])
             if p is None or p.kind != u["kind"]:
                 raise LedgerError(f"{u['name']} changed in your book meanwhile. Please check the file again.")

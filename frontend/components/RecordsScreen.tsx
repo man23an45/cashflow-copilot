@@ -14,10 +14,9 @@ import { ForecastChart } from "@/components/ForecastChart";
 import { type Money, type Records } from "@/lib/api";
 import { useShopData } from "@/lib/shopData";
 import { t } from "@/lib/strings/en";
-import { ImportSheet } from "@/components/ImportSheet";
 import { ExportGuides } from "@/components/ExportGuides";
 import { SkeletonRows } from "@/components/SkeletonRows";
-import { ExportForCA, PartiesImport } from "@/components/BooksTools";
+import { ExportForCA, ItemsImport, PartiesImport } from "@/components/BooksTools";
 import { useWorkspace } from "@/lib/workspace";
 
 import { hi } from "@/lib/strings/hi";
@@ -346,7 +345,7 @@ export function RecordsScreen({ section }: { section: Section }) {
       {!data && !error && <SkeletonRows label={t.records.loading} rows={6} />}
       {error && <p className="status-error" role="alert">{t.records.error}{" "}
         <button type="button" className="btn btn-secondary btn-sm" onClick={retry}>{t.today.retry}</button></p>}
-      {data && section === "stock" && <><Stock r={data} /><ImportSheet kind="items" /></>}
+      {data && section === "stock" && <><Stock r={data} /><ItemsImport /></>}
       {data && section === "parties" && <><Parties r={data} /><PartiesImport /></>}
       {data && section === "entries" && <><Entries r={data} />{w.canSave && <ExportForCA />}</>}
       {data && section === "cash" && <Cash r={data} />}

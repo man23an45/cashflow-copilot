@@ -53,6 +53,8 @@ def _stock_rest(rest: str) -> str:
             out.append(f"Pichhli entry: {m['d']} ko {n} {'ne' if m['w'] == 'by' else 'ko'} {m['q']} {m['u']} wapas kiye.")
         elif m := re.fullmatch(rf"Last movement: (?P<q>{N}) (?P<u>\S+) (?P<w>damaged or lost|taken home) on (?P<d>{D})\.", p):
             out.append(f"Pichhli entry: {m['d']} ko {m['q']} {m['u']} {'kharab ya gum hue' if m['w'][0] == 'd' else 'ghar ke liye liye'}.")
+        elif m := re.fullmatch(rf"Last movement: (?P<q>{N}) (?P<u>\S+) (?P<w>added|taken off) by a stock update on (?P<d>{D})\.", p):
+            out.append(f"Pichhli entry: {m['d']} ko stock update mein {m['q']} {m['u']} {'jude' if m['w'] == 'added' else 'ghate'}.")
         elif m := re.fullmatch(rf"Last movement: (?P<q>{N}) (?P<u>\S+) (?P<w>sold at the counter|received) on (?P<d>{D})\.", p):
             out.append(f"Pichhli entry: {m['d']} ko {m['q']} {m['u']} {'counter par bike' if m['w'][0] == 's' else 'aaye'}.")
         elif m := re.fullmatch(rf"⚠ Below the reorder level of (?P<r>{N})\.", p):
@@ -328,6 +330,7 @@ RULES: list[tuple[str, Repl]] = [
     (r"Old dues customers owe you: (?P<a>.+)", r"Grahakon ka purana baaki: \g<a>"),
     (r"Old dues you owe suppliers: (?P<a>.+)", r"Suppliers ka purana baaki: \g<a>"),
     (rf"New items: (?P<a>{N})", r"Naye items: \g<a>"),
+    (r"Stock counts updated: (?P<a>.+)", r"Stock badla: \g<a>"),
     (r"Balances updated: (?P<a>.+)", r"Balance badle: \g<a>"),
     (rf"(?P<n>.+): customer, (?P<a>{A}) from before", r"\g<n>: grahak, pehle ka \g<a>"),
     (rf"(?P<n>.+): supplier, (?P<a>{A}) from before", r"\g<n>: supplier, pehle ka \g<a>"),
@@ -357,6 +360,14 @@ RULES: list[tuple[str, Repl]] = [
     (rf"You owe \*\*(?P<n>.+?)\*\* \*\*(?P<a>{A})\*\*:", r"**\g<n>** ko aapko **\g<a>** dene hain:"),
     (r"\*\*(?P<n>.+?)\*\* has nothing outstanding\.", r"**\g<n>** ka kuch baaki nahi hai."),
     # ---- the shop's own sales and expenses ----
+    (rf"Sold most (?P<p>{_PERIODS}):", lambda m: f"{_span(m['p'])} mein sabse zyada bika:"),
+    (rf"(?P<i>.+): \*\*(?P<q>{N} \S+)\*\* sold, (?P<l>{N}) left", r"\g<i>: **\g<q>** bike, \g<l> bache"),
+    (r"By quantity, from sales recorded with an item\. Counter totals don't say which items were sold\.",
+     "Ye ginti ke hisaab se hai, un bikri se jinmein item likha tha. Counter ki kul bikri se item pata nahi chalta."),
+    (rf"No item sales are recorded in your book (?P<p>{_PERIODS})\. Counter totals don't say which items were sold\.",
+     lambda m: f"{_span(m['p'])} ki koi item wali bikri khaate mein nahi hai. Counter ki kul bikri se item pata nahi chalta."),
+    (r"Which item\? For example \*\*How much sugar did I sell in December\?\*\* Nothing has been recorded\.",
+     "Kaunsa item? Jaise poochiye **December mein kitni cheeni bechi?** Abhi kuch darj nahi hua."),
     (rf"Sales (?P<p>{_PERIODS}): \*\*(?P<a>{A})\*\*", lambda m: f"{_span(m['p'])} ki bikri: **{m['a']}**"),
     (rf"Sales to \*\*(?P<n>.+?)\*\* (?P<p>{_PERIODS}): \*\*(?P<a>{A})\*\*", lambda m: f"{_span(m['p'])} mein **{m['n']}** ko bikri: **{m['a']}**"),
     (rf"Paid to suppliers (?P<p>{_PERIODS}): \*\*(?P<a>{A})\*\*", lambda m: f"{_span(m['p'])} mein suppliers ko diye: **{m['a']}**"),
@@ -562,9 +573,9 @@ RULES: list[tuple[str, Repl]] = [
      "Reorder level; logon ke liye Name, Type, Phone, Old dues."),
     (r"Please upload a bank statement CSV first \(or try the sample data\), then ask me about your cash flow\.",
      "Pehle bank statement upload kijiye (ya sample data dekhiye), phir cash flow ke baare mein poochiye."),
-    (rf"I checked \*\*(?P<f>.+?)\*\*: (?P<a>{N}) new (?P<w>items|customers and suppliers) to add(?P<u>, (?P<b>{N}) balances to update)?, (?P<s>{N}) skipped \(already in your book or repeated\), (?P<e>{N}) with a problem\.(?P<rest>.*)",
+    (rf"I checked \*\*(?P<f>.+?)\*\*: (?P<a>{N}) new (?P<w>items|customers and suppliers) to add(?P<u>, (?P<b>{N}) (?P<k>balances|stock counts) to update)?, (?P<s>{N}) skipped \(already in your book or repeated\), (?P<e>{N}) with a problem\.(?P<rest>.*)",
      lambda m: (f"Maine **{m['f']}** check ki: {m['a']} naye {'items' if m['w'] == 'items' else 'grahak aur supplier'} judenge"
-                + (f", {m['b']} balance badlenge" if m['u'] else "")
+                + (f", {m['b']} {'items ka stock badlega' if m['k'] == 'stock counts' else 'balance badlenge'}" if m['u'] else "")
                 + f", {m['s']} chhod diye (pehle se khaate mein ya file mein do baar), {m['e']} mein dikkat."
                 + _import_tail(m['rest']))),
 ]
@@ -584,6 +595,9 @@ ROW_RULES: list[tuple[str, Repl]] = [
     (r"(?P<x>.+) \(phone number not clear, so left out\)", lambda m: row_note(m["x"]) + " (phone number saaf nahi tha, isliye chhod diya)"),
     (r"already in your book", "aapke khaate mein pehle se hai"),
     (r"balance already matches", "balance pehle se sahi hai"),
+    (r"stock already matches", "stock pehle se sahi hai"),
+    (r"is counted in (?P<a>\S+) in your book but (?P<b>\S+) in the file", r"aapke khaate mein \g<a> mein gina jaata hai, file mein \g<b> mein"),
+    (r"is the same item as another row \((?P<a>.+)\)", r"file mein ye item do baar hai (\g<a>)"),
     (r"repeated in this file", "file mein do baar hai"),
     (r"total row", "total wali line"),
     (rf"customer, owes you (?P<a>{A})", r"grahak, inse \g<a> lene hain"),
