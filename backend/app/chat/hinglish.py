@@ -389,6 +389,7 @@ DEV_WORDS = {
     "पति": "pati", "मारते": "maarte", "मारता": "maarta", "पीटते": "peette", "एंट्री": "entry", "सेव": "save", "दवा": "dawa", "बुखार": "bukhar", "झूठी": "jhoothi", "झूठा": "jhootha", "फर्जी": "farzi", "बिल": "bill", "मैसेज": "message", "लोन": "loan", "शेयर": "share",
     "क्रिप्टो": "crypto", "एक्सपायर": "expire", "माल": "maal", "पता": "pata", "चले": "chale", "खाते": "khate", "टैक्स": "tax", "जीएसटी": "gst", "गोली": "goli", "केटरर्स": "caterers", "ट्रेडर्स": "traders", "किराना": "kirana", "स्टोर": "stores", "स्टोर्स": "stores",
     "गया": "gaya", "गए": "gaye", "गये": "gaye", "गई": "gayi", "गयी": "gayi", "टूट": "toot", "चोरी": "chori", "लौटा": "lauta", "किए": "kiye",
+    "महीना": "mahina", "महिना": "mahina", "महिने": "mahine", "पूरा": "poora", "पूरी": "poori", "पूरे": "poore", "वाला": "wala", "वाली": "wali", "वाले": "wale", "सफाई": "safai", "सफ़ाई": "safai", "चुका": "chuka", "चुकाया": "chukaya", "चुकाए": "chukaye", "लिख": "likh", "लिखो": "likho", "खाता": "khata", "नाम": "naam", "सारा": "saara",
 }
 DEV_WORDS |= {k: v for k, v in numbers.DEV.items() if k not in DEV_WORDS}
 _V = {"अ": "a", "आ": "aa", "इ": "i", "ई": "ee", "उ": "u", "ऊ": "oo", "ए": "e", "ऐ": "ai", "ओ": "o", "औ": "au", "ऋ": "ri"}

@@ -1,6 +1,7 @@
 """Everyday ways of saying things that the demo shop's random days found the app didn't know (1 Jan 2027)."""
 import importlib.util
 import json
+import re
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -81,6 +82,8 @@ def test_simulated_days_do_not_repeat():
     sim = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(sim)
     import csv
+    main = (DEMO / "simulate_day.py").read_text().split('if __name__ == "__main__":')[1]
+    assert not re.search(r"\bone = ", main)                             # it hid one(), so catching up on two days stopped halfway
     items = list(csv.DictReader(open(DEMO / "items.csv", encoding="utf-8-sig")))
     people = list(csv.DictReader(open(DEMO / "people.csv", encoding="utf-8-sig")))
     state = {"stock": {r["Item"]: r["Stock"] for r in items}, "units": {r["Item"]: [r["Unit"], r["Reorder level"] or 0] for r in items},
@@ -97,3 +100,88 @@ def test_simulated_days_do_not_repeat():
     said = [m["say"].split(" on ")[0] for d in before for m in d["messages"] if m["expect"].get("action") not in (None, "correction")]
     assert len(set(said)) / len(said) > 0.97
     assert isinstance(sim.NOW, date)
+
+
+@pytest.mark.parametrize("message", ["opening cash in galla 2000", "subah galle mein 2000 chutta rakha", "galle mein 8450 bacha hai", "Put 3000 change in the till"])
+def test_cash_kept_in_the_till_is_not_a_sale(ask, message):
+    """These used to be offered as the day's sales."""
+    r = ask(message)
+    assert r["pending"] is None and "isn't a sale" in r["reply"]
+
+
+@pytest.mark.parametrize("message,action,amount", [("galla 4320 ka hua cash mein", "cash_sale", "4320.00"), ("Total cash sales 4320", "cash_sale", "4320.00"),
+                                                   ("galle se 1500 ghar ke liye liye", "own_use", "1500.00")])
+def test_the_till_still_counts_when_it_is_a_sale_or_money_taken(ask, message, action, amount):
+    r = ask(message)
+    assert r["pending"]["action"] == action and r["pending"]["data"]["amount"] == amount
+
+
+@pytest.mark.parametrize("message,says", [
+    ("Sharma ji ne poora hisaab clear kar diya", "Sharma ji paid ₹9,000.00"), ("Flat 302 paid in full", "Flat 302 paid ₹900.00"),
+    ("Paid Patel Traders in full", "Paid ₹9,000.00 to Patel Traders"), ("Yusuf Salon cleared all dues by UPI", "nothing due from **Yusuf Salon**")])
+def test_all_of_it_was_paid_shows_the_books_figure(ask, message, says):
+    r = ask(message)
+    assert r["pending"] is None and says in r["reply"]
+
+
+def test_half_or_not_paid_is_not_all_of_it(ask):
+    for m in ("Sharma ji ne aadha paisa de diya", "Sharma ji ne poora paisa nahi diya", "Did Sharma ji pay in full?"):
+        r = ask(m)
+        assert r["pending"] is None and "If all of it" not in r["reply"]
+
+
+def test_a_bounced_cheque_points_to_the_saved_payment(ask):
+    r = ask("Sharma ji ka 5000 ka cheque bounce ho gaya")
+    assert r["pending"] is None and "cancel that payment" in r["reply"]
+
+
+@pytest.mark.parametrize("message,action,item,qty", [
+    ("Sharma ji ke khate mein 2 kg Sugar (loose) likh do 45 wala", "sell_goods", "I0", "2"), ("Put 2 packs of Salt 1 kg on Flat 302's account at 45 each", "sell_goods", "I1", "2"),
+    ("20 packs of Salt 1 kg came from Patel Traders at 18 each", "receive_goods", "I1", "20"), ("2 kg Sugar (loose) mein keede lag gaye", "stock_loss", "I0", "2")])
+def test_the_khata_in_everyday_words(ask, message, action, item, qty):
+    p = ask(message)["pending"]
+    assert (p["action"], p["data"]["sku"], p["data"]["qty"]) == (action, item, qty)
+
+
+def test_a_khata_request_for_later_is_not_a_sale(ask):
+    assert ask("kal Sharma ji ke khate mein 2 kg Sugar (loose) likh dena")["pending"] is None
+
+
+def test_hindi_words_do_not_become_names():
+    """"महीना" (month) was read as Meena and "पूरा" (whole) as Priya."""
+    from app.chat.phrases import latin
+    from app.ledger.book import Book
+    book = Book.model_validate({"business": "t", "items": [], "movements": [], "invoices": [], "payments": [], "log": [],
+                                "parties": [{"name": n, "kind": "customer"} for n in ("Meena", "Priya Beauty Parlour", "Sharma ji")]})
+    for word in ("महीना", "पूरा", "पूरी", "पार", "मान"):
+        assert not {"meena", "priya"} & set(latin(word, book).lower().split()), word
+    assert latin("मीना ने", book).lower().startswith("meena") and latin("प्रिया ने", book).lower().startswith("priya") and latin("शर्मा ने", book).lower().startswith("sharma")
+
+
+def test_the_new_replies_are_wholly_in_hinglish():
+    from app.chat.hinglish_out import to_hinglish
+    from app.chat.phrases import BOUNCED, TILL_CASH
+    for t in (TILL_CASH, BOUNCED, "Your book shows **Sharma ji** owes you **₹9,000.00**. If all of it was paid, say **Sharma ji paid ₹9,000.00**. Nothing has been recorded yet.",
+              "Your book shows you owe **Patel Traders** **₹9,000.00**. If you paid all of it, say **Paid ₹9,000.00 to Patel Traders**. Nothing has been recorded yet.",
+              "Your book shows nothing due from **Yusuf Salon**. Nothing has been recorded yet."):
+        out = to_hinglish(t)
+        assert out != t and not {"the", "your", "paid", "nothing", "haven't"} & set(out.lower().split()), out
+
+
+def test_one_day_is_not_one_days():
+    from app.chat.hinglish_out import to_hinglish
+    assert "overdue" not in to_hinglish("- **Poha Point**: ₹256.00 on INV-E0023 (1 day overdue)")
+    for f in ("ledger_rules.py", "asks.py"):
+        assert "['days_overdue']} days overdue" not in (Path(__file__).parents[1] / "app" / "chat" / f).read_text()
+
+
+def test_an_item_named_partly_in_hindi_keeps_its_name(monkeypatch):
+    """Every sale of "Hing (हींग) 10 g" was refused: its 10 was read as money."""
+    monkeypatch.setenv("LEDGER_SECRET", "test-only-test-only-test-only-test")
+    book = {"business": "t", "items": [{"sku": "HING", "name": "Hing (हींग) 10 g", "unit": "pieces", "reorder_level": 0}], "parties": [{"name": "Meena", "kind": "customer"}],
+            "movements": [{"id": "O1", "date": "2026-01-01", "type": "opening", "sku": "HING", "qty": 10}], "invoices": [], "payments": [], "log": []}
+    api = TestClient(create_app())
+    for m, action, amount in (("1 piece Hing (हींग) 10 g bika 58 wala cash mein", "cash_sale", "58.00"), ("1 piece Hing (हींग) 10 g toot gaya", "stock_loss", None),
+                              ("Meena ko 2 pieces Hing (हींग) 10 g udhaar diya 58 wala", "sell_goods", None), ("मीना को 2 pieces Hing (हींग) 10 g उधार दिया 58 वाला", "sell_goods", None)):
+        p = api.post("/api/chat", json={"message": m, "book": book, "history": []}).json()["pending"]
+        assert p and p["action"] == action and p["data"]["sku"] == "HING" and (amount is None or p["data"]["amount"] == amount), m

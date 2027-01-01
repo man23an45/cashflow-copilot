@@ -15,6 +15,26 @@ These are the totals after the last day typed into the live shop. They move with
 | To pay suppliers | ₹89,717.60 |
 | Bank balance (statement to 31 Dec 2026) | ₹2,46,130.60 |
 
+## Daily run: 1 Jan 2027, evening
+
+No trading day to log (the first is 2 Jan). Live totals, bank balance, low stock, Today, Insights, Records and Chat read and compared with the
+separate count: all matched. Tried: cash in the till, paying everything off, bounced cheques, the khata in everyday words, Hindi letters, half
+quantities, and 40 made-up days played in a copy.
+
+| What | Status |
+|---|---|
+| No entry for "Hing (हींग) 10 g" was understood when typed with its full name: the Hindi letters in the name were respelled and its 10 was read as money | fixed |
+| "opening cash in galla 2000" and "galla mein 8450 bacha hai" offered to save a sale of that amount | fixed: says it isn't a sale |
+| In Hindi letters, "महीना" (month) was read as the customer Meena, and "पूरा" (whole) as Priya; "वाला" and "सफाई" weren't known | fixed |
+| `simulate_day.py` stopped with an error when two or more days had to be made at once, so a missed day would not have been caught up | fixed |
+| "Meena ke khate mein 2 kg maida likh do 45 wala", "Put … on Flat 302's account", "… came from … at …", "keede lag gaye", "Paid 250 for cleaning", "jhadu pocha 120 ka liya" weren't understood | fixed |
+| "Arjun Auto ne poora hisaab clear kar diya" got a general reply | fixed: shows what the book says is due and asks for the amount |
+| "cheque bounce ho gaya" was answered "You said this hasn't happened" | fixed: says to cancel the saved payment |
+| "1 days overdue" | fixed |
+| "1 dozen Ball pen" asks how many pieces, as the price could be for a dozen or for one | by choice |
+| "If Meena pays 1000 how much will she owe?" shows what she owes now, not the amount after | by choice |
+| Not understood yet, nothing wrong is saved: "aaj cash mein 4300 aaya", "Sold six toothbrush …" (no unit), "Paid 150 for newspaper", "gir gaya", "sold … for 100, he paid 60 and rest on credit" | open |
+
 ## 1 Jan 2027, building the daily simulation (made-up days played in memory only)
 
 | What | Status |

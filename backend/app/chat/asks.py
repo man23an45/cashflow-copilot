@@ -421,7 +421,7 @@ def _overdue(run, calls, suppliers: bool, rest: str) -> Reply:
     from app.engine.summary import inr
     total = inr(sum((Decimal(r["outstanding"]["value"]) for r in rows), Decimal(0)))
     head = f"Overdue to suppliers: **{total}**" if suppliers else f"Overdue from customers: **{total}**"
-    return Reply("\n".join([head, *[f"- **{r['party']}**: {r['outstanding']['display']} on {r['invoice']}, due {date.fromisoformat(r['due']):%d %b} · {r['days_overdue']} days overdue" for r in rows]]), calls)
+    return Reply("\n".join([head, *[f"- **{r['party']}**: {r['outstanding']['display']} on {r['invoice']}, due {date.fromisoformat(r['due']):%d %b} · {r['days_overdue']} day{'' if r['days_overdue'] == 1 else 's'} overdue" for r in rows]]), calls)
 
 
 def _limited(run, calls, rest: str) -> Reply | None:
@@ -437,7 +437,7 @@ def _limited(run, calls, rest: str) -> Reply | None:
         rows = [r for r in out["unpaid_purchase_bills" if suppliers else "unpaid_sales_invoices"] if (today() - date.fromisoformat(r["date"])).days > limit]
         if not rows:
             return Reply("Nobody matches that in your book.", calls)
-        return Reply("\n".join(f"- **{r['party']}**: {r['outstanding']['display']} on {r['invoice']}, due {date.fromisoformat(r['due']):%d %b}" + (f" · {r['days_overdue']} days overdue" if r["days_overdue"] else "") for r in rows), calls)
+        return Reply("\n".join(f"- **{r['party']}**: {r['outstanding']['display']} on {r['invoice']}, due {date.fromisoformat(r['due']):%d %b}" + (f" · {r['days_overdue']} day{'' if r['days_overdue'] == 1 else 's'} overdue" if r["days_overdue"] else "") for r in rows), calls)
     if not ((over or under) and len(nums) == 1 and not re.search(r"\bdays?\b", rest, I)) and not most:
         return None
     from app.engine.summary import inr

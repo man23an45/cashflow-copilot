@@ -11,7 +11,7 @@ A made-up kirana/general store used to test Cashflow Copilot. No real person, sh
 | `entries.json` | 103 messages in English and Hinglish with the exact result each must give, including the ones that must be refused |
 | `prices.csv` | Rough cost and selling prices (the app doesn't keep prices) |
 | `rehearse.py` | Plays everything through the app in memory and compares stock and dues with its own count |
-| `simulate_day.py` | Makes up the next trading day at random, from the stock and dues the shop really has: one of 12 kinds of day (quiet, rain, festival rush, everything goes wrong…), what happens, in what order, to whom, how much, and which of about 150 ways of saying it. It stays away from the kind of day, wording, people and goods of the last few days, so days don't repeat |
+| `simulate_day.py` | Makes up the next trading day at random, from the stock and dues the shop really has: one of 14 kinds of day (quiet, rain, festival rush, everything goes wrong…), what happens, in what order, to whom, how much, and which of about 150 ways of saying it. It stays away from the kind of day, wording, people and goods of the last few days, so days don't repeat |
 | `days/` | One file for each made-up day, kept for ever. `rehearse.py` replays them all, so every day becomes a test |
 | `live_driver.js` | Types a day into the live Chat through the app's own screen, confirming only the slips that are right |
 | `ui_check.py` | Opens the app with the full shop on a phone and a desktop size and checks the busy screens (run `rehearse.py --save` first) |

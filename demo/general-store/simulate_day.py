@@ -42,6 +42,7 @@ KINDS = {
     "stock check": ((9, 14), 0.8, {"loss": 4, "return_in": 1, "own": 1}), "new faces": ((9, 14), 1.1, {"new_customer": 4, "new_item": 2}),
     "everything goes wrong": ((10, 17), 0.8, {"mistake": 4, "return_in": 3, "loss": 2, "return_out": 2}),
     "home needs": ((7, 12), 0.9, {"own": 4, "expense": 2}), "bills to pay": ((8, 13), 1.0, {"expense": 5, "pay_out": 4}),
+    "wedding in the lane": ((12, 19), 1.4, {"credit": 7, "receive": 2, "return_in": 1}), "spring cleaning": ((8, 13), 0.7, {"expense": 4, "loss": 4, "return_out": 1}),
 }
 USUAL = {"credit": 6, "cash": 3, "pay_in": 3, "receive": 2, "expense": 2, "pay_out": 1, "loss": 0.8, "own": 0.6, "return_in": 0.6,
          "return_out": 0.3, "mistake": 0.8, "new_customer": 0.4, "new_item": 0.25}
@@ -53,7 +54,8 @@ SAY = {
                "Sold {q} {u} {i} on credit to {w}, {p} each{en}", "{w} ko {q} {u} {i} udhaar diya {p} wala{hi}",
                "{w} {q} {u} {i} le gaya udhaar pe {p} wala{hi}", "{w} ko {q} {u} {i} udhaar di {p} ke hisaab se{hi}",
                "{w} ne {q} {u} {i} udhaar liya {p} wala{hi}", "{q} {u} {i} {w} ko udhaar diya {p} wala{hi}",
-               "{w} ko {q} {u} {i} {p} wala udhaar{hi}"],
+               "{w} ko {q} {u} {i} {p} wala udhaar{hi}",
+               "{w} ke khate mein {q} {u} {i} likh do {p} wala{hi}", "Put {q} {u} of {i} on {w}'s account at {p} each{en}"],
     "cash": ["Sold {q} {u} of {i} for {m} at {p} each{en}", "Sold {q} {u} {i} at {p} each, paid by {m}{en}", "Sold {q} {u} of {i} for {t} by {m}{en}",
              "{q} {u} {i} becha {m} mein {p} wala{hi}", "{q} {u} {i} bika {p} wala {m} mein{hi}", "{m} mein {q} {u} {i} becha {p} ke hisaab se{hi}"],
     "counter": ["Counter sales ₹{t} by {m}{en}", "Total {m} sales {t}{en}", "Sold ₹{t} {m}{en}", "{m} sales were Rs {t}{en}",
@@ -62,11 +64,11 @@ SAY = {
                "{w} ne {t} diye cash{hi}", "{w} se {t} mile{hi}", "{w} ne {t} gpay kiya{hi}", "{w} ne {t} rupaye jama kiye{hi}", "{w} se {t} rupaye aaye{hi}"],
     "receive": ["Received {q} {u} of {i} from {w} at {p} each{en}", "Bought {q} {u} of {i} from {w} at {p} each{en}", "{w} delivered {q} {u} of {i} at {p} each{en}",
                 "Received {q} {u} {i} from {w} for {t}{en}", "{w} se {q} {u} {i} aaye {p} wale{hi}", "{w} ne {q} {u} {i} bheja {p} ke hisaab se{hi}",
-                "{w} se {q} {u} {i} kharida {p} wala{hi}", "{q} {u} {i} aaya {w} se {p} ke hisaab se{hi}"],
+                "{w} se {q} {u} {i} kharida {p} wala{hi}", "{q} {u} {i} aaya {w} se {p} ke hisaab se{hi}", "{q} {u} of {i} came from {w} at {p} each{en}"],
     "pay_out": ["Paid {w} {t}{en}", "Paid {t} to {w} by UPI{en}", "Gave ₹{t} to {w} in cash{en}", "Sent {t} to {w} by bank transfer{en}",
                 "{w} ko {t} diye UPI se{hi}", "{w} ko {t} bheje{hi}", "{w} ka {t} chukaya{hi}", "{w} ko {t} rupaye cash diye{hi}"],
     "expired": ["{q} {u} of {i} expired{en}", "Threw away {q} {u} of {i}, expired{en}", "{q} {u} {i} kharab ho gaya{hi}", "{q} {u} {i} expire ho gaye{hi}"],
-    "broken": ["{q} {u} of {i} got damaged{en}", "{q} {u} {i} broke{en}", "{q} {u} {i} toot gaya{hi}", "{q} {u} {i} chuhe kha gaye{hi}"],
+    "broken": ["{q} {u} of {i} got damaged{en}", "{q} {u} {i} broke{en}", "{q} {u} {i} toot gaya{hi}", "{q} {u} {i} chuhe kha gaye{hi}", "{q} {u} {i} mein keede lag gaye{hi}"],
     "stolen": ["{q} {u} of {i} stolen{en}", "{q} {u} {i} chori ho gaya{hi}"],
     "own_goods": ["Took {q} {u} of {i} home{en}", "{q} {u} {i} ghar ke liye liya{hi}", "{q} {u} {i} ghar le gaya{hi}"],
     "own_money": ["Took {t} from the till for home{en}", "galle se {t} ghar ke liye liye{hi}", "{t} ghar kharch ke liye nikale{hi}"],
@@ -79,9 +81,9 @@ SAY = {
 }
 SPEND = [("Tea, food & staff", 60, 280, 10, ["chai nashta {t}{hi}", "chai pani mein {t} kharch{hi}", "Paid {t} for tea and snacks{en}"]),
          ("Transport & delivery", 120, 600, 10, ["auto bhada {t} diya{hi}", "Paid {t} for auto{en}", "tempo ka bhada {t}{hi}", "Paid {t} for delivery van{en}"]),
-         ("Shop supplies & packing", 150, 900, 10, ["Paid {t} for carry bags{en}", "thaili ke {t} diye{hi}", "Paid {t} for packing material{en}"]),
+         ("Shop supplies & packing", 150, 900, 10, ["Paid {t} for carry bags{en}", "thaili ke {t} diye{hi}", "Paid {t} for packing material{en}", "jhadu pocha {t} ka liya{hi}"]),
          ("Phone & internet", 199, 899, 50, ["mobile recharge {t} kiya{hi}", "Paid wifi bill {t}{en}"]),
-         ("Repairs & maintenance", 200, 2400, 50, ["fridge repair {t}{hi}", "Paid {t} for shutter repair{en}", "bulb badalwaya {t}{hi}"]),
+         ("Repairs & maintenance", 200, 2400, 50, ["fridge repair {t}{hi}", "Paid {t} for shutter repair{en}", "bulb badalwaya {t}{hi}", "Paid {t} for cleaning{en}", "dukaan ki safai {t}{hi}"]),
          ("Fuel", 100, 500, 50, ["petrol {t} ka dalwaya{hi}", "Paid {t} for petrol{en}"])]
 MONTHLY = [("Rent", 1, 5, 14000, 14000, ["Paid shop rent {t}{en}", "dukaan ka kiraya {t} diya{hi}"]),
            ("Electricity & utilities", 7, 13, 2400, 3900, ["light bill {t} bhara{hi}", "Paid electricity bill {t}{en}", "bijli ka bill {t} diya{hi}"]),
@@ -349,6 +351,9 @@ class Day:
                                     f"{who} paid {n} and {other} paid {n + 5}" if other != who else f"{who} paid {n} and sold 1 {one_u} of {item} for cash at {p}"],
             "a question": [f"How much does {who} owe me?", f"{item} kitna bacha hai?", "How much did I sell today?", f"Did {who} pay {some}?", f"{who} ka kitna baaki hai?",
                            "Which items are running low?", f"How much {item} did I sell this month?", "Who should I follow up with today?", "kya kya mangwana hai?"],
+            "cash kept in the till": [f"galla opening {some}", f"subah galle mein {some} chutta rakha", f"Put {some} change in the till", f"galle mein {some} bacha hai"],
+            "all of it, but no figure": [f"{who} ne poora hisaab clear kar diya", f"{who} paid in full", f"{who} ne sab chuka diya", f"{who} cleared all dues by UPI"],
+            "a cheque that bounced": [f"{who} ka {some} ka cheque bounce ho gaya", f"{who}'s cheque of {some} bounced"],
             "advice it doesn't give": [f"{item} par GST kitna lagega?", f"Should I take a loan of {some * 20}?", f"Is it good to invest {some} in shares?"],
         }
         fresh = [w for w in ways if w not in recent] or list(ways)
@@ -386,9 +391,9 @@ class Day:
 if __name__ == "__main__":
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     if "--live" in sys.argv:
-        one = json.loads((DAYS / f"{args[0]}.json").read_text())
+        made = json.loads((DAYS / f"{args[0]}.json").read_text())
         print(json.dumps([[m["say"], 0 if m["expect"].get("refuse") else 1, [v for k in ("item", "party") if (v := m["expect"].get(k))]]
-                          for m in one["messages"]], ensure_ascii=False))
+                          for m in made["messages"]], ensure_ascii=False))
         sys.exit()
     DAYS.mkdir(exist_ok=True)
     before = made_days()
@@ -406,10 +411,10 @@ if __name__ == "__main__":
     state = book_now() if want else None
     for day in want:
         d = Day(day, state, before, secrets.randbits(48))
-        one = d.play(before)
-        before.append(one)
+        made = d.play(before)
+        before.append(made)
         state = d.after()
-        (DAYS / f"{day}.json").write_text(json.dumps(one, ensure_ascii=False, indent=1) + "\n")
-        print(f"days/{day}.json: {one['kind']}, {len(one['messages'])} messages, {sum(not m['expect'].get('refuse') for m in one['messages'])} to save")
+        (DAYS / f"{day}.json").write_text(json.dumps(made, ensure_ascii=False, indent=1) + "\n")
+        print(f"days/{day}.json: {made['kind']}, {len(made['messages'])} messages, {sum(not m['expect'].get('refuse') for m in made['messages'])} to save")
     if not want:
         print("Every day up to today is already made.")

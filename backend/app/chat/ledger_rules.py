@@ -365,7 +365,7 @@ def dues_of(run, name: str, calls: list) -> Reply:
             else f"You owe **{name}** **{total}**:")
     rows = [f"- {r['invoice']} ({date.fromisoformat(r['date']):%d %b}): {r['outstanding']['display']} "
             f"of {r['amount']['display']}, due {date.fromisoformat(r['due']):%d %b}"
-            + (f" · {r['days_overdue']} days overdue" if r["days_overdue"] else "")
+            + (f" · {r['days_overdue']} day{'' if r['days_overdue'] == 1 else 's'} overdue" if r["days_overdue"] else "")
             for r in out["open_invoices"]]
     return Reply("\n".join([head] + rows), calls)
 
@@ -861,7 +861,7 @@ def _ledger_reply(provider, question: str, original: str, calls: list[dict[str, 
             return Reply("Nobody needs a follow-up today: no invoices are overdue or due in the next 2 days.", calls)
         lines = [f"Follow up with these customers today ({out['total_to_collect']['display']} in total):"]
         for r in rows:
-            when_txt = (f"{r['days_overdue']} days overdue" if r["days_overdue"] else
+            when_txt = (f"{r['days_overdue']} day{'' if r['days_overdue'] == 1 else 's'} overdue" if r["days_overdue"] else
                         f"due {date.fromisoformat(r['due']):%d %b}")
             lines.append(f"- **{r['party']}**: {r['outstanding']['display']} on {r['invoice']} ({when_txt})")
         lines.append("Say **draft a reminder for <name>** and I'll write a polite message for you to send.")
@@ -935,7 +935,7 @@ def _ledger_reply(provider, question: str, original: str, calls: list[dict[str, 
                 return Reply("You have no unpaid supplier bills.", calls)
             lines = [f"You owe suppliers **{out['you_owe_suppliers']['display']}**:"]
             lines += [f"- {r['party']}: {r['outstanding']['display']} on {r['invoice']}, due "
-                      f"{date.fromisoformat(r['due']):%d %b}" + (f" · {r['days_overdue']} days overdue"
+                      f"{date.fromisoformat(r['due']):%d %b}" + (f" · {r['days_overdue']} day{'' if r['days_overdue'] == 1 else 's'} overdue"
                                                                  if r["days_overdue"] else "") for r in rows]
             return Reply("\n".join(lines), calls)
         rows = out["unpaid_sales_invoices"]
@@ -943,7 +943,7 @@ def _ledger_reply(provider, question: str, original: str, calls: list[dict[str, 
             return Reply("No customer has unpaid invoices.", calls)
         lines = [f"Customers owe you **{out['customers_owe_you']['display']}** across {len(rows)} unpaid invoices:"]
         lines += [f"- **{r['party']}**: {r['outstanding']['display']} on {r['invoice']}, due "
-                  f"{date.fromisoformat(r['due']):%d %b}" + (f" · {r['days_overdue']} days overdue"
+                  f"{date.fromisoformat(r['due']):%d %b}" + (f" · {r['days_overdue']} day{'' if r['days_overdue'] == 1 else 's'} overdue"
                                                              if r["days_overdue"] else "") for r in rows]
         lines.append(f"You owe suppliers {out['you_owe_suppliers']['display']}.")
         return Reply("\n".join(lines), calls)
