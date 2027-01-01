@@ -168,7 +168,12 @@ def refuse(text: str, history: list[dict], book=None) -> str | None:
 def corrects_open_slip(history: list[dict], book) -> bool:
     """"No, make it 3" after a slip: the new slip takes the old one's place, so both can't be confirmed."""
     bot = next((h["content"] for h in reversed(history[:-1]) if h["role"] == "assistant"), "")
-    return "Confirm" in bot and whole(history, book) != latin(history[-1]["content"].strip(), book)
+    said = latin(history[-1]["content"].strip(), book)
+    from app.chat.building import _ENTRY
+    from app.chat.carry import _PRONOUN
+    if _PRONOUN.search(said) and _ENTRY.search(said):
+        return False                                       # "he paid 6300 by UPI" is a second event: the sale before it still waits for its own Confirm
+    return "Confirm" in bot and whole(history, book) != said
 
 
 def whole(history: list[dict], book, deep: int = 5) -> str:
@@ -268,7 +273,7 @@ def same_as(text: str, history: list[dict], book) -> str:
             return f"Who paid me {_in(w[0])}?"
         if re.fullmatch(r"(?:who\s+|which\s+)?(?:biggest|best|top|largest|highest|main)\s+(?:\d+\s+)?(?:customers?|buyers?|grahak)", rest, I):
             return "Which customer bought the most?"
-        if asked and not rest and re.fullmatch(r"[a-z0-9 ]+", w[0], I) and len(t.split()) <= 4:       # "pichle hafte" on its own, after a question
+        if asked and not rest and (not re.search(r"\b(?:total|kul|altogether|in\s+all)\b", t, I) or re.search(r"\b(?:sell|sold|sales?|bikri|becha|buy|bought|kharida)\b", asked[-1], I)) and re.fullmatch(r"[a-z0-9 ]+", w[0], I) and len(t.split()) <= 4:       # "pichle hafte" on its own, after a question
             from app.chat.carry import _only_time
             if (old := _when(re.sub(r"[?]", "", transliterate(asked[-1])))) and old[1]:
                 return f"{old[1]} {_in(w[0])}?"

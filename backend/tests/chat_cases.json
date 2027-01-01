@@ -8953,8 +8953,6 @@
 "slip": null,
 "looked_up": [],
 "figures": [
-"₹2,100",
-"₹2,100",
 "₹2,100"
 ]
 }
@@ -10855,8 +10853,12 @@
 ],
 "want": {
 "slip": null,
-"looked_up": [],
-"figures": []
+"looked_up": [
+"get_balances"
+],
+"figures": [
+"₹95,500.00"
+]
 }
 },
 {

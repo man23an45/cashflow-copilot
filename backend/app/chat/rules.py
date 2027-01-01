@@ -15,13 +15,15 @@ from typing import Any
 from app.chat.agent import Provider, Reply
 from app.clock import today as _today
 
-_THANKS = re.compile(r"\s*(?:ok(?:ay)?[\s,]+)?(?:many\s+)?(?:thanks?(?:\s+(?:you|a\s+lot|so\s+much|bhai|ji|boss|sir|dear|yaar|friend))*|thank\s*u|thx|ty|shukriya|dhanyavaad|dhanyawad|bye|good\s*night|alvida)[\s!.]*(?:ji|bhai)?[\s!.]*$", re.IGNORECASE)
+_THANKS = re.compile(r"\s*(?:ok(?:ay)?[\s,]+)?(?:many\s+)?(?:thanks?(?:\s+(?:you|a\s+lot|so\s+much|bhai|ji|boss|sir|dear|yaar|friend))*|thank\s*u|thx|ty|shukriya|dhanya[vw]a+d|bye|good\s*night|alvida)[\s!.]*(?:ji|bhai)?[\s!.]*$", re.IGNORECASE)
 _FINE = re.compile(r"\s*(?:ok(?:ay)?|k|hmm+|accha|achha|acha|theek(?:\s+hai)?|thik(?:\s+hai)?|great|nice|good|fine|sahi(?:\s+hai)?|badhiya|cool|got\s+it|samajh\s+gaya)[\s!.]*(?:ji|bhai)?[\s!.]*$", re.IGNORECASE)
 _YES = re.compile(r"\s*(?:(?:yes|ha+n|ji|ok(?:ay)?)[\s,]+){0,2}(?:yes|yeah|yep|y|ha+n|ji(?:\s+ha+n)?|haan?\s+ji|sure|confirm(?:\s+(?:it|karo|kar\s+do))?|save(?:\s+(?:it|karo|kar\s+do|please))?|do\s+it|go\s+ahead|kar\s+do|correct|right)[\s!.]*$", re.IGNORECASE)
 
 
 def _small_talk(said: str, history: list[dict[str, str]]) -> str | None:
     """"Thanks", "ok" and "yes" are not questions. A typed yes never saves: only Confirm on the slip does."""
+    from app.chat.hinglish import transliterate
+    said = re.sub(r"\bhaa+n?\b", "haan", transliterate(said))
     bot = next((t["content"] for t in reversed(history[:-1]) if t["role"] == "assistant"), "")
     slip = bool(re.search(r"\bConfirm\b.{0,40}$|Nothing is saved until you press Confirm|jab\s+tak\s+aap\s+Confirm", bot, re.IGNORECASE | re.DOTALL))
     if slip and (_YES.match(said) or _FINE.match(said)):
@@ -177,7 +179,10 @@ class RulesProvider(Provider):
         from app.chat.phrases import refuse, tidy, whole
         if book is not None and (no := refuse(history[-1]["content"], history, book)):
             return Reply(no, [])
-        said = tidy(drop_remark(whole(history, book)), book)
+        try:
+            said = tidy(drop_remark(whole(history, book)), book)
+        except ValueError as exc:                            # "31 Feb": that day doesn't exist
+            return Reply(str(exc), [], confident=False)
         shield = Shield(effective(book) if book is not None else None, said)   # "Milk 500 ml" is a name: its 500 is not an amount
         calls: list[dict[str, Any]] = []
         try:
@@ -263,7 +268,10 @@ class RulesProvider(Provider):
         last = history[-1]["content"].strip()
         from app.chat.phrases import latin, refuse, whole
         book = self.tools.store.book
-        said = whole(history, book)
+        try:
+            said = whole(history, book)
+        except ValueError:
+            return self.respond(history)
         if book is not None and refuse(last, history, book):
             return self.respond(history)
         q = normalise(said)

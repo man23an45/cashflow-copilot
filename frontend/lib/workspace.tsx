@@ -120,6 +120,13 @@ function otherTabOpen(tab: string): Promise<boolean> {
 }
 const secondsSince = (at: number) => Math.max(0, (Date.now() - at) / 1000);
 const readOutbox = () => list<Waiting>(read<unknown>(OUTBOX_KEY, [])).filter((x) => x?.pending?.id);
+/** An answer as the next question should see it: a slip that was saved or cancelled is no longer waiting for Confirm. */
+const whatBecame = (m: Message): string => {
+  if (m.role !== "assistant" || !m.pending) return m.text;
+  if (m.pendingState === "saved") return `Saved as ${m.savedId ?? "an entry"}.\n${m.pending.lines.map((l) => `- ${l}`).join("\n")}`;
+  if (m.pendingState === "cancelled") return "That slip was cancelled. Nothing was recorded.";
+  return m.text;
+};
 /** A question whose answer never came (the app was closed) comes back with Retry. */
 const withRetry = (m: Message[], words: string): Message[] => {
   const last = m.at(-1);
@@ -792,7 +799,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     const mine = chatNo.current;
     const history: Turn[] = messages
       .filter((m): m is Exclude<Message, { role: "error" }> => m.role !== "error")
-      .map((m) => ({ role: m.role, content: m.text.slice(0, 8000) }))
+      .map((m) => ({ role: m.role, content: whatBecame(m).slice(0, 8000) }))
       .slice(-12);
     setInput((cur) => (cur.trim() === q ? "" : cur));
     setMessages((m) => {

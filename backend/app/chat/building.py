@@ -10,11 +10,11 @@ from app.chat import reading
 
 I = re.IGNORECASE
 _ENTRY = re.compile(r"\b(?:sold|bought|took|gave|paid|received?|returned|got|delivered|expired|damaged|diy[ae]|di|liy[ae]|li|bech\w*|aay[aei]|aaya|mil[aei]|bhej\w*|wapas|kharch\w*|sales?|bikri)\b", I)
-_LEAD = re.compile(r"^\s*(?:(?:no|nahi|nahin|na|wait|ruko|arre|oh|sorry|oops|galat|galti|wrong|and|aur|ok(?:ay)?|actually|i\s+mean[t]?|matlab|change(?:\s+it)?(?:\s+to)?|make\s+(?:it|that)|it\s+was|it\s+is|it'?s|was|that\s+was|woh?)\b[\s,.]*)+", I)
+_LEAD = re.compile(r"^\s*(?:(?:make\s+the\s+date|date|no|nahi|nahin|na|wait|ruko|arre|oh|sorry|oops|galat|galti|wrong|and|aur|ok(?:ay)?|actually|i\s+mean[t]?|matlab|change(?:\s+it)?(?:\s+to)?|make\s+(?:it|that)|it\s+was|it\s+is|it'?s|was|that\s+was|woh?)\b[\s,.]*)+", I)
 _TRAIL = re.compile(r"[\s,.]*\b(?:actually|please|pls|instead|not\s+[\w ]+|nahi\s+[\w ]+|tha|the|thi|hai|tha\s+na|kar\s*do|karo|diy[ae]\s+th[aei]|diy[ae]|di|hua(?:\s+tha)?|wala)\s*[.!]*\s*$", I)
 _FIG = r"(?:₹|rs\.?)?\s*(\d[\d,]*(?:\.\d+)?)\s*(?:rs|rupees|rupaye|/-)?"
 _DAY = r"\b(?:day\s+before\s+yesterday|yesterday|today|kal|aaj|parso|narso|tarso)\b"
-_PRICE = re.compile(rf"^(?:at|@|for|price|rate|bhav|daam)?\s*{_FIG}\s*(each|apiece|per\s+\w+|a\s+(?:bag|carton|tin|kg|kilo|packet|piece)|ke\s+(?:bhav|hisaab|rate)\s*(?:se|me|mein|par)?|ka\s+(?:bhav|rate)|har\s+ek|ek\s+ka|rate)?$", I)
+_PRICE = re.compile(rf"^(?:at|@|for|(?:the\s+)?(?:price|rate|bhav|daam)(?:\s+(?:was|is|hai|tha))?)?\s*{_FIG}\s*(each|apiece|per\s+\w+|a\s+(?:bag|carton|tin|kg|kilo|packet|piece)|ke\s+(?:bhav|hisaab|rate)\s*(?:se|me|mein|par)?|ka\s+(?:bhav|rate)|har\s+ek|ek\s+ka|rate|wal[aei])?$", I)
 _COUNT = re.compile(rf"^(\d+(?:\.\d+)?)\s*({reading.UNIT}|bori|boriyan|peti|petiyan|katta|dabba|dabbe|kilo|packets?|packs?)$", I)
 _HAS_PRICE = re.compile(rf"(?:\b(?:at|@|for)\s*|@\s*){_FIG}(?:\s*(?:each|per\s+\w+|total))?|{_FIG}\s*(?:each\b|per\s+\w+|ke\s+(?:bhav|hisaab)\s+se)", I)
 _HAS_COUNT = re.compile(rf"(?<![\w.₹])(\d+(?:\.\d+)?)(?=\s*(?:{reading.UNIT}|bori|peti|katta|dabba|kilo)\b)", I)
@@ -30,7 +30,13 @@ def piece(said: str, before: str, bot: str, book) -> str | None:
     if not slip and not re.search(r"recorded\s+yet|haven't\s+made\s+an\s+entry|darj\s+nahi|entry\s+nahi\s+banayi|How\s+(?:many|much)|Which\s+(?:one|item)|You\s+can\s+ask|Aap\s+kiski|kaun\s?s[ae]|no\s+unpaid|more\s+than\s+the|koi\s+baaki|poochh?\s+sakte", bot, I):
         return None
     raw = re.sub(r"\s+", " ", transliterate(said)).strip(" .!")
-    led = bool(_LEAD.match(raw) or re.search(r"\b(?:actually|instead)\W*$", raw, I))
+    led = bool(_LEAD.match(raw) or re.search(r"\b(?:actually|instead)\W*$|^(?:to|from)\s|\s(?:ko|se)\W*$", raw, I))
+    if (m := re.fullmatch(r"(.+?)\s+(?:nahi|nahin|nai)\s+(.+)", raw, I)) and not re.search(r"\d", raw):           # "Reddy nahi Gupta"
+        raw, led = m[2], True
+    elif (m := re.fullmatch(r"(?:.*?\b(?:was|is)\s+)?(.+?),?\s+not\s+(.+)", raw, I)) and not re.search(r"\d", raw):       # "it was sugar not dal"
+        raw, led = m[1], True
+    elif (m := re.fullmatch(r"not\s+(.+?),\s*(.+)", raw, I)) and not re.search(r"\d", raw):
+        raw, led = m[2], True
     core = _LEAD.sub("", raw)
     core = _TRAIL.sub("", core).strip(" ,.") or core.strip(" ,.")
     from app.chat.phrases import tidy
@@ -61,7 +67,7 @@ def _fit(old: str, core: str, led: bool, slip: bool, bot: str, before: str, book
             return before[:a] + fits[0] + before[b:]
     # a day
     day, rest = reading.find_date(core)
-    if day and not re.sub(rf"{_DAY}|[\W_]|\b(?:on|ko|ki|ka|baat|it|was|hai|diy[ae]|di|th[aei])\b", "", rest, flags=I):
+    if day and not re.sub(rf"{_DAY}|[\W_]|\b(?:on|ko|ki|ka|baat|it|was|hai|delivered|sold|paid|gave|received|the|diy[ae]|di|th[aei])\b", "", rest, flags=I):
         return f"{re.sub(_DAY, ' ', old, flags=I).strip(' .')} on {day:%d %b %Y}"
     if (m := re.fullmatch(r"(?:by\s+|in\s+|on\s+|via\s+)?(cash|upi|gpay|phonepe|paytm|card|cheque|nakad)(?:\s+(?:se|me|mein|pe))?", core, I)):
         cut = re.sub(r"\s*\b(?:by\s+|in\s+|on\s+|via\s+)?(?:cash|upi|gpay|phonepe|paytm|card|cheque|nakad)\b(?:\s+(?:se|me|mein|pe)\b)?", "", old, flags=I)
@@ -77,8 +83,8 @@ def _fit(old: str, core: str, led: bool, slip: bool, bot: str, before: str, book
     if (m := _PRICE.match(core)):
         goods = bool(_HAS_COUNT.search(old) or L.items_in_text(book, old))
         nums = reading.numbers_in(old)
-        if goods and _HAS_COUNT.search(old) and (m[2] or re.match(r"at|@|price|rate|bhav|daam", core, I) or not led):
-            new = f"at ₹{m[1]} each" if m[2] or re.match(r"@|price|rate|bhav|daam", core, I) else f"{m[1]}"
+        if goods and _HAS_COUNT.search(old) and (m[2] or re.match(r"at|@|(?:the\s+)?(?:price|rate|bhav|daam)", core, I) or not led):
+            new = f"at ₹{m[1]} each" if m[2] or re.match(r"@|(?:the\s+)?(?:price|rate|bhav|daam)", core, I) else f"{m[1]}"
             if (p := _HAS_PRICE.search(old)):
                 if not led and new == m[1]:
                     return None                             # a bare "500" after a priced slip could mean anything

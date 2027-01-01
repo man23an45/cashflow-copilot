@@ -294,13 +294,29 @@ CHANGE_UNREAD = ("I couldn't fit that change in, so the slip above still shows t
                  "for example **Sold 3 bags of sugar to Sharma at ₹2,100 each**.")
 
 
-def _unread_change(body: ChatIn, out: "ChatOut") -> bool:
-    """"No, it was the other one" after a slip, not understood: the owner must know the slip on screen hasn't changed."""
-    if out.outcome not in ("not_understood", "answered", "out_of_scope") or out.tool_calls or "?" in body.message:
-        return False
+NOT_DONE = "If that didn't happen, press **Cancel** on the slip above. Nothing is saved until you press Confirm."
+_ASKING = re.compile(r"\?|\b(?:how|what|who|whose|whom|which|when|show|list|kitn\w*|kaun\w*|kiska|kisne|kisko|kab|kya|batao|dikhao|tell)\b|कितन|कौन|किस|कब|क्या|बताओ|दिखाओ", re.IGNORECASE)
+
+
+def _open_slip_note(body: ChatIn, out: "ChatOut") -> str | None:
+    """A slip is on screen and the next message was neither a question nor a new entry. If it wasn't understood, the owner
+    must be told that the slip hasn't changed; "he didn't take it" must lead to Cancel, never to a stale Confirm."""
+    from app.chat import reading
+    from app.chat.hinglish import transliterate
     last = next((t.content for t in reversed(body.history) if t.role == "assistant"), "")
-    return "Nothing is saved until you press Confirm" in last + " " and bool(re.match(
-        r"\s*(?:no|nahi|nahin|नहीं|wrong|galat|ग़?लत|sorry|wait|ruko|actually|change|make\s+it|not\s+\w+)\b(?!\s*(?:thanks?|save|need|problem|issue)\b)", body.message, re.IGNORECASE)) and len(body.message.split()) > 1 and "Cancel" not in out.reply
+    from app.chat.building import _ENTRY, _LEAD
+    if (saved := re.match(r"Saved as (E\d+)\.", last)) and _LEAD.match(transliterate(body.message)) and len(body.message.split()) > 1 and not _ASKING.search(body.message):
+        return f"That entry is already saved. To change it, say **Cancel {saved[1]}**, then tell me the right one."
+    if not re.search(r"Nothing is saved until you press Confirm|Jab tak aap Confirm nahi dabayenge", last) or _ASKING.search(body.message):
+        return None
+    if re.search(r"\*\*(?:Cancel|Confirm)\*\*|That's a question|Which one do you mean|already|[Oo]utside what I can", out.reply) or out.reply.startswith(("You're welcome", "Namaste")):
+        return None
+    said = transliterate(body.message)
+    if _ENTRY.search(said) and re.search(r"\d", said) and not _LEAD.match(said):
+        return None                                        # an entry of its own that needs a word or a date: that answer is the useful one
+    if reading._NEGATIVE.search(said) and not re.search(r"\d|^\s*not\s", said) or reading._PLAN.search(said):
+        return NOT_DONE
+    return CHANGE_UNREAD
 
 
 MOST_LINES = 25
@@ -920,8 +936,8 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
         if out.pending is not None:
             from app.chat.phrases import corrects_open_slip
             out.replaces = corrects_open_slip([*(t.model_dump() for t in body.history[-MAX_HISTORY:]), {"role": "user", "content": body.message}], store.book)
-        elif _unread_change(body, out):
-            return ChatOut(reply=CHANGE_UNREAD, tool_calls=[], provider="rules", mode="free", outcome="not_understood")
+        elif (note := _open_slip_note(body, out)):
+            return ChatOut(reply=note, tool_calls=[], provider="rules", mode="free", outcome="not_understood")
         if out.outcome == "not_understood" and (calm := safety.soothe(body.message, body.lang)):
             return ChatOut(reply=calm.reply, tool_calls=[], provider="rules", mode="free", outcome="not_understood", guard=calm.kind)
         if out.pending is None:
