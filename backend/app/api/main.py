@@ -151,6 +151,7 @@ class SlipIn(BusinessIn):
 
 
 class ChatOut(BaseModel):
+    because: str | None = None               # why the AI's answer wasn't used, for whoever looks after the app
     reply: str
     tool_calls: list[dict[str, Any]]
     provider: str
@@ -961,7 +962,7 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
                 return ChatOut(reply=quick.text, tool_calls=quick.tool_calls, provider="rules",
                                mode="free", pending=quick_runner.pending,
                                outcome=_outcome(quick.text, quick.tool_calls, quick_runner.pending, True))
-        mode = "ai"
+        mode, because = "ai", None
         provider = None
         try:
             provider = factory(store)
@@ -988,11 +989,12 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
             reply.text = f"({why}, so this answer comes from free mode.)\n\n" + reply.text
             name = "rules"
             mode = "fallback"
+            because = str(exc)[:80] if isinstance(exc, aftercare.Unfit) else type(exc).__name__      # never the AI's words or a key
         pending = getattr(getattr(provider, "tools", None), "pending", None)
         outcome = "ai_failed" if mode == "fallback" else _outcome(
             reply.text, reply.tool_calls, pending, getattr(reply, "confident", True))
         return ChatOut(reply=reply.text, tool_calls=reply.tool_calls, provider=name, mode=mode,
-                       pending=pending, outcome=outcome, lost=_lost(reply.text, outcome))
+                       pending=pending, outcome=outcome, lost=_lost(reply.text, outcome), because=because)
 
     app.include_router(api)
     return app
