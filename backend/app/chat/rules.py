@@ -275,6 +275,14 @@ class RulesProvider(Provider):
         if book is not None and refuse(last, history, book):
             return self.respond(history)
         q = normalise(said)
+        # an entry free mode can read is never worth a wait: the slip shows everything, and nothing is saved without Confirm
+        from app.chat.building import _ENTRY
+        from app.chat.ledger_rules import _NOT_HAPPENED
+        if book is not None and "?" not in last and _ENTRY.search(q):
+            first = self.respond(history)
+            if self.tools.pending is not None or first.text in _NOT_HAPPENED.values():
+                return first
+            self.tools.pending = None
         if not is_simple(q, has_history=len(history) > 1 and said == latin(last, book)):      # a follow-up we could complete stands on its own
             return None
         reply = self.respond(history)

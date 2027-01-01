@@ -124,3 +124,41 @@ def test_gemini_stops_when_its_time_is_up(monkeypatch):
     with pytest.raises(Exception):
         p.respond([{"role": "user", "content": "hi"}])
     assert time.perf_counter() - t < 2.5 and all(w and w <= 9 for w in waits)
+
+
+def test_an_overloaded_gemini_hands_over_to_the_quick_model(monkeypatch):
+    import httpx
+
+    from app.chat import gemini
+    from app.chat.tools import ToolRunner
+    from app.store import TransactionStore
+    for name in ("_model_cache", "_slow_until", "_cooldown_until"):
+        monkeypatch.setattr(gemini, name, {})
+    asked = []
+
+    class Http:
+        def get(self, url, headers):
+            names = ("gemini-3.6-flash", "gemini-3.5-flash", "gemini-3.1-flash-lite")
+            return type("R", (), {"status_code": 200, "text": "", "json": lambda s: {"models": [{"name": f"models/{n}", "supportedGenerationMethods": ["generateContent"]} for n in names]}})()
+
+        def post(self, url, headers, json, timeout=None):
+            asked.append(url.split("/models/")[1].split(":")[0])
+            if "lite" not in asked[-1]:
+                raise httpx.ReadTimeout("overloaded")
+            return type("R", (), {"status_code": 200, "text": "", "json": lambda s: {"candidates": [{"content": {"parts": [{"text": "All fine."}]}}]}})()
+
+    def answer():
+        p = gemini.GeminiProvider(ToolRunner(TransactionStore()), "k" * 20, http=Http())
+        p.deadline = time.monotonic() + 20
+        return p.respond([{"role": "user", "content": "hi"}]).text
+    assert answer() == "All fine." and asked == ["gemini-3.6-flash", "gemini-3.1-flash-lite"]
+    asked.clear()
+    assert answer() == "All fine." and asked == ["gemini-3.1-flash-lite"]        # not asked again while it's slow
+
+
+@pytest.mark.parametrize("message", ["Sold 3 bags sugar to Sharma at 2100 each", "मीना ने 300 मांगे थे पर मैंने मना कर दिया", "sold 2 bags sugar to Gupta for 4200 and he will pay later"])
+def test_entries_free_mode_can_read_never_wait_for_the_ai(book, message):
+    def no_ai(store):
+        raise AssertionError("the AI was asked")
+    r = ask(TestClient(create_app(provider_factory=no_ai, hybrid=True)), message, book).json()
+    assert r["mode"] == "free"

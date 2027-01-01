@@ -22,6 +22,7 @@ _model_cache: dict[str, str] = {}          # key suffix -> model that last worke
 RETRYABLE = {404, 429, 500, 503, 504}      # overloaded, rate-limited or retired model
 MAX_FALLBACKS = 4
 ONE_CALL = 9.0                             # seconds for one model to answer
+FIRST_CALL = 6.0                           # seconds for the best model before the quick one is asked instead
 _slow_until: dict[str, float] = {}         # model -> don't try it first again before this time
 RACE_WIDTH = 3                             # models tried in parallel before one is known to work
 _cooldown_until: dict[str, float] = {}     # key suffix -> time when quota errors may have cleared
@@ -149,7 +150,19 @@ class GeminiProvider(Provider):
         return order[:MAX_FALLBACKS]
 
     def _ordered_models(self):
-        """Known-good or configured model first (no listing needed), then ranked fallbacks."""
+        """Known-good or configured model first (no listing needed), then ranked fallbacks.
+        With a time limit, the second try is the quickest kind (Flash-Lite): when the newest model is overloaded, its
+        older brothers usually are too (1 Jan 2027: 27 s for one word, Flash-Lite under 3 s)."""
+        import time
+        if self.deadline is not None and not self.strict:
+            best = _model_cache.get(self.api_key[-6:]) or self.pinned or self._candidates()[0]
+            if _slow_until.get(best, 0) <= time.time():
+                yield best                                  # before any listing: the known one needs none
+            quick = next((m for m in self._everything() if "lite" in m and m != best), None)
+            others = [*([quick] if quick else []), *(m for m in self._everything() if m not in (best, quick))]
+            rested = [m for m in others if _slow_until.get(m, 0) <= time.time()]
+            yield from (rested or others or [best])[:MAX_FALLBACKS - 1]
+            return
         first = _model_cache.get(self.api_key[-6:]) or self.pinned
         count = 0
         if first:
@@ -161,6 +174,12 @@ class GeminiProvider(Provider):
             if m != first and count < MAX_FALLBACKS:
                 count += 1
                 yield m
+
+    def _everything(self) -> list[str]:
+        """Every usable model, best first (listed once per answer)."""
+        if self._ranked is None:
+            self._candidates()
+        return self._ranked or []
 
     def _ensure_model(self) -> str:
         if not self.model:
@@ -210,7 +229,7 @@ class GeminiProvider(Provider):
             left = self.deadline - time.monotonic()
             if left < 1:
                 raise RuntimeError("Gemini: out of time for this answer")
-            wait = {"timeout": min(ONE_CALL, left)}
+            wait = {"timeout": min(FIRST_CALL if "lite" not in model else ONE_CALL, left)}
         return self.http.post(f"{BASE}/models/{model}:generateContent", headers=self.headers, json=body, **wait)
 
     def _generate(self, body_for: Any) -> dict[str, Any]:
@@ -222,7 +241,7 @@ class GeminiProvider(Provider):
         if _cooldown_until.get(k, 0) > time.time():
             raise QuotaExceeded("Gemini quota exhausted; waiting before trying again.")
         errors = []
-        if not self.pinned and self.api_key[-6:] not in _model_cache:
+        if not self.pinned and self.api_key[-6:] not in _model_cache and self.deadline is None:
             body = body_for()
             if self.thinking:
                 data = self._race(self._candidates()[:RACE_WIDTH], body)
@@ -238,9 +257,6 @@ class GeminiProvider(Provider):
                 raise QuotaExceeded("Gemini quota exceeded on every model tried.")
             errors.append("no model answered the first request")
         for model in self._ordered_models():
-            if _slow_until.get(model, 0) > time.time() and not self.strict and self.deadline is not None:
-                errors.append(f"{model}: slow a moment ago")
-                continue
             self.model = model
             for _ in range(2):                       # second try only if thinking was rejected
                 try:
@@ -265,7 +281,8 @@ class GeminiProvider(Provider):
                     raise RuntimeError(f"Gemini API error {r.status_code}: {r.text[:300]}")
                 if _model_cache.get(self.api_key[-6:]) != model:
                     print(f"Gemini model in use: {model}")
-                _model_cache[self.api_key[-6:]] = model
+                if "lite" not in model or self.deadline is None:      # the quick one only stands in while the best one is slow
+                    _model_cache[self.api_key[-6:]] = model
                 return r.json()
         raise RuntimeError("Gemini models unavailable: " + "; ".join(errors))
 
