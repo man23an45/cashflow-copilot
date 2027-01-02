@@ -4,8 +4,9 @@
 // It stays editable while an answer is on its way, so the user can draft the next
 // question; only Send is disabled. The statement upload (CSV) sits beside it.
 import { ArrowUp, Loader2, Paperclip } from "lucide-react";
-import { useEffect, useRef, ViewTransition, type FormEvent, type KeyboardEvent } from "react";
+import { useEffect, useMemo, useRef, ViewTransition, type FormEvent, type KeyboardEvent } from "react";
 
+import { nameHints } from "@/lib/nameHints";
 import { t } from "@/lib/strings/en";
 import { useWorkspace } from "@/lib/workspace";
 
@@ -27,7 +28,7 @@ type Props = {
 };
 
 export function Composer({ value, onChange, onSubmit, busy, disabled, onFiles, uploading, focusKey, id = "question", rows = 1, placeholder, hint }: Props) {
-  const { settings, markVoice } = useWorkspace();
+  const { settings, markVoice, book } = useWorkspace();
   const voiceLang = settings.voiceLang ?? "en-IN";
   const ref = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -49,6 +50,12 @@ export function Composer({ value, onChange, onSubmit, busy, disabled, onFiles, u
   const over = value.trim().length - 2000;                  // the server's limit: said, never cut off silently
   const canSend = !!value.trim() && over <= 0 && !busy && !disabled;
 
+  const hints = useMemo(() => nameHints(value, book), [value, book]);
+  function pickName(name: string) {
+    onChange(`${value.slice(0, hints.at)}${name} `);
+    requestAnimationFrame(() => { const el = ref.current; if (el) { el.focus(); el.setSelectionRange(el.value.length, el.value.length); } });
+  }
+
   function submit(e?: FormEvent) {
     e?.preventDefault();
     if (canSend) onSubmit();
@@ -65,6 +72,12 @@ export function Composer({ value, onChange, onSubmit, busy, disabled, onFiles, u
     <ViewTransition name="composer" share="morph" default="none">
       <form className="composer" onSubmit={submit} aria-label={t.composer.form}>
         <div className="composer-inner">
+          {/* the shop's own names while one is being typed; the keyboard stays up */}
+          {hints.names.length > 0 && (
+            <div className="name-hints" role="group" aria-label={t.composer.names}>
+              {hints.names.map((n) => <button key={n} type="button" className="btn btn-secondary btn-sm" onPointerDown={(e) => e.preventDefault()} onClick={() => pickName(n)}>{n}</button>)}
+            </div>
+          )}
           {/* one rounded box: attach on the left, the message in the middle, voice and send on the right */}
           <div className="composer-row composer-box">
             {onFiles && (

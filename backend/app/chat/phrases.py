@@ -229,8 +229,10 @@ def corrects_open_slip(history: list[dict], book) -> bool:
     """"No, make it 3" after a slip: the new slip takes the old one's place, so both can't be confirmed."""
     bot = next((h["content"] for h in reversed(history[:-1]) if h["role"] == "assistant"), "")
     said = latin(history[-1]["content"].strip(), book)
-    from app.chat.building import _ENTRY
+    from app.chat.building import _ENTRY, PAID_HOW
     from app.chat.carry import _PRONOUN
+    if "Confirm" in bot and PAID_HOW.fullmatch(said):
+        return True                                        # "she paid by UPI", no amount: how this sale was paid
     if _PRONOUN.search(said) and _ENTRY.search(said):
         return False                                       # "he paid 6300 by UPI" is a second event: the sale before it still waits for its own Confirm
     return "Confirm" in bot and whole(history, book) != said

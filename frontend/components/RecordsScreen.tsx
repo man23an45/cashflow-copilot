@@ -19,16 +19,18 @@ import { SkeletonRows } from "@/components/SkeletonRows";
 import { ExportForCA, ItemsImport, PartiesImport } from "@/components/BooksTools";
 import { useWorkspace } from "@/lib/workspace";
 
-import { hi } from "@/lib/strings/hi";
+import { CopyButton } from "@/components/CopyButton";
+import { RowMenu, type RowAction } from "@/components/RowMenu";
+import { ShareButton } from "@/components/ShareButton";
 import { isMirror } from "@/lib/books";
 import { daysSince } from "@/lib/dates";
 import { type Section } from "@/lib/sections";
 export const SECTION_LABEL: Record<Section, string> = { stock: t.records.stock, parties: t.records.parties, entries: t.records.entries, cash: t.records.cash };
 
 const day = (iso: string) => new Date(iso + (iso.length === 10 ? "T00:00:00" : "")).toLocaleDateString("en-IN", { day: "numeric", month: "short", year: "numeric" }).replace("Sept", "Sep");
-/** This year's dates don't need the year said on every row. */
+/** A date in the last ten months or so is clear without its year. */
 const shortDay = (iso: string) => new Date(`${iso.slice(0, 10)}T00:00:00`).toLocaleDateString("en-IN",
-  { day: "numeric", month: "short", ...(iso.startsWith(String(new Date().getFullYear())) ? {} : { year: "numeric" }) }).replace("Sept", "Sep");
+  { day: "numeric", month: "short", ...(Math.abs(daysSince(iso.slice(0, 10))) < 300 ? {} : { year: "numeric" }) }).replace("Sept", "Sep");
 const clock = (iso: string) => new Date(iso).toLocaleTimeString("en-IN", { hour: "numeric", minute: "2-digit" });
 const localDay = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 
@@ -61,16 +63,30 @@ function useFind(id: string, total: number, words: { label: string; help: string
 const sizeBeside = (name: string, note?: string) => !!note && !name.toLowerCase().replace(/\s/g, "").includes(note.toLowerCase().replace(/\s/g, ""));
 
 function Stock({ r }: { r: Records }) {
-  const { prefill } = useWorkspace();
   const { want, ref } = useHighlight("item");
   const low = new Map(useWorkspace().overview?.attention?.low_stock.map((x) => [x.item, x.usual_supplier]));
-  const words = useRowWords();
-  const { book } = useWorkspace();
+  const { book, canSave } = useWorkspace();
+  const can = canSave && !isMirror(book);
+  // "came in" starts from the last delivery of this item: its usual count and supplier
+  const lastIn = new Map((book?.movements ?? []).filter((m) => m.type === "received" && m.party).map((m) => {
+    const it = book!.items.find((i) => i.sku === m.sku);
+    return [m.sku, `Received ${Number(m.qty)} ${it?.unit ?? ""} of ${it?.name ?? ""} from ${m.party}`];
+  }));
   const { has, box } = useFind("find-item", r.stock.length, { label: t.records.findItem, help: t.records.findItemHelp });
   if (!r.stock.length) return <div className="empty-state"><p>{isMirror(book) ? t.records.noItemsMirror : t.records.noItems}</p></div>;
   const shown = r.stock.filter((s) => has(s.item));
+  const lowItems = r.stock.filter((s) => s.below_reorder_level);
+  const from = [...new Set(lowItems.map((s) => low.get(s.item) ?? ""))].sort((a, b) => Number(!a) - Number(!b) || a.localeCompare(b));
+  const orderList = [t.records.orderTitle(shortDay(localDay(new Date()))), ...from.flatMap((f) => ["", ...(f || from.length > 1 ? [f || t.records.noSupplier] : []),
+    ...lowItems.filter((s) => (low.get(s.item) ?? "") === f).map((s) => `• ${s.item}: ${t.records.left(s.quantity, s.unit)}`)])].join("\n");
   return (
     <>
+    {lowItems.length > 0 && (
+      <div className="order-list">
+        <p className="meta">{t.records.orderHelp(lowItems.length)}</p>
+        <div className="next-steps"><ShareButton text={orderList} label={t.records.shareOrder} /><CopyButton text={orderList} label={t.records.copyOrder} /></div>
+      </div>
+    )}
     {box(shown.length)}
     <ul className="ledger">
       {[...shown.filter((s) => s.below_reorder_level), ...shown.filter((s) => !s.below_reorder_level)].map((s) => {
@@ -78,7 +94,12 @@ function Stock({ r }: { r: Records }) {
         const hit = want === s.item;
         return (
           <li key={s.sku} ref={hit ? ref : undefined}>
-            <button type="button" className={`ledger-row${hit ? " highlight" : ""}`} onClick={() => prefill(words.item(s.item))}>
+            <RowMenu open={hit} actions={can ? [
+              { label: t.records.do.sold, fill: `Sold 1 ${s.item} ` },
+              { label: t.records.do.cameIn, fill: lastIn.get(s.sku) ?? `Received 1 ${s.item} from ` },
+              { label: t.records.do.damaged, fill: `1 ${s.item} damaged` },
+              { label: t.records.do.whoBought, ask: `Who bought ${s.item}?` },
+            ] : [{ label: t.records.do.whoBought, ask: `Who bought ${s.item}?` }]} head={<>
               <span>{s.item}{sizeBeside(s.item, s.unit_note) ? <span className="meta"> ({s.unit_note})</span> : null}
                 <span className="sub">
                   {t.records.reorder} {s.reorder_level}
@@ -88,8 +109,7 @@ function Stock({ r }: { r: Records }) {
               </span>
               <span className={`fig${s.below_reorder_level ? " low" : ""}`}>
                 {s.quantity} {s.unit}{s.below_reorder_level ? ` · ${t.records.low}` : ""}
-              </span>
-            </button>
+              </span></>} />
           </li>
         );
       })}
@@ -98,16 +118,21 @@ function Stock({ r }: { r: Records }) {
   );
 }
 
-/** A row fills the box with a question in the language the owner chats in. */
-function useRowWords() {
-  return useWorkspace().settings.replyLang === "hinglish"
-    ? { item: (n: string) => `${n} kitna bacha hai?`, party: hi.suggestions.miss.owes } : { item: t.ask.item, party: t.ask.party };
-}
-
 function Parties({ r }: { r: Records }) {
-  const { prefill } = useWorkspace();
-  const words = useRowWords();
+  const { book, canSave } = useWorkspace();
+  const can = canSave && !isMirror(book);
   const { want, ref } = useHighlight("party");
+  const d = t.records.do;
+  const actions = (p: Records["parties"][number], due: boolean): RowAction[] => {
+    const call: RowAction[] = p.phone ? [{ label: d.call, href: `tel:${p.phone.replace(/[^\d+]/g, "")}` }] : [];
+    if (p.kind === "supplier") return [
+      ...(can && due ? [{ label: d.paidThem(p.balance.display), ask: `Paid ${p.balance.display} to ${p.party}`, main: true }, { label: d.paidPart, fill: `Paid to ${p.party} ₹` }] : []),
+      ...(can ? [{ label: d.cameIn, fill: `Received from ${p.party}: ` }] : []), { label: d.iBought, ask: `What did I buy from ${p.party}?` }, ...call];
+    return [
+      ...(can && due ? [{ label: d.paidAll(p.balance.display), ask: `${p.party} paid ${p.balance.display}`, main: true }, { label: d.paidPart, fill: `${p.party} paid ₹` }] : []),
+      ...(can ? [{ label: d.newSale, fill: `Sold to ${p.party}: ` }] : []),
+      ...(due ? [{ label: d.reminder, ask: t.ask.reminder(p.party) }] : []), { label: d.theyBought, ask: `What did ${p.party} buy?` }, ...call];
+  };
   const { q, has, box } = useFind("find-party", r.parties.length, { label: t.records.findParty, help: t.records.findPartyHelp });
   const shown = r.parties.filter((p) => has(p.party));
   const group = (kind: "customer" | "supplier", title: string, word: string) => (!q || shown.some((p) => p.kind === kind)) && (
@@ -121,15 +146,15 @@ function Parties({ r }: { r: Records }) {
           const one = p.open_invoices.length === 1 ? p.open_invoices[0] : null;      // one bill says it all on the row itself
           return (
             <li key={p.party} ref={hit ? ref : undefined}>
-              <button type="button" className={`ledger-row${hit ? " highlight" : ""}`} onClick={() => prefill(p.kind === "supplier" ? t.ask.supplier(p.party) : words.party(p.party))}>
+              <RowMenu open={hit} actions={actions(p, due)} head={<>
                 <span>{p.party}
                   <span className={`sub${p.days_overdue > 0 ? " low" : ""}`}>
-                    {one && <span className="sub-bill">{p.days_overdue > 0 ? one.invoice : t.records.bill(one.invoice, shortDay(one.due))} · </span>}
+                    {one ? <span className="sub-bill">{p.days_overdue > 0 ? one.invoice : t.records.bill(one.invoice, shortDay(one.due))} · </span>
+                      : p.open_invoices.length > 1 && <span className="sub-bill">{t.records.bills(p.open_invoices.length)} · </span>}
                     {due ? (p.days_overdue > 0 ? t.today.daysOverdue(p.days_overdue) : word) : t.records.settled}
                   </span>
                 </span>
-                <span className="fig"><Amount>{p.balance.display}</Amount></span>
-              </button>
+                <span className="fig"><Amount>{p.balance.display}</Amount></span></>}>
               {p.open_invoices.length > 1 && (
                 <div className="table-frame">
                   <table className="invoice-table">
@@ -147,6 +172,7 @@ function Parties({ r }: { r: Records }) {
                   </table>
                 </div>
               )}
+              </RowMenu>
             </li>
           );
         })}

@@ -42,7 +42,8 @@ function chartFrom(calls: ToolCall[]) {
 }
 
 /** Who to remind, from the follow-ups the answer itself looked up: each button only drafts a message. */
-function toRemind(calls: ToolCall[]): string[] {
+function toRemind(calls: ToolCall[], text: string): string[] {
+  const names = (rows: unknown[]) => everyone(rows).filter((n) => text.includes(n)).slice(0, 3);
   if (calls.some((c) => c.name === "draft_reminder")) return [];
   const f = calls.find((c) => c.name === "get_follow_ups")?.output.follow_ups;
   if (Array.isArray(f)) return names(f);
@@ -51,7 +52,7 @@ function toRemind(calls: ToolCall[]): string[] {
   const bills = b?.unpaid_sales_invoices ?? (b?.kind === "customer" ? b?.open_invoices : null);
   return Array.isArray(bills) ? names(bills.filter((x) => Number((x as { days_overdue?: number }).days_overdue) > 0)) : [];
 }
-const names = (rows: unknown[]) => [...new Set(rows.map((x) => (x as { party?: string }).party).filter((x): x is string => !!x))].slice(0, 3);
+const everyone = (rows: unknown[]) => [...new Set(rows.map((x) => (x as { party?: string }).party).filter((x): x is string => !!x))];
 /** "If they're new, say Add customer Ramesh": the exact words the answer asked for, as a button. */
 function toAdd(text: string, outcome?: string): { ask: string; name: string } | null {
   if (outcome !== "answered" || !/couldn't find|nahi mila/.test(text)) return null;
@@ -149,6 +150,9 @@ function Chat() {
   useEffect(() => {
     const more = savedBefore.current !== null && savedCount > savedBefore.current;
     savedBefore.current = ready ? savedCount : null;
+    // several items in one message: this one is saved, so the next one's slip comes up by itself
+    const last = messages.at(-1);
+    if (more && last?.role === "assistant" && last.pendingState === "saved" && last.then?.length) { void w.ask(last.then[0].say, "suggestion", last.then.slice(1)); return; }
     if (more && nearBottom.current) endRef.current?.scrollIntoView({ behavior: smooth(), block: "end" });
   }, [savedCount, ready]);
   useEffect(() => {  // opening Chat: start at the latest message, without animation
@@ -275,7 +279,7 @@ function Chat() {
                     <li key={i} className="msg msg-error" ref={isLast ? lastRef : undefined}>
                       <p><span className="sr-only">{t.chat.error}</span>{m.text}</p>
                       {m.retry && (
-                        <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => void w.ask(m.retry!)}>
+                        <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => void w.ask(m.retry!, undefined, m.then)}>
                           <RotateCw aria-hidden="true" />{t.chat.retry}
                         </button>
                       )}
@@ -284,7 +288,8 @@ function Chat() {
                 }
                 const chart = chartFrom(m.toolCalls);
                 const draft = m.toolCalls.find((c) => c.name === "draft_reminder" && typeof c.output.draft === "string");
-                const owing = toRemind(m.toolCalls), remind = isLast && !busy ? owing : [];
+                // "who owes me the most?" names one person: the buttons are for the people the answer names
+                const owing = toRemind(m.toolCalls, m.text), remind = isLast && !busy ? owing : [];
                 const missed = !!m.lost && !m.pending;           // say so, and offer lines to tap, not a list to retype
                 const needsStatement = missed && isLast && !statements.length && aboutCash(m.question ?? "");
                 const add = isLast && !busy && w.canSave ? toAdd(m.text, m.outcome) : null;
@@ -305,8 +310,19 @@ function Chat() {
                     {m.pending && (
                       <EntrySlip index={i} pending={m.pending} state={m.pendingState} note={m.slipNote} canSave={w.canSave} lang={lang}
                                  onConfirm={() => void w.confirm(i, m.pending!)} onAgain={m.againOf ? () => void w.confirm(i, m.pending!, m.againOf) : undefined}
-                                 onCancel={() => w.cancel(i)} after={afterSave(i)}
+                                 onCancel={() => w.cancel(i)} after={afterSave(i)} then={m.then}
+                                 taps={isLast && !busy ? m.taps : undefined} onTap={askLine}
                                  onChange={m.question ? () => { w.cancel(i); w.prefill(`${m.question} `); } : undefined} />
+                    )}
+                    {isLast && !busy && !m.pending && !!m.taps?.length && (
+                      <div className="next-steps" role="group" aria-label={t.chat.next}>
+                        {m.taps.map((x) => <button key={x.label} type="button" className="btn btn-secondary btn-sm" disabled={cannotAsk} onClick={() => askLine(x.say)}>{x.label}</button>)}
+                      </div>
+                    )}
+                    {isLast && !busy && w.canSave && !!m.then?.length && !["open", "saving", "duplicate"].includes(m.pendingState ?? "") && (
+                      <div className="next-steps" role="group" aria-label={t.chat.next}>
+                        <button type="button" className="btn btn-secondary btn-sm" disabled={cannotAsk} onClick={() => void w.ask(m.then![0].say, "suggestion", m.then!.slice(1))}>{t.chat.nextItem(m.then[0].label)}</button>
+                      </div>
                     )}
                     {(add || held) && (
                       <div className="next-steps" role="group" aria-label={t.chat.next}>

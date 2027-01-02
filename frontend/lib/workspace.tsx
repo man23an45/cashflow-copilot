@@ -17,7 +17,7 @@ import type { Undo } from "@/components/UndoToast";
 import {
   ApiError, BrokenReply, TooSlow, isBook, isSlip, booksSetup, chatHistory, clearChat, confirmEntry, health, me as fetchMe, overview as fetchOverview, parseStatement,
   removeShopStatements, removeOnLeaving, keepSlip, sampleBook, sampleStatement, saveStatement, type ImportPreview, sendMessage, setReplyLang, setSigned, signedHere, onSessionExpired, NetworkError, currentShop, shopBook,
-  type Book, type BookSetup, type Overview, type Pending, type Shop, type Statement, type ToolCall, type Turn,
+  type Book, type BookSetup, type Overview, type Pending, type Shop, type Statement, type Tap, type ToolCall, type Turn,
 } from "@/lib/api";
 import { accountsEnabled, getSupabase } from "@/lib/supabase";
 import { t } from "@/lib/strings/en";
@@ -28,8 +28,15 @@ export type Message =
   | { role: "assistant"; text: string; toolCalls: ToolCall[]; mode?: "free" | "ai" | "fallback";
       pending?: Pending | null; pendingState?: SlipState; savedId?: string; slipNote?: string; againOf?: string; question?: string;
       changed?: boolean;                                    // set aside by the owner's own correction: the next one builds on it
-      outcome?: string; lost?: boolean }
-  | { role: "error"; text: string; retry?: string };
+      outcome?: string; lost?: boolean;
+      taps?: Tap[];                                         // likely next words, as buttons
+      then?: Tap[] }                                        // the other items of the same message, still to be written
+  | { role: "error"; text: string; retry?: string; then?: Tap[] };
+
+const goodTaps = (x: unknown): Tap[] | undefined => {
+  const ok = Array.isArray(x) ? x.filter((t): t is Tap => typeof t?.label === "string" && typeof t?.say === "string") : [];
+  return ok.length ? ok : undefined;
+};
 
 export type Theme = "system" | "light" | "dark";
 /** Guest: records on this device (as before). Signed: the shop's book on the server. */
@@ -176,7 +183,7 @@ type Ctx = {
   overviewError: boolean;
   refreshOverview: () => void;
   lowCount: number;
-  ask: (q: string, via?: "typed" | "voice" | "suggestion") => Promise<void>;
+  ask: (q: string, via?: "typed" | "voice" | "suggestion", rest?: Tap[]) => Promise<void>;
   /** the composer's text came from the mic: the next ask is counted as spoken (pilot, #44) */
   markVoice: () => void;
   prefill: (q: string) => void;
@@ -400,7 +407,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       const pending = isSlip(m.pending) ? m.pending : null;
       const saved = pending ? b.book.log.find((e) => e.pending_id === pending.id) : undefined;
       return { role: "assistant", text: String(m.text ?? ""), toolCalls: goodCalls(m.toolCalls),
-               mode: m.mode as "free" | "ai" | "fallback", question: m.question as string | undefined, pending,
+               mode: m.mode as "free" | "ai" | "fallback", question: m.question as string | undefined, pending, taps: goodTaps(m.taps), then: goodTaps(m.then),
                pendingState: pending ? (saved ? "saved" : cancelled.has(pending.id) ? "cancelled" : "open") : undefined, savedId: saved?.id };
     }), b.book));
     setAccount({ ...base, shopId, role: b.role });
@@ -789,7 +796,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
   const viaRef = useRef<"typed" | "voice">("typed");
   const markVoice = useCallback(() => { viaRef.current = "voice"; }, []);
   const asking = useRef(false);                            // at once, before the screen has redrawn
-  const ask = useCallback(async (text: string, via?: "typed" | "voice" | "suggestion") => {
+  const ask = useCallback(async (text: string, via?: "typed" | "voice" | "suggestion", rest?: Tap[]) => {
     const q = text.trim();
     if (!q || busy || asking.current) return;
     asking.current = true;
@@ -818,6 +825,9 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       const res = await sendMessage(q, statements, history, book, how);
       if (mine !== chatNo.current) return;              // New chat was pressed meanwhile
       const said = res.said ?? q;                       // a card or Aadhaar number typed here is hidden at once, and never sent again
+      // several items in one message: the ones still to come follow the slip they came with, through a question or a correction
+      const was = messagesRef.current.findLast((x) => x.role === "assistant");
+      const then = rest ?? (res.then?.length ? res.then : was?.role === "assistant" && (res.replaces || (!was.pending && res.pending)) ? was.then : undefined);
       if (res.replaces) {                               // "no, make it 3": the old slip can't be confirmed as well
         const old = messagesRef.current.findLast((x) => x.role === "assistant" && x.pending && x.pendingState === "open");
         if (signedRef.current && old?.role === "assistant" && old.pending)
@@ -826,7 +836,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           return at < 0 ? m : m.map((x, i) => (i === at ? { ...x, pendingState: "cancelled", changed: true } as Message : x)); });
       }
       setMessages((m) => [...(said === q ? m : m.map((x) => (x.role === "user" && x.text === q ? { ...x, text: said } : x))), {
-        role: "assistant", text: res.reply, toolCalls: res.tool_calls, mode: res.mode, question: said, outcome: res.outcome, lost: res.lost,
+        role: "assistant", text: res.reply, toolCalls: res.tool_calls, mode: res.mode, question: res.asked ?? said, outcome: res.outcome, lost: res.lost,
+        taps: res.taps?.length ? res.taps : undefined, then: then?.length ? then : undefined,
         pending: res.pending ?? null, pendingState: res.pending ? "open" : undefined,
       }]);
       const first = plainText(res.reply).split("\n")[0].slice(0, 160);
@@ -835,7 +846,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       // the question stays in the conversation with Retry, so nothing typed is lost
       if (mine !== chatNo.current) return;
       const msg = `${ct.couldNotAnswer} ${e instanceof TooSlow || e instanceof BrokenReply ? ct.tryAgain : e instanceof NetworkError ? ct.offline : e instanceof ApiError ? e.message : ct.tryAgain}`;
-      setMessages((m) => [...m, { role: "error", text: msg, retry: q }]);
+      setMessages((m) => [...m, { role: "error", text: msg, retry: q, then: rest }]);
       setAnnounce(msg);
     } finally {
       if (mine === chatNo.current) { asking.current = false; setBusy(false); }

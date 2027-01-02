@@ -163,7 +163,9 @@ export async function sampleStatement(): Promise<{ name: string; text: string }>
   return request("/api/sample");
 }
 
-type ChatAnswer = { reply: string; tool_calls: ToolCall[]; provider: string; mode?: "free" | "ai" | "fallback"; outcome?: string; lost?: boolean; said?: string | null; replaces?: boolean;
+/** A likely next message, as a button: pressing it says `say` in the chat. */
+export type Tap = { label: string; say: string };
+type ChatAnswer = { reply: string; tool_calls: ToolCall[]; provider: string; mode?: "free" | "ai" | "fallback"; outcome?: string; lost?: boolean; said?: string | null; replaces?: boolean; taps?: Tap[]; then?: Tap[]; asked?: string | null;
   pending?: Pending | null };
 
 export async function sendMessage(

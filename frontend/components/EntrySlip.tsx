@@ -8,7 +8,7 @@
 import { Check, Loader2 } from "lucide-react";
 import { useEffect, useRef } from "react";
 
-import type { Pending } from "@/lib/api";
+import type { Pending, Tap } from "@/lib/api";
 import { t as en } from "@/lib/strings/en";
 import { chatText, type ReplyLang } from "@/lib/strings/hi";
 
@@ -45,11 +45,13 @@ function moneyParts(value: string): { big: string; small: string } | null {
   return plain ? { big: plain[1], small: [plain[2], plain[3]].filter(Boolean).join(" · ") } : null;
 }
 
-export function EntrySlip({ pending, state = "open", note, onConfirm, onAgain, onCancel, onChange, after, index, canSave = true, lang }: {
+export function EntrySlip({ pending, state = "open", note, onConfirm, onAgain, onCancel, onChange, after, taps, onTap, then, index, canSave = true, lang }: {
   pending: Pending; state?: SlipState; note?: string; index: number; canSave?: boolean; lang?: ReplyLang;
   onConfirm: () => void; onAgain?: () => void; onCancel: () => void;
   onChange?: () => void;                              // put the owner's own words back in the box instead of saving this
   after?: { label: string; onClick: () => void };     // the way back once it is saved
+  taps?: Tap[]; onTap?: (say: string) => void;        // the usual change to this slip, one press each
+  then?: Tap[];                                       // the other items of the same message, after this one
 }) {
   const id = `slip-${index}`;
   // the pressed button goes away: keep the keyboard and the screen reader on this slip
@@ -70,7 +72,8 @@ export function EntrySlip({ pending, state = "open", note, onConfirm, onAgain, o
   const moneyAt = table.findIndex((r) => moneyParts(r.value));      // the first money line is what the entry is worth
   // cancelling an entry: "Cancel" alone could mean either thing, so both buttons say what happens to the entry
   const undoing = pending.action === "correction";
-  const noPrice = pending.action === "sell_goods" && !!pending.data?.party && moneyAt < 0;
+  const noPrice = pending.action === "sell_goods" && moneyAt < 0;
+  const tapLabel = noPrice ? t.slip.lastPrice(taps?.[0]?.say.match(/₹[\d.,]*\d/)?.[0] ?? "") : pending.action === "sell_goods" ? t.slip.paidNow : t.slip.howPaid;
   const status = undoing && state === "cancelled" ? t.slip.kept : state === "duplicate" && onAgain ? t.slip.status.open : t.slip.status[state];
 
   return (
@@ -95,9 +98,17 @@ export function EntrySlip({ pending, state = "open", note, onConfirm, onAgain, o
       ))}
 
       {noPrice && (state === "open" || state === "duplicate") && (
-        <p className="slip-warn">{t.slip.noPrice}{state === "open" && canSave && onChange && <>{" "}
+        <p className="slip-warn">{pending.data?.party ? t.slip.noPrice : t.slip.noPriceWalkIn}{state === "open" && canSave && onChange && !taps?.length && <>{" "}
           <button type="button" className="btn-link slip-link" onClick={onChange}>{t.slip.addPrice}</button></>}</p>
       )}
+
+      {state === "open" && canSave && !!taps?.length && onTap && (
+        <div className="slip-taps" role="group" aria-label={tapLabel}>
+          <span className="meta" aria-hidden="true">{tapLabel}</span>
+          {taps.map((x) => <button key={x.label} type="button" className="btn btn-secondary btn-sm" onClick={() => onTap(x.say)}>{x.label}</button>)}
+        </div>
+      )}
+      {(state === "open" || state === "saving") && !!then?.length && <p className="slip-note meta">{t.slip.thenItems(then.map((x) => x.label).join(", "))}</p>}
 
       {state === "open" && !canSave && <p className="slip-note status-warning">{t.account.readOnly}</p>}
       {(state === "open" || state === "saving") && canSave && (

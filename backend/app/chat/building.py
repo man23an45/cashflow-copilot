@@ -20,8 +20,46 @@ _HAS_PRICE = re.compile(rf"(?:\b(?:at|@|for)\s*|@\s*){_FIG}(?:\s*(?:each|per\s+\
 _HAS_COUNT = re.compile(rf"(?<![\w.₹])(\d+(?:\.\d+)?)(?=\s*(?:{reading.UNIT}|bori|peti|katta|dabba|kilo)\b)", I)
 
 
+_HOW = r"(?:by\s+|in\s+|on\s+|via\s+)?(?:cash|upi|gpay|phonepe|paytm|card|cheque|nakad)(?:\s+(?:se|me|mein|pe))?"
+PAID_HOW = re.compile(rf"(?:(?:s?he|they|customer|usne|unhone)\s+)?(?:has\s+|have\s+)?(?:(?:already\s+)?paid|gave|payment|(?:paise?|paisa)\s+(?:mile|mila|diye|aaye)?|it\s+was|it'?s|())?\s*(?:me\s+|me\s+in\s+)?({_HOW})(?:\s+(?:paid|payment|mila|mile|diy[ae]|di|aaya|kiya|received|(?:de|kar)\s+diy[ae]))?\s*[.!]*", I)
+
+
 def piece(said: str, before: str, bot: str, book) -> str | None:
     """The earlier sentence with this piece in it, or None when it isn't a piece."""
+    if book is not None and before and (named := _which_item(said, before, bot, book)):
+        return named
+    if book is None or not before or "\n" in before + said:
+        return _piece(said, before, bot, book)
+    from app.chat.names import Shield
+    shield = Shield(book, f"{before}\n{said}")              # "make it 3" must never touch the 400 of "Curd 400 g"
+    if not shield.names:
+        return _piece(said, before, bot, book)
+    a, b = shield.text.split("\n")
+    for word, name in shield.names.items():
+        bot = re.sub(rf"(?<!\w){re.escape(name)}(?!\w)", word, bot, flags=I)
+    built = _piece(b, a, bot, shield.book)
+    return shield.open(built) if built else None
+
+
+def _which_item(said: str, before: str, bot: str, book) -> str | None:
+    """"Which item do you mean: Milk 500 ml or Milk 1 L?" answered with the name, or just "500 ml" or "1 litre"."""
+    from app.chat.names import Shield
+    from app.ledger import book as L
+    m = re.search(r"(?:Which\s+item\s+do\s+you\s+mean|matlab\s+kis\s+item\s+se\s+hai):\s*(.+?)\?", bot, I)
+    if not m or len(said.split()) > 7:
+        return None
+    options = [o for o in re.split(r"\s+(?:or|ya)\s+|,\s*", m[1]) if any(o == i.name for i in book.items)]
+    words = lambda s: set(re.findall(r"\d+(?:\.\d+)?|[a-z]+", re.sub(r"\blit(?:re|er)s?\b|\bltrs?\b", "l", s.lower()).replace("grams", "g").replace("gram", "g")))  # noqa: E731
+    spoken = words(said) - {"the", "one", "wala", "wali", "wale", "it", "was", "is", "ka", "ki", "ke", "pack", "packet", "packets", "no", "i", "mean", "matlab", "hai", "ji"}
+    fits = [o for o in options if spoken and spoken <= words(o)]
+    spots = [(a, b) for a, b, group in L.item_mentions(Shield(book, "").book, before) if len(group) > 1 and {i.name for i in group} >= set(options)]
+    if len(fits) != 1 or len(spots) != 1:
+        return None
+    a, b = spots[0]
+    return before[:a] + fits[0] + before[b:]
+
+
+def _piece(said: str, before: str, bot: str, book) -> str | None:
     from app.chat.hinglish import transliterate
     from app.ledger import book as L
     if book is None or not before or "?" in said or len(said.split()) > 8 or not _ENTRY.search(before) or "?" in before:
@@ -58,7 +96,8 @@ def _count_in(old: str, book):
     from app.ledger import book as L
     if (q := _HAS_COUNT.search(old)):
         return q
-    for a, _, _ in L.item_mentions(book, old):
+    from app.chat.names import Shield
+    for a, _, _ in L.item_mentions(Shield(book, "").book, old):      # "2 curd" when the book calls it Curd 400 g
         if (q := re.search(r"(?<![\w.₹])(\d+(?:\.\d+)?)(?=\s*$)", old[:a])):
             return q
     if re.search(r"\beach\b|@|\bat\b|\bper\b", old, I):     # "Sold 3 curd to Meena at 35 each": the book calls it Curd 400 g
@@ -82,6 +121,14 @@ def _fit(old: str, core: str, led: bool, slip: bool, bot: str, before: str, book
     day, rest = reading.find_date(core)
     if day and not re.sub(rf"{_DAY}|[\W_]|\b(?:on|ko|ki|ka|baat|it|was|hai|delivered|sold|paid|gave|received|the|diy[ae]|di|th[aei])\b", "", rest, flags=I):
         return f"{re.sub(_DAY, ' ', old, flags=I).strip(' .')} on {day:%d %b %Y}"
+    if (m := PAID_HOW.fullmatch(core)) and not m[1]:
+        core = m[2]
+    # a price and how it was paid, together: "at 36 each cash"
+    if (m := re.fullmatch(r"(.*\d.*?)[\s,]+((?:by\s+|in\s+)?(?:cash|upi|gpay|phonepe|paytm|card))", core, I)) and _PRICE.match(m[1]) and _count_in(old, book):
+        priced = _fit(old, m[1], led, slip, bot, before, book)
+        return _fit(priced, m[2], led, slip, bot, before, book) if priced else None
+    if slip and re.fullmatch(r"(?:it'?s\s+|put\s+it\s+)?(?:on\s+)?(?:credit|udha+r)(?:\s+(?:pe|par|me|mein))?", core, I) and re.search(r"\bsold\b|\bbech|\bdiy[ae]\b", old, I):
+        return re.sub(r"\s*\b(?:by\s+|in\s+|on\s+|via\s+)?(?:cash|upi|gpay|phonepe|paytm|card)\b(?:\s+(?:se|me|mein|pe)\b)?", "", old, flags=I) + " on credit"
     if (m := re.fullmatch(r"(?:by\s+|in\s+|on\s+|via\s+)?(cash|upi|gpay|phonepe|paytm|card|cheque|nakad)(?:\s+(?:se|me|mein|pe))?", core, I)):
         cut = re.sub(r"\s*\b(?:by\s+|in\s+|on\s+|via\s+)?(?:cash|upi|gpay|phonepe|paytm|card|cheque|nakad)\b(?:\s+(?:se|me|mein|pe)\b)?", "", old, flags=I)
         return f"{cut.rstrip(' .')} {'by ' + m[1] if m[1].lower() != 'cash' or 'sold' not in cut.lower() else m[1]}"
@@ -101,7 +148,7 @@ def _fit(old: str, core: str, led: bool, slip: bool, bot: str, before: str, book
             if (p := _HAS_PRICE.search(old)):
                 if not led and new == m[1]:
                     return None                             # a bare "500" after a priced slip could mean anything
-                return f"{old[:p.start()].rstrip()} at ₹{m[1]} each{old[p.end():]}"
+                return f"{old[:p.start()].rstrip()} at ₹{m[1]} each {old[p.end():].lstrip()}".rstrip()
             return f"{old.rstrip(' .')} {new}"
         if not goods and not m[2]:
             if not nums:

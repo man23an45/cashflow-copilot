@@ -1,4 +1,5 @@
 """What the AI writes is checked before the owner reads it (app/chat/aftercare.py)."""
+import sys
 import time
 
 import pytest
@@ -7,6 +8,18 @@ from fastapi.testclient import TestClient
 from app.api.main import create_app
 from app.chat import aftercare
 from app.chat.agent import Provider, Reply, system_prompt
+
+@pytest.fixture(autouse=True)
+def _the_day_the_replies_were_kept(monkeypatch):
+    """The kept AI replies say "37 days late": true on 1 January 2027, and wrong the day after."""
+    from datetime import date
+    import app.clock
+    real = app.clock.today
+    for m in list(sys.modules.values()):
+        for name, value in list(vars(m).items()) if getattr(m, "__name__", "").startswith("app.") else ():
+            if value is real:
+                monkeypatch.setattr(m, name, lambda: date(2027, 1, 1))
+
 
 
 def ask(message, text="", slip=None, wait=0.0, history=None, fail=None):

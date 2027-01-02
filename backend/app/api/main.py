@@ -162,6 +162,9 @@ class ChatOut(BaseModel):
     guard: str | None = None   # which safety rule answered (app/chat/safety.py)
     said: str | None = None    # the message with private numbers hidden, to show and keep instead of what was typed
     lost: bool = False         # true only when all we could say was the general help; a question back to the owner is not that
+    taps: list[dict[str, str]] = []    # likely next words, as buttons {label, say}; a button only says something in the chat
+    then: list[dict[str, str]] = []    # the other items of the same message, one entry each, for after this slip
+    asked: str | None = None           # the part of the message this slip is for, when the message named several items
 
 
 class FeedbackIn(BaseModel):
@@ -310,7 +313,7 @@ def _open_slip_note(body: ChatIn, out: "ChatOut") -> str | None:
         return f"That entry is already saved. To change it, say **Cancel {saved[1]}**, then tell me the right one."
     if not re.search(r"Nothing is saved until you press Confirm|Jab tak aap Confirm nahi dabayenge", last) or _ASKING.search(body.message):
         return None
-    if re.search(r"\*\*(?:Cancel|Confirm)\*\*|That's a question|Which one do you mean|already|[Oo]utside what I can", out.reply) or out.reply.startswith(("You're welcome", "Namaste")):
+    if re.search(r"\*\*(?:Cancel|Confirm)\*\*|That's a question|Which one do you mean|already|[Oo]utside what I can|How much did you get for|which customer bought it|Who took it on credit", out.reply) or out.reply.startswith(("You're welcome", "Namaste")):
         return None
     said = transliterate(body.message)
     if _ENTRY.search(said) and re.search(r"\d", said) and not _LEAD.match(said):
@@ -883,8 +886,9 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
                 book_store.add_chat(cur, body.business_id, [
                     {"role": "user", "text": out.said or safety.mask(body.message)},
                     {"role": "assistant", "text": out.reply, "toolCalls": out.tool_calls, "mode": out.mode,
-                     "question": out.said or safety.mask(body.message),
-                     "pending": out.pending.model_dump(mode="json") if out.pending else None},
+                     "question": out.asked or out.said or safety.mask(body.message),
+                     "pending": out.pending.model_dump(mode="json") if out.pending else None,
+                     **({"taps": out.taps} if out.taps else {}), **({"then": out.then} if out.then else {})},
                 ])
         except Exception as exc:      # syncing the chat must never lose the answer
             print(f"chat sync failed: {type(exc).__name__}")
@@ -933,7 +937,29 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
             hidden = safety.mask(body.message)
             return ChatOut(reply=stop.reply, tool_calls=[], provider="rules", mode="free", outcome="out_of_scope", guard=stop.kind,
                            said=hidden if hidden != body.message else None)
+        # "sold 2 curd and 1 bread to Farida": one entry for each item, the first now and the rest after it
+        from app.chat import basket
+        from app.chat.taps import SOLD_OR_GOT, bare_goods, taps
+        typed = body.message
+        earlier = basket.one_at_a_time([t.model_dump() for t in body.history], store.book)
+        parts = basket.split(typed, store.book)
+        before = next((h["content"] for h in reversed(earlier) if h["role"] == "user"), "")
+        bot = next((h["content"] for h in reversed(earlier) if h["role"] == "assistant"), "")
+        added = None if parts else basket.more(typed, before, bot, store.book)
+        body = body.model_copy(update={"message": parts[0]["say"] if parts else added or typed,
+                                       "history": [type(body.history[0])(**h) for h in earlier] if body.history else []})
+        out = _one_answer(body, store, fresh=bool(parts or added))
+        if out.outcome == "not_understood" and bare_goods(typed, store.book) and "Confirm" not in bot:
+            out = ChatOut(reply=SOLD_OR_GOT, tool_calls=[], provider="rules", mode="free", outcome="chat")
+        if (parts or added) and out.guard is None:
+            out.asked, out.then = body.message, (parts or [])[1:]
+        out.taps = taps(out, store.book, typed, body.lang)
+        return out
+
+    def _one_answer(body: ChatIn, store: TransactionStore, fresh: bool) -> ChatOut:
         out = _usual_answer(body, store)
+        if fresh and out.pending is not None:
+            return out                                       # a new entry of its own: it never takes an open slip's place
         if out.pending is not None:
             from app.chat.phrases import corrects_open_slip
             out.replaces = corrects_open_slip([*(t.model_dump() for t in body.history[-MAX_HISTORY:]), {"role": "user", "content": body.message}], store.book)

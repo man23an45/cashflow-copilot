@@ -1464,3 +1464,17 @@ a.ledger-row:active, button.ledger-row:active, .entry > summary:active { backgro
 /* an empty list draws no lines */
 .ledger:not(:has(> li)) { display: none; }
 a.chip { display: flex; align-items: center; color: var(--color-text); text-decoration: none; }
+
+/* ---- names while typing, the usual change to a slip, and what to do with a row ---- */
+.name-hints { display: flex; gap: var(--space-2); overflow-x: auto; scrollbar-width: none; padding: 2px 2px var(--space-2); }
+.name-hints::-webkit-scrollbar { display: none; }
+.name-hints .btn { flex: none; white-space: nowrap; background: var(--color-surface); }
+.slip-taps { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-top: var(--space-3); }
+.slip-taps > .meta { flex-basis: 100%; }
+.entry-more .next-steps { margin-top: 0; }
+.entry-more .table-frame { width: 100%; }
+.order-list .meta { margin: 0; } .order-list .next-steps { margin-top: 0; }
+.entry-more .invoice-table { padding-right: 0; } .entry-more .table-frame { padding-right: 28px; }
+/* on Today the names go under the box, so it doesn't move while it is typed in */
+.today-composer .composer-inner { display: flex; flex-direction: column; }
+.today-composer .name-hints { order: 1; padding: var(--space-2) 2px 2px; }
