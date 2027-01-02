@@ -748,3 +748,46 @@ def test_a_removal_finished_later_keeps_what_came_after(dburl):
         assert [m["text"] for m in book_store.chat_history(cur, shop)] == ["new"]
         assert [s["name"] for s in book_store.load_statements(cur, shop)] == ["new.csv"]
         c.rollback()
+
+
+def _slip(client, h, shop, text="Record 3 bags of Sugar received from Shree Sugar Co."):
+    return client.post("/api/chat", json={"message": text, "business_id": shop}, headers=h).json()["pending"]
+
+
+def _history(client, h, shop):
+    return client.get(f"/api/chat/history?business_id={shop}", headers=h).json()["messages"]
+
+
+def test_a_cancelled_slip_is_closed_on_every_device(client, world, dburl):
+    h, shop = _h(world["a"]), world["shop_a"]
+    pending = _slip(client, h, shop)
+    before = _count(dburl, "select count(*) from entries where business_id = %s", shop)
+    for _ in range(2):                                     # a second cancel changes nothing
+        r = client.post("/api/chat/slip/cancel", json={"business_id": shop, "slip": pending["id"]}, headers=h)
+        assert r.json() == {"cancelled": True, "saved": None}
+    last = _history(client, h, shop)[-1]
+    assert last["pending"]["id"] == pending["id"] and last["cancelled"] is True and last["changed"] is False
+    assert all("slipCancelled" not in m for m in _history(client, h, shop))
+    assert _count(dburl, "select count(*) from chat_messages where body->>'slipCancelled' = %s", pending["id"]) == 1
+    # a page still open elsewhere can't save it
+    for lang, words in (("en", "cancelled on another device"), ("hinglish", "doosre device par cancel")):
+        r = client.post("/api/ledger/confirm", json={"business_id": shop, "pending": pending, "lang": lang}, headers=h)
+        assert r.status_code == 409 and words in r.json()["detail"]
+    assert _count(dburl, "select count(*) from entries where business_id = %s", shop) == before
+
+
+def test_cancelling_a_slip_already_saved_elsewhere_says_so(client, world):
+    h, shop = _h(world["a"]), world["shop_a"]
+    pending = _slip(client, h, shop, "Record 4 bags of Sugar received from Shree Sugar Co.")
+    saved = client.post("/api/ledger/confirm", json={"business_id": shop, "pending": pending}, headers=h).json()["entry"]["id"]
+    assert client.post("/api/chat/slip/cancel", json={"business_id": shop, "slip": pending["id"]}, headers=h).json() == {"cancelled": False, "saved": saved}
+    assert "cancelled" not in _history(client, h, shop)[-1]
+
+
+def test_only_your_own_slips_and_your_own_shop(client, world):
+    shop = world["shop_a"]
+    pending = _slip(client, _h(world["a"]), shop, "Record 5 bags of Sugar received from Shree Sugar Co.")
+    client.post("/api/chat/slip/cancel", json={"business_id": shop, "slip": pending["id"]}, headers=_h(world["c"]))       # the accountant
+    assert "cancelled" not in _history(client, _h(world["a"]), shop)[-1]
+    assert client.post("/api/chat/slip/cancel", json={"business_id": shop, "slip": pending["id"]}, headers=_h(world["b"])).status_code in (403, 404)
+    assert client.post("/api/chat/slip/cancel", json={"business_id": shop, "slip": pending["id"]}).status_code == 401

@@ -150,6 +150,11 @@ class SlipIn(BusinessIn):
     pending: ledger.Pending
 
 
+class SlipCancelIn(BusinessIn):
+    slip: str = Field(min_length=1, max_length=64)
+    changed: bool = False                    # a correction took its place
+
+
 class ChatOut(BaseModel):
     because: str | None = None               # why the AI's answer wasn't used, for whoever looks after the app
     reply: str
@@ -324,6 +329,7 @@ def _open_slip_note(body: ChatIn, out: "ChatOut") -> str | None:
 
 
 MOST_LINES = 25
+CANCELLED_ELSEWHERE = "This slip was cancelled on another device. Nothing was saved."
 
 
 def _short_list(reply: str) -> str:
@@ -514,6 +520,8 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
             with db.as_user(user.id, user.email) as cur:
                 _member(cur, body.business_id, write=True)
                 book_store.lock(cur, body.business_id)          # one confirm at a time per shop
+                if book_store.cancelled_slips(cur, body.business_id, [body.pending.id]):
+                    raise HTTPException(409, CANCELLED_ELSEWHERE)
                 old = book_store.load_book(cur, body.business_id)
                 new_book, entry = ledger.commit(old, body.pending, again=body.again)
                 book_store.append_commit(cur, body.business_id, old, new_book, entry)
@@ -830,6 +838,17 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
             book_store.add_chat(cur, body.business_id, [{"role": "assistant", "text": body.text, "toolCalls": [],
                                                          "mode": "free", "pending": body.pending.model_dump(mode="json")}])
         return {"kept": True}
+
+    @api.post("/chat/slip/cancel")
+    def chat_slip_cancel(body: SlipCancelIn, request: Request) -> dict[str, Any]:
+        """A slip cancelled on one device is cancelled on the others too. The book isn't touched."""
+        from app.storage import book_store, db
+        user = _need_user(request)
+        with db.as_user(user.id, user.email) as cur:
+            _member(cur, body.business_id)
+            book_store.lock(cur, body.business_id)           # never at the same moment as its Confirm
+            saved = book_store.cancel_slip(cur, body.business_id, body.slip, body.changed)
+        return {"cancelled": saved is None, "saved": saved}
 
     @api.post("/statements/parse")
     async def parse(file: UploadFile = File(...)) -> dict[str, Any]:

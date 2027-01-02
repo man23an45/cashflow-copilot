@@ -326,6 +326,7 @@ export const en = {
     againYes: "Yes, save it again",
     againNo: "No, don't save",
     saving: "Saving to your book…",
+    savedElsewhere: (id: string) => `This slip was already saved on another device as ${id}. To undo it, say “Cancel ${id}”.`,
     change: "Change it", addPrice: "Add the price",
     paidNow: "Paid already?", lastPrice: (x: string) => `At ${x} each, as last time?`, howPaid: "How was it paid?",
     thenItems: (x: string) => `Then: ${x}. Its slip comes up after this one.`,

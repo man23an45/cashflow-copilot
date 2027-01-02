@@ -206,8 +206,33 @@ def append_commit(cur: psycopg.Cursor, business_id: str, old: ledger.Book, new: 
 
 def chat_history(cur: psycopg.Cursor, business_id: str, limit: int = 40) -> list[dict[str, Any]]:
     cur.execute("""select role, body from public.chat_messages where business_id = %s and user_id = auth.uid()
-                   order by id desc limit %s""", (business_id, limit))
-    return [{"role": r["role"], **r["body"]} for r in reversed(cur.fetchall())]
+                   and not body ? 'slipCancelled' order by id desc limit %s""", (business_id, limit))
+    rows = [{"role": r["role"], **r["body"]} for r in reversed(cur.fetchall())]
+    slips = [m["pending"]["id"] for m in rows if isinstance(m.get("pending"), dict) and m["pending"].get("id")]
+    gone = cancelled_slips(cur, business_id, slips) if slips else {}
+    for m in rows:
+        slip = m["pending"].get("id") if isinstance(m.get("pending"), dict) else None
+        if slip in gone:
+            m["cancelled"], m["changed"] = True, gone[slip]
+    return rows
+
+
+def cancelled_slips(cur: psycopg.Cursor, business_id: str, slips: list[str]) -> dict[str, bool]:
+    """Which of these slips this person cancelled, on any device, and whether a correction took the slip's place.
+    The chat is only added to, so a cancel is a small note of its own beside the messages."""
+    cur.execute("""select body from public.chat_messages where business_id = %s and user_id = auth.uid()
+                   and body ? 'slipCancelled' and body->>'slipCancelled' = any(%s) order by id""", (business_id, slips))
+    return {r["body"]["slipCancelled"]: bool(r["body"].get("changed")) for r in cur.fetchall()}
+
+
+def cancel_slip(cur: psycopg.Cursor, business_id: str, slip: str, changed: bool = False) -> str | None:
+    """Keep that a slip was cancelled. If it was already saved (on another device), nothing changes and its entry is returned."""
+    cur.execute("select id from public.entries where business_id = %s and pending_id = %s", (business_id, slip))
+    if (saved := cur.fetchone()):
+        return saved["id"]
+    if slip not in cancelled_slips(cur, business_id, [slip]):
+        add_chat(cur, business_id, [{"role": "assistant", "slipCancelled": slip, "changed": changed}])
+    return None
 
 
 def add_chat(cur: psycopg.Cursor, business_id: str, messages: list[dict[str, Any]]) -> None:

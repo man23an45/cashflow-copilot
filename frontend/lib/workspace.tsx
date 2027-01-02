@@ -16,7 +16,7 @@ import type { SlipState } from "@/components/EntrySlip";
 import type { Undo } from "@/components/UndoToast";
 import {
   ApiError, BrokenReply, TooSlow, isBook, isSlip, booksSetup, chatHistory, clearChat, confirmEntry, health, me as fetchMe, overview as fetchOverview, parseStatement,
-  removeShopStatements, removeOnLeaving, keepSlip, sampleBook, sampleStatement, saveStatement, type ImportPreview, sendMessage, setReplyLang, setSigned, signedHere, onSessionExpired, NetworkError, currentShop, shopBook,
+  removeShopStatements, removeOnLeaving, keepSlip, cancelSlip, sampleBook, sampleStatement, saveStatement, type ImportPreview, sendMessage, setReplyLang, setSigned, signedHere, onSessionExpired, NetworkError, currentShop, shopBook,
   type Book, type BookSetup, type Overview, type Pending, type Shop, type Statement, type Tap, type ToolCall, type Turn,
 } from "@/lib/api";
 import { accountsEnabled, getSupabase } from "@/lib/supabase";
@@ -156,6 +156,8 @@ export const OFFLINE_NOTICE = "Can't reach the server right now.";
 /** "You saved the same thing a few minutes ago": told by the server's field, whatever language its words are in. */
 const isRepeat = (e: unknown): e is ApiError => e instanceof ApiError && e.status === 409
   && (!!e.duplicateOf || /already saved|duplicate|pehle hi save|jaisi/i.test(e.message));
+/** The server refused because this slip was cancelled on another of the owner's devices. */
+const goneElsewhere = (e: unknown) => e instanceof ApiError && e.status === 409 && /slip was cancelled|parchi .*cancel/i.test(e.message);
 const passing = (e: unknown) => e instanceof ApiError && (e.status >= 500 || [401, 408, 425, 429].includes(e.status));
 
 type Ctx = {
@@ -408,8 +410,14 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       const saved = pending ? b.book.log.find((e) => e.pending_id === pending.id) : undefined;
       return { role: "assistant", text: String(m.text ?? ""), toolCalls: goodCalls(m.toolCalls),
                mode: m.mode as "free" | "ai" | "fallback", question: m.question as string | undefined, pending, taps: goodTaps(m.taps), then: goodTaps(m.then),
-               pendingState: pending ? (saved ? "saved" : cancelled.has(pending.id) ? "cancelled" : "open") : undefined, savedId: saved?.id };
+               pendingState: pending ? (saved ? "saved" : m.cancelled === true || cancelled.has(pending.id) ? "cancelled" : "open") : undefined, savedId: saved?.id,
+               changed: m.changed === true || undefined };
     }), b.book));
+    // cancelled on this device while there was no signal, or before cancels were shared: tell the server now
+    for (const m of h.messages) {
+      if (isSlip(m.pending) && !m.cancelled && cancelled.has(m.pending.id) && !b.book.log.some((e) => e.pending_id === (m.pending as Pending).id))
+        void cancelSlip(m.pending.id).catch(() => undefined);
+    }
     setAccount({ ...base, shopId, role: b.role });
     setReady(true);
   }, [clearScreen]);
@@ -677,6 +685,37 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     return true;
   }, [setSlipById, settings.replyLang]);
 
+  /** Signed in: a cancel is kept with the shop as well as on this device. If another device had already saved the slip, say so. */
+  const shareCancel = useCallback((slip: string, changed = false) => {
+    write(CANCELLED_KEY, [...list<string>(read<unknown>(CANCELLED_KEY, [])), slip].slice(-200));
+    void cancelSlip(slip, changed).then(async (r) => {
+      if (!r.saved || !shopRef.current) return;
+      write(CANCELLED_KEY, list<string>(read<unknown>(CANCELLED_KEY, [])).filter((x) => x !== slip));
+      const now = (await shopBook(shopRef.current)).book;
+      bookRef.current = now;
+      setBook(now);
+      setSlipById(slip, "saved", { savedId: r.saved });
+      const said = chatText(settings.replyLang).slip.savedElsewhere(r.saved);
+      setNotice(said); setAnnounce(said);
+    }).catch(() => undefined);                       // no signal: this device remembers it, and tells the server when the shop next opens
+  }, [setSlipById, settings.replyLang]);
+
+  // back to this screen: slips cancelled meanwhile on another device are closed here too
+  useEffect(() => {
+    const back = () => {
+      if (document.visibilityState !== "visible" || !signedRef.current || !quiet.current) return;
+      if (!messagesRef.current.some((m) => m.role === "assistant" && m.pending && m.pendingState === "open")) return;
+      const shop = shopRef.current;
+      void chatHistory().then((h) => {
+        if (shopRef.current !== shop) return;
+        const gone = new Set(h.messages.filter((m) => m.cancelled === true && isSlip(m.pending)).map((m) => (m.pending as Pending).id));
+        if (gone.size) setMessages((ms) => ms.map((m) => (m.role === "assistant" && m.pending && m.pendingState === "open" && gone.has(m.pending.id) ? { ...m, pendingState: "cancelled" } : m)));
+      }).catch(() => undefined);
+    };
+    document.addEventListener("visibilitychange", back);
+    return () => document.removeEventListener("visibilitychange", back);
+  }, []);
+
   const flushOutbox = useCallback(async () => {
     if (flushing.current) return;
     const shop = currentShop();
@@ -698,6 +737,12 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
           if (e instanceof NetworkError || passing(e)) break;         // still no signal, or the server is busy: keep it, try later
           const msg = (e as Error).message;
           if (await alreadyKept(e, next.pending)) continue;
+          if (goneElsewhere(e)) {
+            setSlipById(next.pending.id, "cancelled", { slipNote: msg });
+            setAnnounce(msg);
+            keepOutbox(outbox().filter((x) => x.pending.id !== next.pending.id));
+            continue;
+          }
           const dup = isRepeat(e);
           setSlipById(next.pending.id, dup ? "duplicate" : "failed", { slipNote: msg, againOf: dup ? (e as ApiError).duplicateOf : undefined });
           setAnnounce(msg);
@@ -747,6 +792,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         return;
       }
       if (await alreadyKept(e, pending)) return;
+      if (goneElsewhere(e)) { setSlipById(pending.id, "cancelled", { slipNote: msg }); setAnnounce(msg); return; }
       if (isRepeat(e)) {
         setSlipById(pending.id, "duplicate", { slipNote: msg, againOf: e.duplicateOf });
         setAnnounce(msg);
@@ -771,8 +817,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     const words = chatText(settings.replyLang);
     if (signedRef.current) {
       const m = messagesRef.current[index];
-      if (m?.role === "assistant" && m.pending)
-        write(CANCELLED_KEY, [...list<string>(read<unknown>(CANCELLED_KEY, [])), m.pending.id].slice(-200));
+      if (m?.role === "assistant" && m.pending) shareCancel(m.pending.id);
     }
     setAnnounce(was?.role === "assistant" && was.pending?.action === "correction" ? words.slip.keptNote : words.chat.cancelled);
   }, [setSlip, settings.replyLang]);
@@ -830,8 +875,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       const then = rest ?? (res.then?.length ? res.then : was?.role === "assistant" && (res.replaces || (!was.pending && res.pending)) ? was.then : undefined);
       if (res.replaces) {                               // "no, make it 3": the old slip can't be confirmed as well
         const old = messagesRef.current.findLast((x) => x.role === "assistant" && x.pending && x.pendingState === "open");
-        if (signedRef.current && old?.role === "assistant" && old.pending)
-          write(CANCELLED_KEY, [...list<string>(read<unknown>(CANCELLED_KEY, [])), old.pending.id].slice(-200));
+        if (signedRef.current && old?.role === "assistant" && old.pending) shareCancel(old.pending.id, true);
         setMessages((m) => { const at = m.findLastIndex((x) => x.role === "assistant" && x.pending && x.pendingState === "open");
           return at < 0 ? m : m.map((x, i) => (i === at ? { ...x, pendingState: "cancelled", changed: true } as Message : x)); });
       }

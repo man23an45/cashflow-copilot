@@ -407,6 +407,12 @@ export function keepSlip(text: string, pending: Pending): Promise<{ kept: boolea
                                      body: JSON.stringify({ business_id: signed?.businessId, text, pending }) });
 }
 
+/** Keep a cancel with the shop, so the slip is closed on the owner's other devices too. */
+export function cancelSlip(slip: string, changed = false): Promise<{ cancelled: boolean; saved: string | null }> {
+  return request("/api/chat/slip/cancel", { method: "POST", headers: { "Content-Type": "application/json" },
+                                            body: JSON.stringify({ business_id: signed?.businessId, slip, changed }) });
+}
+
 export function chatHistory(): Promise<{ messages: Record<string, unknown>[] }> {
   return request(`/api/chat/history?business_id=${encodeURIComponent(signed?.businessId ?? "")}`);
 }

@@ -131,7 +131,7 @@ export function EntrySlip({ pending, state = "open", note, onConfirm, onAgain, o
           {after && canSave && <button type="button" className="btn-link slip-link" onClick={after.onClick}>{after.label}</button>}
         </div>
       )}
-      {state === "cancelled" && <p className="slip-note meta">{undoing ? t.slip.keptNote : t.slip.cancelledNote}</p>}
+      {state === "cancelled" && <p className="slip-note meta">{note ?? (undoing ? t.slip.keptNote : t.slip.cancelledNote)}</p>}
       {state === "duplicate" && <p className="slip-note status-warning">{note}</p>}
       {/* The same entry twice in a few minutes: it can be right, so ask once more. "No" sits where Confirm was,
           so a hurried double tap never saves the second one. */}

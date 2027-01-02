@@ -79,6 +79,7 @@ export const hi = {
     againYes: "Haan, phir se save",
     againNo: "Nahi, rehne dijiye",
     saving: "Aapke khaate mein save ho raha hai…",
+    savedElsewhere: (id: string) => `Ye parchi doosre device par ${id} ke roop mein save ho chuki hai. Hatane ke liye “Cancel ${id}” likhiye.`,
     change: "Badaliye", addPrice: "Rate jodiye",
     paidNow: "Paise mil gaye?", lastPrice: (x: string) => `Pichhli baar ki tarah ${x} ke bhav se?`, howPaid: "Kaise diya?",
     thenItems: (x: string) => `Iske baad: ${x}. Uski parchi apne aap aa jaayegi.`,
