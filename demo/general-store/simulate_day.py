@@ -15,6 +15,7 @@ written in each message, as a shopkeeper catching up would.
 import csv
 import json
 import random
+import re
 import secrets
 import subprocess
 import sys
@@ -106,6 +107,16 @@ def money(v):
 
 def qty(v):
     return f"{D(v).normalize():f}"
+
+
+def on_slip(x):
+    """What the live slip must show: the item, the person and the amount (₹1,23,456, whatever the paise look like)."""
+    names = [v for k in ("item", "party") if (v := x.get(k))]
+    if x.get("amount"):
+        whole, _, paise = money(x["amount"]).partition(".")
+        head, tail = whole[:-3], whole[-3:]
+        names.append("₹" + re.sub(r"(?<=\d)(?=(\d\d)+$)", ",", head) + ("," if head else "") + tail + (f".{paise}" if paise else ""))
+    return names
 
 
 def one(unit):
@@ -392,7 +403,7 @@ if __name__ == "__main__":
     args = [a for a in sys.argv[1:] if not a.startswith("--")]
     if "--live" in sys.argv:
         made = json.loads((DAYS / f"{args[0]}.json").read_text())
-        print(json.dumps([[m["say"], 0 if m["expect"].get("refuse") else 1, [v for k in ("item", "party") if (v := m["expect"].get(k))]]
+        print(json.dumps([[m["say"], 0 if m["expect"].get("refuse") else 1, on_slip(m["expect"])]
                           for m in made["messages"]], ensure_ascii=False))
         sys.exit()
     DAYS.mkdir(exist_ok=True)

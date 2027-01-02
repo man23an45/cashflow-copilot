@@ -10,9 +10,9 @@ These are the totals after the last day typed into the live shop. They move with
 
 | | |
 |---|---|
-| Entries | 83 messages plus 2 imports |
+| Entries | 97 messages plus 2 imports (E0104 is the last, of 2 Jan 2027) |
 | To collect | ₹1,20,653.25 |
-| To pay suppliers | ₹89,717.60 |
+| To pay suppliers | ₹97,439.60 |
 | Bank balance (statement to 31 Dec 2026) | ₹2,46,130.60 |
 
 ## Fabric shop files tried: 2 Jan 2027
