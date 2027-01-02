@@ -115,7 +115,7 @@ export function EntrySlip({ pending, state = "open", note, onConfirm, onAgain, o
         <>
           {note ? <p className="slip-note status-error" role="alert">{note}</p> : <p className="slip-note meta">{undoing ? t.slip.checkCancel : t.slip.check}{state === "open" && onChange && !undoing && !noPrice && <>{" "}
             <button type="button" className="btn-link slip-link" onClick={onChange}>{t.slip.change}</button></>}</p>}
-          <div className="confirm-bar">
+          <div className={`confirm-bar${undoing ? " is-undo" : ""}`}>
             {/* while it saves the buttons stay put (nothing jumps) but can't be pressed again */}
             <button type="button" className="btn btn-primary btn-sm" disabled={state === "saving"} aria-busy={state === "saving"} onClick={press(onConfirm)}>
               {state === "saving" ? <><Loader2 aria-hidden="true" className="spin" />{t.slip.status.saving}</> : undoing ? t.slip.cancelEntry : t.slip.confirm}</button>

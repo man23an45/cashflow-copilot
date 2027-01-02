@@ -53,13 +53,14 @@ export function RecordsFrame({ children }: { children: ReactNode }) {
               <ul className={`tabs${mark ? " has-mark" : ""}`} ref={tabs}>
                 {SECTIONS.map((s, i) => (
                   <li key={s}><Link className="tab" href={`/records/${s}`} data-tab={s} data-lit={s === lit || undefined}
+                                    aria-label={`${SECTION_LABEL[s]}${s === "stock" && w.lowCount > 0 ? `, ${t.nav.low(w.lowCount)}` : ""}`}
                                     aria-current={s === section ? "page" : undefined}
                                     transitionTypes={i === at ? undefined : [i > at ? "part-next" : "part-prev"]}
                                     onClick={() => setAim(s)}>
-                    {SECTION_LABEL[s]}{s === "stock" && w.lowCount > 0 ? <span className="overdue">&nbsp;· {t.nav.low(w.lowCount)}</span> : null}
+                    <span className="tab-full">{SECTION_LABEL[s]}</span><span className="tab-short" aria-hidden="true">{t.records.short[s]}</span>{s === "stock" && w.lowCount > 0 ? <span className="soon">&nbsp;· {t.nav.low(w.lowCount)}</span> : null}
                   </Link></li>
                 ))}
-                {mark && <li className={`tab-mark mark-${lit}`} style={mark} aria-hidden="true" />}
+                {mark && <li className={`tab-mark `} style={mark} aria-hidden="true" />}
               </ul>
             </nav>
           </div>

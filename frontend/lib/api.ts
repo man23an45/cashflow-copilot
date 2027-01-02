@@ -306,6 +306,7 @@ export type Overview = {
   today?: { sales_total: Money; sales_paid_now: Money; sales_on_credit: Money; expenses_total: Money;
            counts: { counter_sales: number; credit_invoices: number; expenses: number; returns?: number; taken_home?: number };
            returned_total?: Money; sales_after_returns?: Money; taken_home?: Money };
+  yesterday?: { sales_total: Money };
   recent_entries: { id: string; at: string; action: string; summary: string; reversed_by?: string | null }[];
   cash: null | {
     balance: Money; balance_on: string; forecast_days: number; end_balance: Money; lowest_balance: Money;

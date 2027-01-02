@@ -4,6 +4,7 @@
 // /api/insights (tested Python), never from the model. Each line can be asked about
 // in Chat, which shows the figures behind the answer.
 import { Amount } from "@/components/Amount";
+import { DayBars } from "@/components/DayBars";
 import { SkeletonRows } from "@/components/SkeletonRows";
 import { useShopData } from "@/lib/shopData";
 import { isMirror } from "@/lib/books";
@@ -11,7 +12,6 @@ import { t } from "@/lib/strings/en";
 import { useWorkspace } from "@/lib/workspace";
 
 const s = t.insights;
-const day = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short" }).replace(",", "").replace("Sept", "Sep");
 
 export function InsightsScreen() {
   const w = useWorkspace();
@@ -61,14 +61,7 @@ export function InsightsScreen() {
                     {!isMirror(w.book) && <><p className="secondary">{s.quietHelp}</p>
                     <button type="button" className="btn btn-secondary btn-sm" onClick={() => w.prefill(t.ask.recordSales)}>{s.recordSales}</button></>}
                   </div>
-                ) : <div className="table-wrap" tabIndex={0} role="group" aria-labelledby="ins-days">
-                  <table className="import-table">
-                    <thead><tr><th scope="col">Day</th><th scope="col" className="num">{s.sold}</th><th scope="col" className="num">{s.spent}</th></tr></thead>
-                    <tbody>{data.days.map((d) => (
-                      <tr key={d.date}><td>{day(d.date)}</td><td className="num"><Amount>{d.sales.display}</Amount></td><td className="num"><Amount>{d.expenses.display}</Amount></td></tr>
-                    ))}</tbody>
-                  </table>
-                </div>}
+                ) : <DayBars days={data.days} />}
               </section>
               <section className="section" aria-labelledby="ins-soon">
                 <h2 id="ins-soon">{s.soon}</h2>

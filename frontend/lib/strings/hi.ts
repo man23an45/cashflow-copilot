@@ -59,6 +59,13 @@ export const hi = {
     recordHelp: "Parchi Confirm karne ke baad hi save hota hai",
   },
   today: { check: "Dekhiye", record: "Likhiye" },
+  glance: {
+    ...t.glance,
+    toCollect: "Lena baaki hai", pastDue: (x: string) => `${x} ki tareekh nikal gayi`, bills: (n: number) => `${n} bill`, noneLate: "Koi bill late nahi hai",
+    call: "Aaj kisse paise maangein", callAsk: "Aaj kisse paise maangne hain?", send: "Summary bhejiye",
+    low: "Kam bacha hai", items: (n: number) => (n ? `${n} item` : "Kuch nahi"), out: (n: number) => `${n} khatam`,
+    toPay: "Dena baaki", late: (n: number) => `${n} late`, soldToday: "Aaj ki bikri", soldYesterday: "Kal ki bikri", show: "Poori summary dekhiye",
+  },
   composer: { placeholder: "Poochiye ya likhiye…", hint: "Bhejne ke liye Enter · nayi line ke liye Shift + Enter" },
   undo: "Wapas laaiye",
   slip: {
@@ -105,7 +112,7 @@ export const hi = {
 export function chatText(lang: ReplyLang | undefined) {
   if (lang === "hinglish") return hi;
   return {
-    chat: t.chat, suggestions: t.suggestions, today: { check: t.today.check, record: t.today.record },
+    chat: t.chat, glance: t.glance, suggestions: t.suggestions, today: { check: t.today.check, record: t.today.record },
     composer: { placeholder: t.composer.placeholder, hint: t.composer.hint }, undo: t.common.undo, slip: t.slip,
     rows: { item: "Item", from: "From", to: "To", amount: "Amount" },
     lang: { label: "Reply language", en: "English", hinglish: "Hinglish" },

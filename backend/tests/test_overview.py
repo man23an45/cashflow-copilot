@@ -158,3 +158,13 @@ def test_overview_shows_today_sales_and_expenses():
     d = build_overview(b, [])["today"]
     assert d["sales_total"]["display"] == "₹3,500.00" and d["expenses_total"]["display"] == "₹2,000.00"
     assert d["counts"] == {"counter_sales": 1, "credit_invoices": 0, "expenses": 1, "returns": 0, "taken_home": 0}
+
+
+def test_yesterdays_sales_sit_beside_todays_and_are_never_mixed_in():
+    from datetime import timedelta
+    from app.ledger.sample import sample_book
+    b = sample_book()
+    b = ledger.commit(b, ledger.prepare_cash_sale(b, amount=3500, method="upi"))[0]
+    o = build_overview(b, [], b.cash_sales[-1].date + timedelta(days=1))
+    assert o["yesterday"]["sales_total"]["display"] == "₹3,500.00"
+    assert o["today"]["sales_total"]["display"] == "₹0.00"

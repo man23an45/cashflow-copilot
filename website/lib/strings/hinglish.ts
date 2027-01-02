@@ -58,7 +58,8 @@ export const hinglish = {
     promise: "Aap Confirm na dabayein, to kuch save nahi hota.",
     primary: "Free pilot join kijiye",
     secondary: "Khud try kijiye",
-    note: "Pilot ke dauraan bilkul free. Koi app download nahi karni, phone ke browser mein hi chalta hai.",
+    factsLabel: "Jaan lijiye",
+    facts: ["Pilot ke dauraan free", "Phone ke browser mein chalta hai", "Aapka data Mumbai mein rehta hai", "Hum bank nahi hain, aapka paisa hamare paas nahi aata", "Na loan, na tax ki salah"],
   },
   // the hero's 3D phone: the app's new look playing a short scripted moment, replies in Hinglish.
   // Every reply is what the app gives the demo shop for these words (free mode, Hinglish replies).
@@ -165,6 +166,7 @@ export const hinglish = {
     noScript: "Live demo ke liye JavaScript chahiye, jo is browser mein band hai.",
   },
   day: {
+    more: (n: number) => `${n} aur pal dekhiye`,
     title: "Dukaan ka ek din",
     lede: "Subah shutter uthne se raat ke galle tak. Ye sab demo dukaan ke asli jawab hain.",
     reply: "Jawab",

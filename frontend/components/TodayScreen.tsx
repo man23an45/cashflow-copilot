@@ -11,6 +11,7 @@ import { Gate } from "@/components/AccountGate";
 import { Amount } from "@/components/Amount";
 import { BooksSetup, booksAlreadyChosen, markBooksAsked } from "@/components/BooksSetup";
 import { Composer } from "@/components/Composer";
+import { Glance } from "@/components/Glance";
 import { MorningBrief } from "@/components/MorningBrief";
 import { SkeletonRows } from "@/components/SkeletonRows";
 import { Suggestions } from "@/components/Suggestions";
@@ -20,6 +21,7 @@ import { chatText } from "@/lib/strings/hi";
 import { CHECK_JOBS, lines, recordLines, RECORD_JOBS } from "@/lib/suggest";
 import { isMirror } from "@/lib/books";
 import { daysSince } from "@/lib/dates";
+import { lateClass, stockClass } from "@/lib/urgency";
 import { useWorkspace } from "@/lib/workspace";
 
 const day = (iso: string) => new Date(iso + (iso.length === 10 ? "T00:00:00" : "")).toLocaleDateString("en-IN", { day: "numeric", month: "short" }).replace("Sept", "Sep");
@@ -35,10 +37,8 @@ function spark(points: { balance: string }[], w = 320, h = 56) {
 }
 
 function Attention({ o }: { o: NonNullable<Overview["attention"]> }) {
-  const { prefill, ask, busy } = useWorkspace();
-  const d = o.dues;
-  const owed = Number(d.to_collect.value) > 0 || Number(d.to_pay.value) > 0;
-  const nothing = o.low_stock_count === 0 && !owed && o.follow_up_count === 0;
+  const { ask, busy } = useWorkspace();
+  const nothing = o.low_stock_count === 0 && o.follow_up_count === 0;
   const lastIn = o.low_stock.find((r) => r.days_since_stock_in !== null);
 
   return (
@@ -49,52 +49,22 @@ function Attention({ o }: { o: NonNullable<Overview["attention"]> }) {
       {o.low_stock_count > 0 && (
         <div className="group">
           <div className="section-head">
-            <h3>{t.today.stock} <span className="overdue">· {t.nav.low(o.low_stock_count)}</span></h3>
+            <h3>{t.today.stock} <span className="soon">· {t.nav.low(o.low_stock_count)}</span></h3>
             <span className="meta">{t.today.belowReorder}</span>
           </div>
           <ul className="ledger">
             {o.low_stock.map((r) => (
               <li key={r.item}>
-                <button type="button" className="ledger-row" onClick={() => prefill(t.ask.item(r.item))}>
+                <Link className="ledger-row" href={`/records/stock?item=${encodeURIComponent(r.item)}`}>
                   <span>{r.item}<span className="sub">{t.today.reorderAt(r.reorder_level, r.unit, r.usual_supplier)}</span></span>
-                  <span className="fig low">{r.quantity} {r.unit} · {t.records.low}</span>
-                </button>
+                  <span className={`fig ${stockClass(r.quantity)}`}>{stockClass(r.quantity) === "low" ? t.records.out : `${r.quantity} ${r.unit} · ${t.records.low}`}</span>
+                </Link>
               </li>
             ))}
           </ul>
           <p className="meta" style={{ margin: "var(--space-1) 0 0" }}>
-            {lastIn && lastIn.days_since_stock_in !== null ? `${t.today.lastIn(lastIn.usual_supplier, lastIn.days_since_stock_in)} ` : ""}
-            {t.today.tapToAsk}
+            {lastIn && lastIn.days_since_stock_in !== null ? t.today.lastIn(lastIn.usual_supplier, lastIn.days_since_stock_in) : ""}
           </p>
-        </div>
-      )}
-
-      {owed && (
-        <div className="group">
-          <h3>{t.today.dues}</h3>
-          <ul className="ledger">
-            <li>
-              <button type="button" className="ledger-row" onClick={() => prefill(t.ask.unpaid)}>
-                <span>{t.today.toCollect}
-                  <span className={`sub${d.to_collect_overdue_count ? " low" : ""}`}>
-                    {d.to_collect_overdue_count ? t.today.overdue(d.to_collect_overdue.display, d.to_collect_overdue_count, "invoice") : t.today.noneOverdue}
-                  </span>
-                </span>
-                <span className="fig"><Amount>{d.to_collect.display}</Amount></span>
-              </button>
-            </li>
-            <li>
-              <Link className="ledger-row" href="/records/parties">
-                <span>{t.today.toPay}
-                  <span className={`sub${d.to_pay_overdue_count ? " low" : ""}`}>
-                    {d.to_pay_overdue_count ? t.today.overdue(d.to_pay_overdue.display, d.to_pay_overdue_count, "bill") : t.today.noneOverdue}
-                  </span>
-                </span>
-                <span className="fig"><Amount>{d.to_pay.display}</Amount></span>
-              </Link>
-            </li>
-          </ul>
-          <Link href="/records/parties" className="btn-link" style={{ alignSelf: "flex-start" }}>{t.today.seeUnpaid}</Link>
         </div>
       )}
 
@@ -106,7 +76,7 @@ function Attention({ o }: { o: NonNullable<Overview["attention"]> }) {
               <li key={f.party}>
                 <div className="ledger-row">
                   <span>{f.party}
-                    <span className="sub"><span className="num">{f.outstanding.display}</span> · <span className={f.days_overdue > 0 ? "overdue" : ""}>{t.today.daysOverdue(f.days_overdue)}</span></span>
+                    <span className="sub"><span className="num">{f.outstanding.display}</span> · <span className={lateClass(f.days_overdue)}>{t.today.daysOverdue(f.days_overdue)}</span></span>
                   </span>
                   <span className="actions">
                     <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => void ask(t.ask.reminder(f.party))}>
@@ -318,6 +288,7 @@ function TodayContent() {
   const today = new Date().toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", year: "numeric" }).replace("Sept", "Sep");
 
   const words = chatText(w.settings.replyLang).composer;
+  const starting = !!o?.counts && o.counts.items === 0 && o.counts.parties === 0;      // nothing to sum up yet: the first steps come first
   const mirror = isMirror(w.book);     // the shop's other app is the main book: nothing is recorded here
 
   return (
@@ -343,12 +314,16 @@ function TodayContent() {
             </p>
           )}
           <CarryStatements />
-          {o && (o.has_book || o.has_statements) && <MorningBrief />}
+          {o && !o.attention && o.has_statements && <MorningBrief />}
           {o?.counts && (o.counts.items === 0 || o.counts.parties === 0) && <Setup counts={o.counts} />}
-          {o?.attention && <Attention o={o.attention} />}
-          {o?.today && !mirror && <SoFar d={o.today} />}
-          {o && <Cash c={o.cash} noBalance={o.has_statements} />}
-          {o?.has_book && !(mirror && o.recent_entries.length === 0) && <Recent entries={o.recent_entries} />}
+          {/* on a computer: the figures on the left, what needs attention beside them */}
+          {o && <div className="today-cols">
+            {o.attention && !starting && <Glance o={o} a={o.attention} mirror={mirror} />}
+            {o.attention && !starting && <Attention o={o.attention} />}
+            {o.today && !mirror && <SoFar d={o.today} />}
+            <Cash c={o.cash} noBalance={o.has_statements} />
+            {o.has_book && !(mirror && o.recent_entries.length === 0) && <Recent entries={o.recent_entries} />}
+          </div>}
           {business.includes("(sample)") && <p className="meta" style={{ margin: 0 }}>{t.today.sample}</p>}
           {o && !(o.counts && (o.counts.items === 0 || o.counts.parties === 0)) && (
             <section className="section" aria-labelledby="ideas-h">

@@ -54,7 +54,8 @@ export const english: Site = {
     promise: "Nothing is saved until you press Confirm.",
     primary: "Join the free pilot",
     secondary: "Try it yourself",
-    note: "Free during the pilot. No app to download: it runs in your phone's browser.",
+    factsLabel: "Good to know",
+    facts: ["Free during the pilot", "Runs in your phone's browser", "Your data stays in Mumbai", "Not a bank: we never hold your money", "No loans, no tax advice"],
   },
   phone3d: {
     label: "Cashflow Copilot app: a chat demo playing, with English replies",
@@ -159,6 +160,7 @@ export const english: Site = {
     noScript: "The live demo needs JavaScript, which is switched off in this browser.",
   },
   day: {
+    more: (n: number) => `Show ${n} more moments`,
     title: "A day at the shop",
     lede: "From the shutter going up to counting the galla at night. Every answer is the demo shop's real one.",
     reply: "Reply",

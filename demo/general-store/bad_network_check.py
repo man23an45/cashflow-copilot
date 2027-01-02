@@ -40,7 +40,7 @@ with sync_playwright() as p:
     for path in ("/today", "/records/stock", "/records/parties", "/insights"):
         pg.goto(U + path); pg.wait_for_timeout(1500); ok(f"{path} with an empty reply: still standing", not pg.errs and len(text(pg)) > 80, pg.errs or text(pg)); pg.errs.clear()
     c.close()
-    c, pg = start(b); pg.route("**/api/chat", lambda r: None); pg.fill("#question", "Who owes me money?"); pg.press("#question", "Enter"); pg.wait_for_timeout(600); pg.unroute("**/api/chat"); pg.reload(); pg.wait_for_timeout(1500)
+    c, pg = start(b); pg.route("**/api/chat", lambda r: None); pg.fill("#question", "Who owes me money?"); pg.press("#question", "Enter"); pg.wait_for_timeout(600); pg.reload(); pg.wait_for_timeout(1500)  # still held: letting it go first would deliver the answer
     ok("closed before the answer came: Retry on return", pg.get_by_role("button", name=re.compile("Retry|try again", re.I)).count() >= 1, text(pg)[-200:]); c.close()
     c, pg = start(b)
     for q in ("Sold 2 bags sugar to Sharma at 2100 each", "to Gupta", "make it 3", "it was atta not sugar"): send(pg, q)

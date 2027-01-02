@@ -17,6 +17,7 @@ import { t } from "@/lib/strings/en";
 import { ExportGuides } from "@/components/ExportGuides";
 import { SkeletonRows } from "@/components/SkeletonRows";
 import { ExportForCA, ItemsImport, PartiesImport } from "@/components/BooksTools";
+import { lateClass, stockClass } from "@/lib/urgency";
 import { useWorkspace } from "@/lib/workspace";
 
 import { CopyButton } from "@/components/CopyButton";
@@ -89,7 +90,7 @@ function Stock({ r }: { r: Records }) {
     )}
     {box(shown.length)}
     <ul className="ledger">
-      {[...shown.filter((s) => s.below_reorder_level), ...shown.filter((s) => !s.below_reorder_level)].map((s) => {
+      {[...shown.filter((s) => s.below_reorder_level && stockClass(s.quantity) === "low"), ...shown.filter((s) => s.below_reorder_level && stockClass(s.quantity) !== "low"), ...shown.filter((s) => !s.below_reorder_level)].map((s) => {
         const last = s.last_movement;
         const hit = want === s.item;
         return (
@@ -107,8 +108,8 @@ function Stock({ r }: { r: Records }) {
                     {last.party && <span className="wide-only">{` · ${last.party}`}</span>}</>}
                 </span>
               </span>
-              <span className={`fig${s.below_reorder_level ? " low" : ""}`}>
-                {s.quantity} {s.unit}{s.below_reorder_level ? ` · ${t.records.low}` : ""}
+              <span className={`fig ${s.below_reorder_level ? stockClass(s.quantity) : ""}`}>
+                {s.below_reorder_level && stockClass(s.quantity) === "low" ? t.records.out : <>{s.quantity} {s.unit}{s.below_reorder_level ? ` · ${t.records.low}` : ""}</>}
               </span></>} />
           </li>
         );
@@ -148,7 +149,7 @@ function Parties({ r }: { r: Records }) {
             <li key={p.party} ref={hit ? ref : undefined}>
               <RowMenu open={hit} actions={actions(p, due)} head={<>
                 <span>{p.party}
-                  <span className={`sub${p.days_overdue > 0 ? " low" : ""}`}>
+                  <span className={`sub ${lateClass(p.days_overdue)}`}>
                     {one ? <span className="sub-bill">{p.days_overdue > 0 ? one.invoice : t.records.bill(one.invoice, shortDay(one.due))} · </span>
                       : p.open_invoices.length > 1 && <span className="sub-bill">{t.records.bills(p.open_invoices.length)} · </span>}
                     {due ? (p.days_overdue > 0 ? t.today.daysOverdue(p.days_overdue) : word) : t.records.settled}
@@ -164,7 +165,7 @@ function Parties({ r }: { r: Records }) {
                       {p.open_invoices.map((i) => (
                         <tr key={i.invoice}>
                           <td>{i.invoice}</td>
-                          <td className={i.days_overdue > 0 ? "overdue" : ""}>{shortDay(i.due)}{i.days_overdue > 0 ? ` · ${t.records.late(i.days_overdue)}` : ""}</td>
+                          <td className={lateClass(i.days_overdue)}>{shortDay(i.due)}{i.days_overdue > 0 ? ` · ${t.records.late(i.days_overdue)}` : ""}</td>
                           <td className="num"><Amount>{i.outstanding.display}</Amount></td>
                         </tr>
                       ))}

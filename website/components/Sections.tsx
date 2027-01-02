@@ -1,6 +1,7 @@
 import { site, type Lang } from "@/lib/strings";
 
 import { Brace } from "./Brace";
+import { DayMore } from "./DayMore";
 import { Phone3D } from "./Phone3D";
 import { Rich, slipRows } from "./Rich";
 import { ShopScene } from "./ShopScene";
@@ -60,7 +61,7 @@ export function Hero({ lang = "hi" }: { lang?: Lang }) {
             <svg className="chalk-svg tick" viewBox="0 0 40 32" aria-hidden="true"><path pathLength={1} d="M4 18 L15 27 L36 4" /></svg>
             {h.promise}
           </p>
-          <p className="hero-note" data-rise>{h.note}</p>
+          <ul className="hero-facts" data-rise aria-label={h.factsLabel}>{h.facts.map((f) => <li key={f}>{f}</li>)}</ul>
         </div>
         <div id="demo" className="hero-phone">
           <div className="blob blob-a" aria-hidden="true" />
@@ -139,9 +140,10 @@ export function DayStory({ lang = "hi" }: { lang?: Lang }) {
           </ol>
         </div>
         <div className="day-rail" aria-hidden="true"><span /></div>
-        <ol className="day-list">
-          {d.moments.map((m) => (
-            <li key={m.time + m.ampm} className={`day-card cat-edge-${m.cat}`} data-cat={m.cat} data-time={m.time} data-ampm={m.ampm} data-when={m.when}>
+        <div>
+        <ol className="day-list" id="day-list">
+          {d.moments.map((m, i) => (
+            <li key={m.time + m.ampm} tabIndex={i === 2 ? -1 : undefined} className={`day-card cat-edge-${m.cat}`} data-cat={m.cat} data-time={m.time} data-ampm={m.ampm} data-when={m.when}>
               <div className="day-head">
                 <p className="day-time chalk-text"><time>{m.time}</time> <span>{m.ampm}</span></p>
                 <CatLabel cat={m.cat} lang={lang} />
@@ -153,6 +155,8 @@ export function DayStory({ lang = "hi" }: { lang?: Lang }) {
             </li>
           ))}
         </ol>
+        <DayMore list="day-list" label={d.more(d.moments.length - 2)} />
+        </div>
       </div>
     </section>
   );

@@ -224,13 +224,13 @@ export const en = {
     outstanding: "Outstanding",
     ask: "Ask about this",
     noEntries: "No entries saved yet. Entries appear here after you press Confirm on a slip.",
-    bills: (n: number) => `${n} bills`,
+    bills: (n: number) => `${n} bills`, out: "Out of stock", short: { stock: "Stock", parties: "Dues", entries: "Entries", cash: "Cash" } as Record<"stock" | "parties" | "entries" | "cash", string>,
     do: {
       paidAll: (x: string) => `Paid me ${x}`, paidPart: "Paid part…", newSale: "New sale…", reminder: "Reminder", theyBought: "What they bought", call: "Call",
       paidThem: (x: string) => `I paid ${x}`, cameIn: "Goods came in…", iBought: "What I bought",
       sold: "Sold…", damaged: "Damaged or lost…", whoBought: "Who bought it",
     },
-    orderHelp: (n: number) => n === 1 ? "1 item to order, as a list for your supplier" : `${n} items to order, as a list for your suppliers`,
+    orderHelp: (n: number) => `${n} item${n === 1 ? "" : "s"} to order`,
     shareOrder: "Share order list", copyOrder: "Copy order list", orderTitle: (d: string) => `To order, ${d}`, noSupplier: "Supplier not recorded", left: (q: string, u: string) => `${q} ${u} left`,
     findItem: "Find an item", findItemHelp: "Type a name, like sugar", findParty: "Find a person or business", findPartyHelp: "Type a name, like Sharma", noName: "No name matches that.",
     findEntry: "Find an entry", findHelp: "A name, an item or an entry number", noMatch: "No entry matches that.", found: (n: number) => `${n} found`, usually: (s: string) => `usually from ${s}`, today: "Today", yesterday: "Yesterday",
@@ -343,6 +343,7 @@ export const en = {
   },
   insights: {
     title: "Insights",
+    day: "Day", asTable: "Show as a table", barsLabel: (d: string, x: string) => `Sales and expenses for each of the last 7 days. The best day was ${d}, with sales of ${x}. Every figure is in the table below.`,
     lede: "Patterns in your own records, worked out the same way every time. Tap any line to ask about it in Chat.",
     loading: "Working out your insights…",
     error: "Couldn't load insights. Please try again.",
@@ -450,6 +451,12 @@ export const en = {
     notNow: "Not now",
     keptStatements: (n: number) => `${n === 1 ? "Statement" : `${n} statements`} saved to your shop.`,
     keepFailed: "Couldn't save the statement to your shop. Please try again.",
+  },
+  glance: {
+    toCollect: "To collect", pastDue: (x: string) => `${x} past due`, bills: (n: number) => `${n} bill${n === 1 ? "" : "s"}`, noneLate: "Nothing is late",
+    call: "Who to call today", callAsk: "Who should I follow up with today?", send: "Send summary",
+    low: "Running low", items: (n: number) => (n ? `${n} item${n === 1 ? "" : "s"}` : "Nothing"), out: (n: number) => `${n} out of stock`,
+    toPay: "To pay", late: (n: number) => `${n} late`, soldToday: "Sold today", soldYesterday: "Sold yesterday", show: "Show the full summary",
   },
   brief: {
     title: "Morning summary",
