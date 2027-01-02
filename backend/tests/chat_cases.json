@@ -2463,9 +2463,11 @@
 {
 "message": "paid water bill 300",
 "want": {
-"slip": null,
-"looked_up": [],
-"figures": []
+"slip": "expense",
+"amount": "300.00",
+"category": "Electricity & utilities",
+"paid_from": "cash",
+"date": "2027-01-01"
 }
 },
 {

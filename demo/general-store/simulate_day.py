@@ -55,7 +55,7 @@ SAY = {
                "Sold {q} {u} {i} on credit to {w}, {p} each{en}", "{w} ko {q} {u} {i} udhaar diya {p} wala{hi}",
                "{w} {q} {u} {i} le gaya udhaar pe {p} wala{hi}", "{w} ko {q} {u} {i} udhaar di {p} ke hisaab se{hi}",
                "{w} ne {q} {u} {i} udhaar liya {p} wala{hi}", "{q} {u} {i} {w} ko udhaar diya {p} wala{hi}",
-               "{w} ko {q} {u} {i} {p} wala udhaar{hi}",
+               "{w} ko {q} {u} {i} {p} wala udhaar{hi}", "{q} {u} {i} {w} ko udhaar {p} wala{hi}", "{w} ko udhaar diya {q} {u} {i} {p} wala{hi}",
                "{w} ke khate mein {q} {u} {i} likh do {p} wala{hi}", "Put {q} {u} of {i} on {w}'s account at {p} each{en}"],
     "cash": ["Sold {q} {u} of {i} for {m} at {p} each{en}", "Sold {q} {u} {i} at {p} each, paid by {m}{en}", "Sold {q} {u} of {i} for {t} by {m}{en}",
              "{q} {u} {i} becha {m} mein {p} wala{hi}", "{q} {u} {i} bika {p} wala {m} mein{hi}", "{m} mein {q} {u} {i} becha {p} ke hisaab se{hi}"],
@@ -67,9 +67,10 @@ SAY = {
                 "Received {q} {u} {i} from {w} for {t}{en}", "{w} se {q} {u} {i} aaye {p} wale{hi}", "{w} ne {q} {u} {i} bheja {p} ke hisaab se{hi}",
                 "{w} se {q} {u} {i} kharida {p} wala{hi}", "{q} {u} {i} aaya {w} se {p} ke hisaab se{hi}", "{q} {u} of {i} came from {w} at {p} each{en}"],
     "pay_out": ["Paid {w} {t}{en}", "Paid {t} to {w} by UPI{en}", "Gave ₹{t} to {w} in cash{en}", "Sent {t} to {w} by bank transfer{en}",
-                "{w} ko {t} diye UPI se{hi}", "{w} ko {t} bheje{hi}", "{w} ka {t} chukaya{hi}", "{w} ko {t} rupaye cash diye{hi}"],
+                "{w} ko {t} diye UPI se{hi}", "{w} ko {t} bheje{hi}", "{w} ka {t} chukaya{hi}", "{w} ko {t} rupaye cash diye{hi}", "{w} ko {t} ka cheque diya{hi}"],
     "expired": ["{q} {u} of {i} expired{en}", "Threw away {q} {u} of {i}, expired{en}", "{q} {u} {i} kharab ho gaya{hi}", "{q} {u} {i} expire ho gaye{hi}"],
-    "broken": ["{q} {u} of {i} got damaged{en}", "{q} {u} {i} broke{en}", "{q} {u} {i} toot gaya{hi}", "{q} {u} {i} chuhe kha gaye{hi}", "{q} {u} {i} mein keede lag gaye{hi}"],
+    "broken": ["{q} {u} of {i} got damaged{en}", "{q} {u} {i} broke{en}", "{q} {u} {i} toot gaya{hi}", "{q} {u} {i} chuhe kha gaye{hi}", "{q} {u} {i} mein keede lag gaye{hi}",
+               "{q} {u} {i} gir ke toot gaya{hi}", "{q} {u} {i} gir gaye{hi}"],
     "stolen": ["{q} {u} of {i} stolen{en}", "{q} {u} {i} chori ho gaya{hi}"],
     "own_goods": ["Took {q} {u} of {i} home{en}", "{q} {u} {i} ghar ke liye liya{hi}", "{q} {u} {i} ghar le gaya{hi}"],
     "own_money": ["Took {t} from the till for home{en}", "galle se {t} ghar ke liye liye{hi}", "{t} ghar kharch ke liye nikale{hi}"],
@@ -92,6 +93,8 @@ MONTHLY = [("Rent", 1, 5, 14000, 14000, ["Paid shop rent {t}{en}", "dukaan ka ki
 FIRST_NAMES = ["Verma", "Pooja", "Rafiq", "Lata", "Harpreet", "Subhash", "Nasreen", "Deepak", "Mary", "Tarun", "Kamla", "Yusuf", "Geeta", "Bala", "Neha",
                "Suresh", "Asha", "Vikram", "Rekha", "Anand", "Shabnam", "Mohan", "Irfan", "Usha", "Prakash"]
 AFTER = ["ji", "Aunty", "Uncle", "Didi", "Bhai", "Madam", "Tailor", "Dhaba", "Tea Stall", "Medical", "Salon", "Tuition Centre", "Auto", "Hostel"]
+# weights the way they are spoken at the counter
+SPOKEN = {"0.5": "aadha kilo", "0.75": "paun kilo", "1.25": "sava kilo", "1.5": "dedh kilo", "2.5": "dhai kilo", "3.5": "saadhe teen kilo"}
 NEW_ITEMS = [("Chia seeds 200 g", "packs", 95, 120), ("Ragi atta 1 kg", "packs", 58, 72), ("Peanut butter 340 g", "jars", 128, 155), ("Soya chunks 200 g", "packs", 38, 48),
              ("Vermicelli 400 g", "packs", 32, 42), ("Rock salt 1 kg", "packs", 40, 55), ("Dates 500 g", "packs", 92, 125), ("Green tea 25 bags", "boxes", 118, 145),
              ("Corn flour 100 g", "packs", 18, 25), ("Paper plates (large)", "packs", 34, 45), ("Aluminium foil 9 m", "pieces", 62, 80), ("Steel scrubber", "pieces", 9, 15),
@@ -168,6 +171,8 @@ class Day:
         self.wording.append(line)
         if words.get("q") == "1" and "u" in words:
             words["u"] = one(words["u"])
+        if "{hi}" in line and words.get("u") == "kg" and words.get("q") in SPOKEN and self.r.random() < 0.6:
+            line = line.replace("{q} {u}", SPOKEN[words["q"]])
         text = line.format(en=self.en, hi=self.hi, **words)
         if self.r.random() < 0.15 and not key.startswith("new"):
             text = text.lower()                                          # typed in a hurry
@@ -365,6 +370,9 @@ class Day:
             "cash kept in the till": [f"galla opening {some}", f"subah galle mein {some} chutta rakha", f"Put {some} change in the till", f"galle mein {some} bacha hai"],
             "all of it, but no figure": [f"{who} ne poora hisaab clear kar diya", f"{who} paid in full", f"{who} ne sab chuka diya", f"{who} cleared all dues by UPI"],
             "a cheque that bounced": [f"{who} ka {some} ka cheque bounce ho gaya", f"{who}'s cheque of {some} bounced"],
+            "a due let go": [f"{who} ka {some} maaf kar diya", f"Waived {some} for {who}", f"{who} ka poora udhaar maaf kar diya"],
+            "how sales moved": [f"aaj bikri {some} kam ho gayi", f"Sales are down {some}", f"bikri {some} gir gayi", f"sales went up {some} this week"],
+            "cash lent": [f"{who} ko {some} cash udhaar diya", f"Lent {some} cash to {who}"],
             "advice it doesn't give": [f"{item} par GST kitna lagega?", f"Should I take a loan of {some * 20}?", f"Is it good to invest {some} in shares?"],
         }
         fresh = [w for w in ways if w not in recent] or list(ways)

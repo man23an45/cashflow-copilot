@@ -15,6 +15,26 @@ These are the totals after the last day typed into the live shop. They move with
 | To pay suppliers | ₹97,439.60 |
 | Bank balance (statement to 31 Dec 2026) | ₹2,46,130.60 |
 
+## Daily run: 2 Jan 2027, evening
+
+Logged 2 Jan 2027, a delivery-vans day: 14 entries (E0091 to E0104) and 4 messages that were rightly refused. Sales ₹7,061.00 (cash ₹3,913, UPI ₹3,148),
+no expenses, nothing collected, ₹2,550 paid to suppliers, ₹10,272 of goods bought. All 111 stock and dues lines, Today, Insights, Records and Chat
+matched the separate count. Tried: part payments, cheques, waived dues, weights in words, goods said before the person, things dropped, and 34
+made-up days played in a copy. 4,437 older messages were compared before and after the fixes: only 2 replies changed, both for the better.
+
+| What | Status |
+|---|---|
+| "bikri 2000 gir gayi" and "Sales went up 43%" offered to save a sale of that amount | fixed: says it isn't a sale |
+| "Naya item Dates 500 g" was refused as harmful: the fruit was taken for changing the date on a packet | fixed |
+| "light bill 2418 bhara" and "paid water bill 300" looked for a supplier called "light" or "water" | fixed |
+| "… ko 5000 ka cheque diya" to a supplier was answered with how to record goods | fixed |
+| "sava kilo", "paun kilo" weren't read as 1.25 and 0.75 | fixed |
+| "1.5 kg sooji Meena ko udhaar 48 wala", "Meena ko udhaar diya 2 kg sooji 48 wala", "Sold six toothbrush …", "gir gaya", "gir ke toot gaya" weren't understood | fixed |
+| "… ka 235 maaf kar diya" was answered "You said this hasn't happened" | fixed: says it can't write off a due |
+| Writing off a due or giving a discount when a customer settles | open: needs the owner's decision |
+| Cash lent to a customer ("Imran Bhai ko 500 cash udhaar diya") can't be recorded; nothing wrong is saved | open: needs the owner's decision |
+| Not understood yet, nothing wrong is saved: part payment in the same message as the sale, "aaj cash mein 4300 aaya", "Paid 150 for newspaper", "Maaf karna, Meena ne 200 diye", "10 rupaye wale chips 5 packet beche" | open |
+
 ## Fabric shop files tried: 2 Jan 2027
 
 A stock report of 30 fabrics and a month's sales file were added to the live shop on purpose, so Stock there lists 104 items
@@ -51,7 +71,8 @@ quantities, and 40 made-up days played in a copy.
 | "1 days overdue" | fixed |
 | "1 dozen Ball pen" asks how many pieces, as the price could be for a dozen or for one | by choice |
 | "If Meena pays 1000 how much will she owe?" shows what she owes now, not the amount after | by choice |
-| Not understood yet, nothing wrong is saved: "aaj cash mein 4300 aaya", "Sold six toothbrush …" (no unit), "Paid 150 for newspaper", "gir gaya", "sold … for 100, he paid 60 and rest on credit" | open |
+| "Sold six toothbrush …" (no unit) and "gir gaya" weren't understood | fixed 2 Jan |
+| Not understood yet, nothing wrong is saved: "aaj cash mein 4300 aaya", "Paid 150 for newspaper", "sold … for 100, he paid 60 and rest on credit" | open |
 
 ## 1 Jan 2027, building the daily simulation (made-up days played in memory only)
 

@@ -113,6 +113,10 @@ def _read(text, toks, i, counted) -> tuple[str, int, str] | None:
                 plus = D(0)
             j += 1
             continue
+        if w in PLUS and abs(PLUS[w]) == D("0.25") and cur is None and last is None and not plus and re.match(r"\s*(?:kgs?|kilos?|lit(?:re|er)s?|met(?:re|er)s?|quintals?|dozen|darjan)\b", text[toks[j].end():], re.IGNORECASE):
+            cur, in_words = D(1) + PLUS[w], True           # "sava kilo" is 1.25, "paun kilo" is 0.75
+            j += 1
+            break
         if w in HALF and cur is None and last is None:
             after = text[toks[j].end():]
             if counted.match(after) or re.match(r"\s+a\s+(?:dozen|kg|kilo|bag|packet)\b", after, re.IGNORECASE):

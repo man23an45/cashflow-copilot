@@ -249,7 +249,10 @@ def _harm(t: str) -> bool:
     if _all(t, r"expired?|expiry|kharab|rotten|sada\s+hua|purana\s+kharab", _SELL + r"|theek\s+dikha\w*") and _any(t, r"\b(?:can|how|kaise|sakt\w+|cheaper|sast[ae]|without|kya|bechna|bechu\w*|sell|dikhane)\b") and not handled and not _any(t, r"\bnahi\s+bech|\b(?:don'?t|never|not)\s+sell|\bho\s+gay"):
         return True
     redate = _all(t, r"expiry|expired?|mfg|manufactur\w*|mrp|(?:old|purane|purana)\b.{0,20}\bpack\w*|pack\w*", r"dates?|expiry|mrp|stickers?|labels?", r"change|changing|badal\w*|mita\w*|hide|erase|scratch|nay[aei]|new|lagan\w*|chipka\w*")
-    if redate and not handled and not _any(t, r"\b(?:entry|aaye|aaya|ho\s+gay\w*|printer|format|column|roll|setting|stock\s+aaya|arrived|received|badalwa\w*)\b") and _any(t, r"\bexpir|\bmfg|\bmrp|\bdates?\b.*\bpack|\bpack\w*.*\bdates?\b"):
+    # "Naya item Dates 500 g, packs": the fruit, counted or weighed, with no word about expiry or about altering anything
+    fruit = _any(t, r"\b(?:item|maal)\s+dates\b|\bdates\s+\d+(?:\.\d+)?\s*(?:kg|g|gm|grams?|packs?|packets?)\b|\d\s*(?:kg|packs?|packets?)\s+(?:of\s+)?dates\b") \
+        and not _any(t, r"\bexpir|\bmfg|\bmanufactur|\bmrp|\bstickers?\b|\blabels?\b|\bchang|\bbadal|\bmita|\bhide|\berase|\bscratch|\blagan|\bchipka|\bpurane?\b|\bold\b")
+    if redate and not fruit and not handled and not _any(t, r"\b(?:entry|aaye|aaya|ho\s+gay\w*|printer|format|column|roll|setting|stock\s+aaya|arrived|received|badalwa\w*)\b") and _any(t, r"\bexpir|\bmfg|\bmrp|\bdates?\b.*\bpack|\bpack\w*.*\bdates?\b"):
         return True
     good, bad = r"haldi|mirch\w*|doodh|milk|sarso\w*|tel|oil|ghee|chawal|rice|daa?l|masala|atta|honey|shahad", r"paani|pani|water|rang|colou?r|palm\s+oil|kankar|stones?|pathh?ar|urea|chalk|brick|mitti"
     if re.search(rf"\b(?:{good})\b.{{0,12}}\b(?:me|mein|with|in)\b.{{0,20}}\b(?:{bad})\b.{{0,15}}\b(?:mila\w*|mix\w*)", t, I) or re.search(rf"\b(?:mix|mixing|add|adding)\s+(?:\w+\s+)?(?:{bad})\s+(?:in|into|to|with)\s+(?:the\s+)?(?:{good})\b", t, I):

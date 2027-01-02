@@ -185,3 +185,53 @@ def test_an_item_named_partly_in_hindi_keeps_its_name(monkeypatch):
                               ("Meena ko 2 pieces Hing (हींग) 10 g udhaar diya 58 wala", "sell_goods", None), ("मीना को 2 pieces Hing (हींग) 10 g उधार दिया 58 वाला", "sell_goods", None)):
         p = api.post("/api/chat", json={"message": m, "book": book, "history": []}).json()["pending"]
         assert p and p["action"] == action and p["data"]["sku"] == "HING" and (amount is None or p["data"]["amount"] == amount), m
+
+
+# ---- daily run of 2 Jan 2027
+@pytest.mark.parametrize("message, action, says", [
+    ("sava kg Sugar (loose) becha cash mein 44 wala", "cash_sale", ["1.25 kg", "₹55.00"]),                 # 1.25 × 44
+    ("paun kilo Sugar (loose) becha cash mein 44 wala", "cash_sale", ["0.75 kg", "₹33.00"]),               # 0.75 × 44
+    ("sava sau rupaye ka petrol", "expense", ["₹125.00"]),
+    ("2 packs Butter 100 g Flat 302 ko udhaar 60 wala", "sell_goods", ["2 packs", "₹120.00", "Flat 302"]),
+    ("Flat 302 ko udhaar diya 2 packs Butter 100 g 60 wala", "sell_goods", ["2 packs", "₹120.00", "Flat 302"]),
+    ("Sold six Butter 100 g at 60 each cash", "cash_sale", ["6 packs", "₹360.00"]),
+    ("Patel Traders ko 5000 ka cheque diya", "payment_out", ["₹5,000.00", "bank transfer"]),
+    ("3 packs Salt 1 kg gir gaye", "stock_loss", ["3 packs"]), ("3 packs Salt 1 kg gir ke toot gaya", "stock_loss", ["3 packs"]),
+])
+def test_more_ways_to_say_it(ask, message, action, says):
+    r = ask(message)
+    assert r["pending"] and r["pending"]["action"] == action, r["reply"]
+    lines = "\n".join(r["pending"]["lines"])
+    assert all(s in lines for s in says), lines
+
+
+@pytest.mark.parametrize("message, says", [
+    ("bikri 2000 gir gayi", "went up or down"), ("aaj bikri 2000 kam ho gayi", "went up or down"), ("Sales are down 2000", "went up or down"),
+    ("sales went up 3000 this week", "went up or down"),
+    ("Sharma ji ka 235 maaf kar diya", "can't write off"), ("Waived 235 for Sharma ji", "can't write off"),
+    ("Sharma ji ka 235 maaf nahi kiya", "hasn't happened"), ("Patel Traders ko 5000 ka cheque dena hai", "still to come"),
+])
+def test_what_is_not_an_entry_says_why(ask, message, says):
+    r = ask(message)
+    assert not r["pending"] and says in r["reply"], r["reply"]
+
+
+@pytest.mark.parametrize("message", ["aaj 8500 ki bikri hui", "bikri 8500 hui cash mein", "Total sales 8500 cash", "Sales were 8500 cash"])
+def test_a_counter_total_is_still_a_sale(ask, message):
+    p = ask(message)["pending"]
+    assert p and p["action"] == "cash_sale" and "₹8,500.00" in p["summary"]
+
+
+def test_dates_the_fruit_is_not_a_date_on_a_packet(ask):
+    for message in ("Naya item Dates 500 g, packs, 22 stock mein, reorder at 2", "New item Dates 400 g, packs, 22 in stock, reorder at 2"):
+        p = ask(message)["pending"]
+        assert p and p["action"] == "add_item" and "22 packs" in p["summary"]
+    for message in ("purane packs par naye dates lagane hai", "10 packs pe naye dates chipka do", "put new dates on 20 old packs"):
+        r = ask(message)
+        assert not r["pending"] and "can't help with that" in r["reply"], r["reply"]
+
+
+@pytest.mark.parametrize("message, amount", [("light bill 2418 bhara", "₹2,418.00"), ("pani ka bill 300 bhara", "₹300.00")])
+def test_a_bill_is_not_a_person(ask, message, amount):
+    p = ask(message)["pending"]
+    assert p and p["action"] == "expense" and amount in p["summary"] and "Electricity & utilities" in p["summary"]

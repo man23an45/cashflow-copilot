@@ -246,7 +246,7 @@ SAID: list[tuple[str, str]] = [
     (rf"^\s*(.+?)\s+ne\s+{NUM}\s*(?:rupaye|rs)?\s*(?:ka |ke )?{_WALLET}\s+(?:kiya|kiye|kar\s?diya|kar\s?diye|bheja|bheje)\b(.*)$", r"received ₹\2 from \1 by UPI\3"),
     (rf"^\s*(.+?)\s+ko\s+{NUM}\s*(?:rupaye|rs)?\s*(?:ka |ke )?{_WALLET}\s+(?:kiya|kiye|kar\s?diya|kar\s?diye|bheja|bheje)\b(.*)$", r"paid ₹\2 to \1 by UPI\3"),
     # "Om Bhandar ko 2200 rupaye cash diye"
-    (rf"^\s*(.+?)\s+ko\s+{NUM}\s*(?:rupaye|rs)?\s*(cash|nakad|card|cheque|check|neft)\s*(?:se\s+|me\s+|mein\s+)?(?:de diye|de diya|diye|diya)\b(.*)$", r"paid ₹\2 to \1 by \3\4"),
+    (rf"^\s*(.+?)\s+ko\s+{NUM}\s*(?:rupaye|rs)?\s*(?:k[aei]\s+(?=che))?(cash|nakad|card|cheque|check|neft)\s*(?:se\s+|me\s+|mein\s+)?(?:de diye|de diya|diye|diya)\b(.*)$", r"paid ₹\2 to \1 by \3\4"),
     # "bulb badalwaya 450", "fridge theek karaya 1200"
     (rf"^\s*(\D+?)\s+(?:badalwaya|badalwaye|badalwayi|banwaya|banwayi|(?:theek|thik|repair)\s+kar(?:aya|ayi|waya|wayi))\s*(?:ka\s+|mein\s+)?{NUM}\b(.*)$", r"paid ₹\2 \1 repair\3"),
     # a customer carries it off: "Imran Bhai 3 packs Butter le gaya 61 wala" (never "ghar le gaya")

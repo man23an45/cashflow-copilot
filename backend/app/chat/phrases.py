@@ -18,6 +18,10 @@ TILL_CASH = ("Cash kept or left in the till isn't a sale, so I haven't made an e
              "**Total cash sales ₹5,000**.")
 BOUNCED = ("If a cheque bounced and its payment is already saved, cancel that payment: say **Cancel E0012** with its own number from Records → Entries, and the amount is due again. "
            "I haven't made an entry.")
+WRITE_OFF = ("I can't write off what a customer owes yet, so I haven't made an entry and their balance stays as it is.")
+_WRITE_OFF = re.compile(r"\bmaaf\s+(?:kar\s*)?(?:diy[ae]|di|kiy[ae]|ki)\b|\b(?:waived?|forgave|forgiven)\b|\b(?:write|wrote|written)[\s-]*off\b", I)
+SALES_MOVED = "That's how much sales went up or down, not a sale, so I haven't made an entry. Ask **How much did I sell this week?** to see your own figures."
+_SALES_MOVED = re.compile(r"\b(?:bikri|sales?|dhanda|galla)\b(?:\W+(?!hu[aie]\b|ki\b)\w+){0,5}?\W+(?:gir\s+ga?y[aei]|gir[ai]|ghat\s+ga?y[aei]|ghat[ai]|(?:kam|zyada|jyada)\s+ho\s+ga?y[aei]|badh\s+ga?y[aei]|badh[ai]|fell|dropped|(?:went|gone|are|is|were|was)\s+(?:down|up)|increased|decreased)\b", I)
 _TILL = re.compile(r"\b(?:gall?[ae]|till|drawer|cash\s*box)\b", I)
 _KEPT = re.compile(r"\b(?:opening|closing|float|chh?utt?[ae]|change|khulle|put|kept|left|dala|dale|daala|daale|rakh[aei]|bach[aei]|pad[ae]|started?\s+with|shuru)\b", I)
 _SOLD = re.compile(r"\b(?:sold|sales?|bikri|becha|beche|bechi|bik[aei]|took|taken|withdrew|nikal\w*|nikaal\w*|liy[ae]|ghar|home|paid|kharch\w*|expenses?|ka\s+hua)\b", I)
@@ -151,6 +155,17 @@ def tidy(text: str, book) -> str:
         text = re.sub(r"^\s*(?:put|write|add)\s+(.+?)\s+(?:on|in|to|under)\s+(.+?)(?:['’]s)?\s+(?:account|khata|tab|name)\b", r"Sold \1 to \2 on credit", text, count=1, flags=I)
     if goods and len(who) == 1 and who[0].kind == "supplier":
         text = re.sub(r"^\s*(\d.+?)\s+(?:came|arrived)\s+from\b", r"Received \1 from", text, flags=I)
+    if len(goods) == 1 and not re.search(r"\b(?:of|kg|dozen)\s*$", text[:L.item_mentions(book, text)[0][0]], I):
+        # "sold six toothbrush": a count in words right before the goods
+        at = L.item_mentions(book, text)[0][0]
+        text = re.sub(r"\b(sold|received|bought|returned)\s+(one|two|three|four|five|six|seven|eight|nine|ten)\s+$",
+                      lambda m: f"{m[1]} {reading.expand_numbers(m[2] + ' kg').split()[0]} ", text[:at], flags=I) + text[at:]
+    text = re.sub(r"^(.+?\s+ko)\s+(udha+r\s+(?:diy[ae]|di))\s+(\d.*)$", r"\1 \3 \2", text, flags=I) if goods and len(who) == 1 else text      # "Meena ko udhaar diya 2 kg sooji 48 wala"
+    if goods and len(who) == 1 and who[0].kind == "customer" and not _VERB.search(re.sub(r"\bdi\b", "", text)) and not reading._PLAN.search(text) and not reading._NEGATIVE.search(text):
+        text = re.sub(r"^(\s*\d.*\sko\s+udha+r)\b", r"\1 diya", text, flags=I)       # goods first, no verb: "2 kg sooji Meena ko udhaar 48 wala"
+    if goods and not who and not re.search(r"\b(?:daam|bhaa?v|rate|price|bikri|sales?)\b", text, I):
+        text = re.sub(r"\s+gir\s+(?:ke|kar|kay)\s+(?=(?:toot|tut|phoot|phat|kharab)\b)", " ", text, flags=I)
+        text = re.sub(r"\s+gir\s+ga?y[aei]\b", " kharab ho gaya", text, flags=I)
     if goods and not who:
         text = re.sub(r"\s+(?:mein\s+|me\s+)?(?:keed[ae]|ghun|phaphund)\s+(?:lag|pad)\s+ga?y[aei]\b", " kharab ho gaya", text, flags=I)
     text = re.sub(r"\bprati\b", "per", text, flags=I)
@@ -225,6 +240,12 @@ def refuse(text: str, history: list[dict], book=None) -> str | None:
             return TILL_CASH
         if re.search(r"\b(?:cheque|check|chek)\b.*\bbounce[ds]?\b|\bbounce[ds]?\b.*\b(?:cheque|check|chek)\b", plain, I) and "?" not in plain:
             return BOUNCED
+        if re.search(r"\d", plain) and _SALES_MOVED.search(plain) and "?" not in plain and not re.search(r"\b(?:sold|becha|beche|bechi|kitn\w+|kyun?|kyon|how|why|did)\b", plain, I):
+            return SALES_MOVED
+        if _WRITE_OFF.search(plain) and "?" not in plain and not re.search(r"\b(?:nahi|nahin|not|never|didn'?t|don'?t)\b", plain, I):
+            from app.ledger import book as L
+            if (who := L.parties_in_text(book, plain)) and all(p.kind == "customer" for p in who):
+                return WRITE_OFF
         if (settled := _all_paid(t, book)):
             return settled
     if re.search(r"\b(?:sales\s?(?:man|men|person|boy)|best\s+staff|which\s+staff|kis\s+(?:ladke|staff))\b", t, I) and re.search(r"\b(?:best|who|which|most|kaun)\b", t, I):

@@ -164,6 +164,8 @@ def _unknown_name(book, question: str) -> str | None:
             if not re.search(rf"\b(?:{L._BUSINESS})$", name, re.IGNORECASE) and (
                     L.items_in_text(book, name) or L.expense_category(name) != L.OTHER_EXPENSE):
                 continue
+            if re.fullmatch(r"light|water|pani|paani", name, re.IGNORECASE) and re.search(rf"\b{name}\s+(?:ka\s+|ke\s+)?bill\b", whole, re.IGNORECASE):
+                continue                                   # "light bill 2418 bhara": a bill, not somebody called Light
             try:
                 L.find_party(book, name)
             except L.LedgerError as exc:
