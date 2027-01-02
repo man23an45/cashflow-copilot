@@ -37,7 +37,7 @@ export const hinglish = {
     galla: "Galla",
     dena: "Supplier ko dena",
   },
-  eyebrows: { day: "Dukaan ka din", works: "Kiske saath", trust: "Bharosa", faq: "Sawaal", join: "Free pilot",
+  eyebrows: { stuck: "Aapka udhaar", day: "Dukaan ka din", works: "Kiske saath", trust: "Bharosa", faq: "Sawaal", join: "Free pilot",
               speak: "Hinglish aur awaaz", summary: "Subah ki summary", try: "Khud try kijiye" },
   hero: {
     strip: "Kirana aur wholesale dukaanon ke liye",
@@ -90,6 +90,32 @@ export const hinglish = {
                 "Kul baaki: ₹27,000.00. Kripya apni suvidha anusaar jaldi bhugtaan kar dijiye."],
         actions: ["WhatsApp par bhejiye", "Reminder copy kijiye"] },
     ],
+  },
+  // the demo shop's book: what customers owe, what the shop owes, what is below its reorder level
+  chits: {
+    before: "Abhi sab parchiyon par hai, aur aapke dimaag mein.",
+    after: "Ab sab ek page par, jod apne aap.",
+    cols: [
+      { cat: "vasooli" as const, head: "Lena hai", total: 95500, pre: "₹", post: "", rows: [
+        { name: "Sharma Stores", value: "₹36,000", note: "Sharma se 36000 lene" },
+        { name: "Gupta Kirana", value: "₹32,500", note: "Gupta 32,500 ??" },
+        { name: "Reddy Supermart", value: "₹27,000", note: "Reddy 27 hazaar!!" }] },
+      { cat: "dena" as const, head: "Dena hai", total: 34000, pre: "₹", post: "", rows: [
+        { name: "Patel Traders", value: "₹34,000", note: "Patel ko dena 34000" }] },
+      { cat: "stock" as const, head: "Kam bacha hai", total: 3, pre: "", post: " item", rows: [
+        { name: "Sunflower oil", value: "13 tin", note: "tel - 13 tin" },
+        { name: "Wheat atta", value: "18 bori", note: "atta 18 bori" },
+        { name: "Toor dal", value: "11 bori", note: "toor dal 11 bachi" }] },
+    ],
+    end: "Kisse lena hai, kisko dena hai, kya mangwana hai. Jaise parchi par likhte hain, waise hi app ko bata dijiye.",
+  },
+  stuck: {
+    title: "Aapka kitna paisa bahar hai?",
+    people: "Kitne customer par udhaar hai", each: "Har ek par, andaazan", day: "Aam din ki bikri",
+    outside: "Abhi dukaan se bahar",
+    days: (n: number) => n < 1 ? "Aapki ek din ki bikri se kam." : `Yaani aapki ${n.toLocaleString("en-IN")} din ki bikri.`,
+    cta: "Dekhiye kis par kitna hai",
+    note: "Sirf aapke apne number, guna karke. Hum inhe save nahi karte.",
   },
   speak: {
     title: "Jaise bolte hain, waise poochiye",
@@ -276,6 +302,7 @@ export const hinglish = {
     ],
   },
   join: {
+    shutter: "Namaste!",
     title: "Pilot mein judiye",
     lede: "Hum aisi kirana aur wholesale dukaanein dhoondh rahe hain jo ise roz use karein aur humein batayein ki kya kami hai. Pilot ke dauraan free.",
     points: [

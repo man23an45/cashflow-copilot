@@ -74,6 +74,8 @@ export function JoinPilot({ standalone = false, lang = "hi" }: { standalone?: bo
 
   return (
     <section id="join" className="band join-band" aria-labelledby="join-title">
+      {/* the shop's shutter: only Motion.tsx ever lowers it, so without motion the form is simply there */}
+      {!standalone && <div className="shutter" aria-hidden="true"><p className="shutter-sign">{j.shutter}</p></div>}
       <div className="wrap join-grid">
         <div>
           {!standalone && <Brace>{en.eyebrows.join}</Brace>}

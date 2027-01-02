@@ -8,6 +8,8 @@
 // braces, headings rise word by word, "Dukaan ka ek din" runs down a timeline with a clock that keeps
 // up (wide screens) and a chalk shop whose shutter opens and closes with it, the rules are ticked off
 // as you read them, the lit shapes drift.
+// The big three: loose chits land as one page (driven by the scroll on wide screens, by itself on phones),
+// the khata page lifts open, and the shop's shutter rolls up over "Join the pilot".
 // With prefers-reduced-motion nothing moves, and without JavaScript everything is simply visible:
 // every hidden start state is set here, never in CSS.
 import { useEffect } from "react";
@@ -32,7 +34,16 @@ function splitWords(el: HTMLElement) {
 export function Motion() {
   useEffect(() => {
     const header = document.querySelector(".site-header");
-    const onScroll = () => header?.classList.toggle("is-scrolled", window.scrollY > 8);
+    const coin = document.querySelector<HTMLElement>(".road-coin");
+    const onScroll = () => {
+      header?.classList.toggle("is-scrolled", window.scrollY > 8);
+      // a rupee rolls along the header's edge as you read: where you are on the page
+      const all = document.documentElement.scrollHeight - window.innerHeight;
+      if (coin && all > 0) {
+        const x = Math.min(1, window.scrollY / all) * (window.innerWidth - 20);
+        coin.style.transform = `translateX(${x.toFixed(1)}px) rotate(${(x / 10).toFixed(3)}rad)`;
+      }
+    };
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
@@ -52,6 +63,55 @@ export function Motion() {
       document.querySelectorAll<HTMLElement>("[data-split]").forEach(splitWords);
 
       const mm = gsap.matchMedia();
+      // 1b. loose chits become one page. The markup is the finished page; here each chit is thrown back to
+      //     where it lay on the board, and brought in. Wide screens: the scroll drives it while the page
+      //     holds still. Phones: it plays by itself, so nobody has to scroll through it.
+      mm.add({ wide: "(min-width: 900px) and (min-height: 600px)", narrow: "(max-width: 899.98px), (max-height: 599.98px)" }, (m) => {
+        const chits = document.querySelector<HTMLElement>(".chits");
+        if (!chits) return;
+        const pin = chits.querySelector<HTMLElement>(".chits-pin")!;
+        const wide = Boolean(m.conditions?.wide);
+        chits.classList.add("is-live");
+        chits.classList.toggle("is-pinned", wide);
+        // where each lies, as a share of the board, and how it's turned
+        const LIE = [[0.22, 0.56, -7], [0.51, 0.47, 5], [0.81, 0.46, -6], [0.4, 0.74, 7], [0.64, 0.64, -10], [0.16, 0.86, 5], [0.83, 0.8, 8]];
+        const notes = gsap.utils.toArray<HTMLElement>(".chit");
+        const away = (k: number, axis: 0 | 1) => () => {
+          const w = pin.clientWidth, h = pin.clientHeight;
+          let x = 0, y = 0;                                         // its resting place, without transforms
+          for (let n: HTMLElement | null = notes[k]; n && n !== pin; n = n.offsetParent as HTMLElement | null) { x += n.offsetLeft; y += n.offsetTop; }
+          const fx = wide ? LIE[k][0] : 0.5 + (LIE[k][0] - 0.5) * 0.6;
+          return axis === 0 ? fx * w - (x + notes[k].offsetWidth / 2) : LIE[k][1] * h - (y + notes[k].offsetHeight / 2);
+        };
+        const c = gsap.timeline({ defaults: { ease: "power2.inOut" }, scrollTrigger: wide
+          ? { trigger: chits, start: "top top", end: "bottom bottom", scrub: 0.5, invalidateOnRefresh: true }
+          : { trigger: chits, start: "top 45%", once: true } });
+        notes.forEach((n, k) => {
+          const at = 0.5 + k * 0.16;
+          c.fromTo(n, { x: away(k, 0), y: away(k, 1), rotation: LIE[k][2], scale: wide ? 1.12 : 1 }, { x: 0, y: 0, rotation: 0, scale: 1, duration: 1 }, at)
+            .fromTo(n.querySelector(".chit-note"), { opacity: 1, rotationX: 0 }, { opacity: 0, rotationX: -80, duration: 0.35, ease: "power1.in" }, at + 0.62)
+            .fromTo(n.querySelector(".chit-row"), { opacity: 0 }, { opacity: 1, duration: 0.35 }, at + 0.85);
+        });
+        c.fromTo(".chits-before", { opacity: 1, y: 0 }, { opacity: 0, y: -24, duration: 0.45 }, 0.75)
+          .fromTo(".chits-after", { opacity: 0, y: 30 }, { opacity: 1, y: 0, duration: 0.6, ease: "power3.out" }, 1.15)
+          .fromTo(".chits-col", { "--line-in": 0 }, { "--line-in": 1, duration: 0.5 }, 0.9)
+          .fromTo(".chits-head, .chits-total", { opacity: 0 }, { opacity: 1, duration: 0.4 }, 1.2);
+        gsap.utils.toArray<HTMLElement>(".chits-total").forEach((el, k) => {
+          const to = Number(el.dataset.to), v = { n: 0 };
+          if (to < 10) return;                                     // a count of items just appears ("1 items" would flash by)
+          c.fromTo(v, { n: 0 }, { n: to, duration: 0.9, ease: "power1.out", onUpdate: () => {
+            el.textContent = `${el.dataset.pre}${Math.round(v.n).toLocaleString("en-IN")}${el.dataset.post}`;
+          } }, 1.5 + k * 0.1);
+        });
+        c.fromTo(".chits-end", { opacity: 0, y: 14 }, { opacity: 1, y: 0, duration: 0.5 }, 2.35).to({}, { duration: 0.45 });
+        return () => {
+          chits.classList.remove("is-live", "is-pinned");
+          chits.querySelectorAll<HTMLElement>(".chits-total").forEach((el) => {
+            el.textContent = `${el.dataset.pre}${Number(el.dataset.to).toLocaleString("en-IN")}${el.dataset.post}`;
+          });
+        };
+      });
+
       const ctx = gsap.context(() => {
         // chalk strokes: every path has pathLength=1, so dash 1 / offset 1 hides it, 0 draws it
         gsap.set(".chalk-svg path", { strokeDasharray: 1, strokeDashoffset: 1 });
@@ -151,6 +211,29 @@ export function Motion() {
           gsap.to(el.querySelector(".rule-tick path"), { strokeDashoffset: 0, duration: 0.5, ease: "power2.out",
             scrollTrigger: { trigger: el, start: "top 72%", once: true } });
         });
+
+        // 5b. the khata opens: the page lifts up towards you as you reach it
+        gsap.fromTo(".khata-page", { rotationX: -16, y: 70, scale: 0.95, transformPerspective: 1100, transformOrigin: "50% 0%" },
+                    { rotationX: 0, y: 0, scale: 1, ease: "none", clearProps: "transform",
+                      scrollTrigger: { trigger: ".khata-page", start: "top 100%", end: "top 45%", scrub: 0.4 } });
+
+        // 5c. the chalk tally is counted out the first time you see it
+        gsap.from(".tally path", { strokeDashoffset: 1, duration: 0.22, stagger: 0.07, ease: "power1.out",
+                                   scrollTrigger: { trigger: ".tally", start: "top 85%", once: true }, clearProps: "strokeDashoffset" });
+
+        // 5d. the shop opens: the shutter over "Join the pilot" rolls up once, on its own, when you arrive.
+        //     Reaching into the form (keyboard, a link) opens it at once, so it can never be in the way.
+        const shutter = document.querySelector<HTMLElement>(".shutter");
+        if (shutter) {
+          const band = shutter.parentElement!;
+          gsap.set(shutter, { display: "flex" });
+          const up = gsap.timeline({ paused: true })
+            .to(shutter, { y: 7, duration: 0.14, ease: "power1.out" })
+            .to(shutter, { yPercent: -101, duration: 1.35, ease: "power3.inOut" })
+            .set(shutter, { display: "none" });
+          ScrollTrigger.create({ trigger: band, start: "top 62%", once: true, onEnter: () => up.play() });
+          band.addEventListener("focusin", () => up.progress(1), { once: true });
+        }
 
         // 6. join card
         gsap.from(".join-card", { y: 40, opacity: 0, duration: 0.9, ease: "expo.out", clearProps: CLEAR,

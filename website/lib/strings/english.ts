@@ -34,7 +34,7 @@ export const english: Site = {
     galla: "Galla",
     dena: "To pay suppliers",
   },
-  eyebrows: { day: "A day at the shop", works: "Works with", trust: "Trust", faq: "Questions", join: "Free pilot",
+  eyebrows: { stuck: "Your udhaar", day: "A day at the shop", works: "Works with", trust: "Trust", faq: "Questions", join: "Free pilot",
               speak: "Hinglish and voice", summary: "Morning summary", try: "Try it yourself" },
   hero: {
     strip: "For kirana and wholesale shops",
@@ -84,6 +84,32 @@ export const english: Site = {
                 "Total due: ₹27,000.00. Kindly arrange the payment at your earliest convenience."],
         actions: ["Send on WhatsApp", "Copy reminder"] },
     ],
+  },
+  // the demo shop's book: what customers owe, what the shop owes, what is below its reorder level
+  chits: {
+    before: "Right now it's on chits, and in your head.",
+    after: "Now it's one page that adds itself up.",
+    cols: [
+      { cat: "vasooli" as const, head: "To collect", total: 95500, pre: "₹", post: "", rows: [
+        { name: "Sharma Stores", value: "₹36,000", note: "Sharma se 36000 lene" },
+        { name: "Gupta Kirana", value: "₹32,500", note: "Gupta 32,500 ??" },
+        { name: "Reddy Supermart", value: "₹27,000", note: "Reddy 27 hazaar!!" }] },
+      { cat: "dena" as const, head: "To pay", total: 34000, pre: "₹", post: "", rows: [
+        { name: "Patel Traders", value: "₹34,000", note: "Patel ko dena 34000" }] },
+      { cat: "stock" as const, head: "Running low", total: 3, pre: "", post: " items", rows: [
+        { name: "Sunflower oil", value: "13 tins", note: "tel - 13 tin" },
+        { name: "Wheat atta", value: "18 bags", note: "atta 18 bori" },
+        { name: "Toor dal", value: "11 bags", note: "toor dal 11 bachi" }] },
+    ],
+    end: "Who to collect from, who to pay, what to reorder. Just tell the app, the way you'd scribble it.",
+  },
+  stuck: {
+    title: "How much of your money is sitting outside?",
+    people: "Customers who owe you", each: "Each owes, on average", day: "Sales on a normal day",
+    outside: "Outside your shop right now",
+    days: (n: number) => n < 1 ? "Less than a day of your sales." : `That's ${n.toLocaleString("en-IN")} ${n === 1 ? "day" : "days"} of your sales.`,
+    cta: "See exactly who owes it",
+    note: "Only your own numbers, multiplied. We don't save them.",
   },
   speak: {
     title: "Ask the way you talk",
@@ -270,6 +296,7 @@ export const english: Site = {
     ],
   },
   join: {
+    shutter: "Good morning!",
     title: "Join the pilot",
     lede: "We're looking for kirana and wholesale shops that will use it every day and tell us what's missing. Free during the pilot.",
     points: [

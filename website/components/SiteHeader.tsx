@@ -41,6 +41,7 @@ export function SiteHeader({ lang = "hi" }: { lang?: Lang }) {
           ]} />
         </div>
       </div>
+      <span className="road-coin" aria-hidden="true"><i>₹</i></span>
     </header>
   );
 }
