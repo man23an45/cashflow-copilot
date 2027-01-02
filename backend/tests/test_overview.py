@@ -36,6 +36,9 @@ def test_attention_matches_ledger_functions():
     bal = ledger.balances_summary(b, AS_OF)
     assert o["attention"]["dues"]["to_collect"] == bal["customers_owe_you"]
     assert o["attention"]["dues"]["to_pay"] == bal["you_owe_suppliers"]
+    late = lambda rows: max((r["days_overdue"] for r in rows), default=0)
+    assert o["attention"]["dues"]["to_pay_oldest_days"] == late(bal["unpaid_purchase_bills"]) > 0
+    assert o["attention"]["dues"]["to_collect_oldest_days"] == late(bal["unpaid_sales_invoices"]) > 0
     assert o["attention"]["dues"]["to_collect"]["display"] == "₹95,500.00"   # hand-checked (acceptance)
 
 

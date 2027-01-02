@@ -37,7 +37,7 @@ export function Glance({ o, a, mirror }: { o: Overview; a: NonNullable<Overview[
   const s = words.glance;
   const d = a.dues;
   const late = d.to_collect_overdue_count;
-  const longest = Math.max(late ? 1 : 0, ...a.follow_ups.map((f) => f.days_overdue));
+  const longest = d.to_collect_oldest_days ?? Math.max(late ? 1 : 0, ...a.follow_ups.map((f) => f.days_overdue));
   const out = a.low_stock.filter((r) => Number(r.quantity) === 0).length;       // the list names the emptiest first
   const soldToday = !!o.today && Number(o.today.sales_total.value) > 0;
   const sold = soldToday ? o.today!.sales_total : o.yesterday?.sales_total;
@@ -55,7 +55,7 @@ export function Glance({ o, a, mirror }: { o: Overview; a: NonNullable<Overview[
       </div>
       <ul className="glance-row">
         <Cell href="/records/stock" job="stock" label={s.low} value={s.items(a.low_stock_count)} sub={out ? s.out(out) : undefined} subClass="low" />
-        <Cell href="/records/parties" job="pay" label={s.toPay} value={<Amount>{d.to_pay.display}</Amount>} sub={d.to_pay_overdue_count ? s.late(d.to_pay_overdue_count) : undefined} subClass="soon" />
+        <Cell href="/records/parties" job="pay" label={s.toPay} value={<Amount>{d.to_pay.display}</Amount>} sub={d.to_pay_overdue_count ? s.late(d.to_pay_overdue_count) : undefined} subClass={lateClass(d.to_pay_oldest_days ?? 1)} />
         {!mirror && sold && <Cell href="/records/entries" job="sold" label={soldToday ? s.soldToday : s.soldYesterday} value={<Amount>{sold.display}</Amount>} />}
       </ul>
       {brief && (

@@ -299,6 +299,7 @@ export type Overview = {
     low_stock_count: number;
     dues: { to_collect: Money; to_collect_overdue: Money; to_collect_overdue_count: number;
             to_pay: Money; to_pay_overdue: Money; to_pay_overdue_count: number;
+            to_collect_oldest_days?: number; to_pay_oldest_days?: number;
             largest_customer_dues: { party: string; owes_you: Money }[] };
     follow_ups: { party: string; invoices: string[]; days_overdue: number; outstanding: Money }[];
     follow_up_count: number;

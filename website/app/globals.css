@@ -763,7 +763,8 @@ details[open] > summary .plus::after { transform: rotate(0deg); }
 @media (max-width: 719.98px) { .day-ask { font-size: var(--t-l); } .lede, .hero-lede { line-height: 1.42; } }
 
 /* the plain facts about a money app, before anyone has to ask */
-.hero-facts { list-style: none; margin: var(--s-5) 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px 0; max-width: 44rem; color: var(--muted); font-size: var(--t-m); line-height: 1.4; }
+.hero-facts { list-style: none; margin: var(--s-5) 0 0; padding: 0; max-width: 32rem; text-wrap: pretty; color: var(--muted); font-size: var(--t-m); line-height: 1.5; }
+.hero-facts li { display: inline; }
 .hero-facts li:not(:last-child)::after { content: "·"; margin: 0 0.6em; color: var(--muted); }
 
 /* the green fill means the same thing everywhere: the one action that matters */
@@ -773,9 +774,7 @@ details[open] > summary .plus::after { transform: rotate(0deg); }
 .day-card:focus { outline: none; }
 @media (max-width: 719.98px) {
   .band { padding-block: 44px; }
-  /* the facts read as one line that wraps, not five rows */
-  .hero-facts { display: block; margin-top: var(--s-4); }
-  .hero-facts li { display: inline; }
+  .hero-facts { margin-top: var(--s-4); }
   .hero-facts li::after { margin: 0 0.45em; }
   /* said once already: these facts are beside the first button, and the voice points are in the lede */
   .join-points, .sp-points, .tag-row:last-child { display: none; }

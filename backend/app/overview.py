@@ -39,7 +39,9 @@ def _dues(book: ledger.Book, as_of: date) -> dict[str, Any]:
     overdue_in = [r for r in summary["unpaid_sales_invoices"] if r["days_overdue"] > 0]
     overdue_out = [r for r in summary["unpaid_purchase_bills"] if r["days_overdue"] > 0]
     total = lambda rows: ledger._money(sum((Decimal(r["outstanding"]["value"]) for r in rows), Decimal("0")))
+    oldest = lambda rows: max((r["days_overdue"] for r in rows), default=0)
     return {
+        "to_collect_oldest_days": oldest(overdue_in), "to_pay_oldest_days": oldest(overdue_out),
         "to_collect": summary["customers_owe_you"],
         "to_collect_overdue": total(overdue_in),
         "to_collect_overdue_count": len(overdue_in),
