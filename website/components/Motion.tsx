@@ -1,8 +1,7 @@
 "use client";
 
-// The board comes alive (GSAP + ScrollTrigger). On load: the headline rises line by line, chalk
-// circles "chat mein", the khata is written and Gupta's 32,500 is struck out and rewritten as
-// 27,500 when his UPI comes in, and the 3D phone swings in and turns to face you as you scroll.
+// The page comes alive (GSAP + ScrollTrigger). The hero's opening is not here: it is CSS (globals.css), so it
+// starts with the first paint and runs off the main thread while this script is still loading.
 // Feature moments play once as they come into view: the voice question and its matching figures,
 // the morning summary travelling to WhatsApp, the pay card and its QR, the try-it cards. On scroll: section labels open their
 // braces, headings rise word by word, "Dukaan ka ek din" runs down a timeline with a clock that keeps
@@ -11,7 +10,7 @@
 // The big three: loose chits land as one page (driven by the scroll on wide screens, by itself on phones),
 // the khata page lifts open, and the shop's shutter rolls up over "Join the pilot".
 // With prefers-reduced-motion nothing moves, and without JavaScript everything is simply visible:
-// every hidden start state is set here, never in CSS.
+// below the hero every hidden start state is set here, never in CSS.
 import { useEffect } from "react";
 
 // once an entrance has played, hand the element back to CSS (so hover effects can move it)
@@ -35,10 +34,15 @@ export function Motion() {
   useEffect(() => {
     const header = document.querySelector(".site-header");
     const coin = document.querySelector<HTMLElement>(".road-coin");
+    // measured when the page changes height, never while scrolling (reading it there forces a layout)
+    let all = 0;
+    const measure = () => { all = document.documentElement.scrollHeight - window.innerHeight; };
+    const ro = new ResizeObserver(measure);
+    ro.observe(document.body);
+    measure();
     const onScroll = () => {
       header?.classList.toggle("is-scrolled", window.scrollY > 8);
       // a rupee rolls along the header's edge as you read: where you are on the page
-      const all = document.documentElement.scrollHeight - window.innerHeight;
       if (coin && all > 0) {
         const x = Math.min(1, window.scrollY / all) * (window.innerWidth - 20);
         coin.style.transform = `translateX(${x.toFixed(1)}px) rotate(${(x / 10).toFixed(3)}rad)`;
@@ -47,7 +51,7 @@ export function Motion() {
     onScroll();
     window.addEventListener("scroll", onScroll, { passive: true });
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      return () => window.removeEventListener("scroll", onScroll);
+      return () => { ro.disconnect(); window.removeEventListener("scroll", onScroll); };
     }
 
     let cleanup = () => {};
@@ -57,8 +61,7 @@ export function Motion() {
       const { ScrollTrigger } = await import("gsap/ScrollTrigger");
       if (cancelled) return;
       gsap.registerPlugin(ScrollTrigger);
-      // keep to real time: on a slow device GSAP would otherwise stretch animations (it treats a
-      // long frame as 33 ms), and the headline could take a minute to appear. Skip frames instead.
+      // keep to real time on a slow device: skip frames rather than stretch the animation
       gsap.ticker.lagSmoothing(0);
       document.querySelectorAll<HTMLElement>("[data-split]").forEach(splitWords);
 
@@ -113,33 +116,6 @@ export function Motion() {
       });
 
       const ctx = gsap.context(() => {
-        // chalk strokes: every path has pathLength=1, so dash 1 / offset 1 hides it, 0 draws it
-        gsap.set(".chalk-svg path", { strokeDasharray: 1, strokeDashoffset: 1 });
-
-        // 1. the board on load
-        const tl = gsap.timeline({ defaults: { ease: "power4.out" } });
-        tl.from(".hero .brace", { opacity: 0, y: 10, duration: 0.5 })
-          .from(".display .line-in", { yPercent: 115, duration: 1.05, stagger: 0.12 }, 0.05)
-          .to(".circle-mark path", { strokeDashoffset: 0, duration: 0.9, ease: "power2.inOut" }, 0.85)
-          .from("[data-rise]", { opacity: 0, y: 18, duration: 0.7, stagger: 0.08, ease: "power3.out" }, 0.7)
-          .to(".tick path", { strokeDashoffset: 0, duration: 0.45, ease: "power2.out" }, 1.25)
-          .from(".p3d-stage", { y: 24, opacity: 0, duration: 1.1, ease: "expo.out" }, 0.4)
-          .fromTo(".p3d-stage", { "--ry": "-28deg", "--rx": "10deg" }, { "--ry": "-18deg", "--rx": "8deg", duration: 1.4, ease: "expo.out" }, 0.4)
-          .from(".blob", { scale: 0.6, opacity: 0, duration: 1.6, stagger: 0.15, ease: "expo.out" }, 0.4)
-          .from(".phone-arrow", { opacity: 0, x: -10, duration: 0.5 }, 1.5)
-          .to(".phone-arrow path", { strokeDashoffset: 0, duration: 0.6, stagger: 0.25, ease: "power2.inOut" }, 1.55)
-          // the khata: title, rule, each line written left to right
-          .from(".khata-title", { clipPath: "inset(0 100% 0 0)", duration: 0.6, ease: "power1.inOut" }, 1.4)
-          .to(".khata-rule path", { strokeDashoffset: 0, duration: 0.5, ease: "power1.inOut" }, 1.8)
-          .from(".khata-row", { clipPath: "inset(0 100% 0 0)", duration: 0.6, stagger: 0.25, ease: "power1.inOut" }, 1.95)
-          .set(".khata-new", { opacity: 0 }, 0)
-          // ...then Gupta pays by UPI: strike, and the new amount is written in
-          .to(".strike path", { strokeDashoffset: 0, duration: 0.45, ease: "power2.in" }, 3.4)
-          .fromTo(".khata-new", { opacity: 1, clipPath: "inset(0 100% 0 0)" },
-                  { clipPath: "inset(0 0% 0 0)", duration: 0.7, ease: "power1.inOut" }, 3.85);
-        // failsafe: whatever the device, the board is complete 6 seconds after load
-        gsap.delayedCall(6, () => { if (tl.progress() < 1) tl.progress(1); });
-
         // 2. section labels open their braces; headings rise word by word
         gsap.utils.toArray<HTMLElement>(".band .brace").forEach((el) => {
           const [a, b] = el.querySelectorAll(".brace-b");
@@ -156,14 +132,16 @@ export function Motion() {
         });
 
         // 3. the lit shapes drift as the board scrolls away
-        gsap.to(".blob-a", { yPercent: -18, ease: "none", scrollTrigger: { trigger: ".hero", start: "top top", end: "bottom top", scrub: true } });
-        gsap.to(".blob-b", { yPercent: 24, ease: "none", scrollTrigger: { trigger: ".hero", start: "top top", end: "bottom top", scrub: true } });
+        // explicit start values: the shapes may still be opening (CSS) when this reads them
+        const REST = { yPercent: 0, rotation: 0, scale: 1, x: 0, y: 0 };
+        gsap.fromTo(".blob-a", REST, { yPercent: -18, rotation: 40, ease: "none", scrollTrigger: { trigger: ".hero", start: "top top", end: "bottom top", scrub: true } });
+        gsap.fromTo(".blob-b", REST, { yPercent: 24, rotation: -50, ease: "none", scrollTrigger: { trigger: ".hero", start: "top top", end: "bottom top", scrub: true } });
 
-        // 3b. the phone turns to face you as the board scrolls away
-        //     explicit start values, so scrolling back up always returns it to the same resting angle
-        gsap.fromTo(".p3d-stage", { "--ry": "-18deg", "--rx": "8deg", "--rz": "2deg" },
-                    { "--ry": "-8deg", "--rx": "4deg", "--rz": "0deg", ease: "none", immediateRender: false,
-                      scrollTrigger: { trigger: ".hero", start: "top top", end: "bottom top", scrub: 0.8 } });
+        // 3b. the phone turns to face you as the board scrolls away. A plain transform on one wrapper, so the
+        //     browser moves a finished picture and nothing inside the phone is worked out again.
+        gsap.fromTo(".p3d-turn", { rotationY: 0, rotationX: 0, rotationZ: 0, scale: 1, x: 0, y: 0 },
+                    { rotationY: 10, rotationX: -4, rotationZ: -2, ease: "none",
+                      scrollTrigger: { trigger: ".hero", start: "top top", end: "bottom top", scrub: 0.5 } });
 
         // 3c. Hinglish and voice: the mic listens, the question is written, both answers arrive,
         //     then the figures light up in pairs (English ↔ Hinglish) to show they are the same
@@ -306,7 +284,7 @@ export function Motion() {
       void document.fonts?.ready.then(() => { if (!cancelled) ScrollTrigger.refresh(); });
       cleanup = () => { mm.revert(); ctx.revert(); };
     })();
-    return () => { cancelled = true; cleanup(); window.removeEventListener("scroll", onScroll); };
+    return () => { cancelled = true; cleanup(); ro.disconnect(); window.removeEventListener("scroll", onScroll); };
   }, []);
   return null;
 }

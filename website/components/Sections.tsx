@@ -1,7 +1,6 @@
 import { site, type Lang } from "@/lib/strings";
 
 import { Brace } from "./Brace";
-import { ChalkTrail } from "./ChalkTrail";
 import { DayMore } from "./DayMore";
 import { Phone3D } from "./Phone3D";
 import { Rich, slipRows } from "./Rich";
@@ -36,7 +35,6 @@ export function Hero({ lang = "hi" }: { lang?: Lang }) {
     <section className="hero" aria-labelledby="hero-title">
       <ChalkFilter />
       <div className="board-dust" aria-hidden="true" />
-      <ChalkTrail />
       <div className="wrap hero-grid">
         <div className="hero-copy">
           <Brace>{h.strip}</Brace>
