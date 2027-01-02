@@ -156,6 +156,8 @@ def answer(provider, book, question: str, typed: str, unknown, items_in, run, ca
         names = run("get_people", {"kind": m[1].lower()[:-1]})["people"]
         return say(f"You have {len(names)} {m[1].lower()}:\n" + "\n".join(f"- {n}" for n in names) if names else f"You have no {m[1].lower()} in your book yet.")
     bank = bool(provider.tools.store.transactions)
+    if (r := _biggest_expense(provider, book, typed, run, calls, bank)) is not None or (r := _by_way(provider, book, typed, run, calls, bank)) is not None:
+        return r
     first = min((x.date for x in [*book.invoices, *book.cash_sales, *book.expenses, *book.payments, *book.movements]), default=None)
     found = periods.find(typed, first)
     rest = found.rest
@@ -194,7 +196,7 @@ def answer(provider, book, question: str, typed: str, unknown, items_in, run, ca
         from app.engine.summary import inr
         return say("\n".join([f"{out[0]['what']}{' (' + one.name + ')' if one else ''} {at}:", *rows, *([f"- Money: {inr(money)}"] if money else []), BOOK_NOTE]))
     cat = L.expense_category(rest)
-    if cat != L.OTHER_EXPENSE and not items and not (people.parties or sold or owes or profit) and not re.search(r"\b(?:rate|slab|due|collect\w*|biggest|next)\b", rest, I) and not found.problem:
+    if cat != L.OTHER_EXPENSE and not items and not (people.parties or sold or owes or profit) and not re.search(r"\b(?:rate|slab|due|collect\w*|biggest|next|suppl\w*)\b", rest, I) and not found.problem:
         whole = found.args() or {"start_date": (first or today()).isoformat(), "end_date": today().isoformat()}
         out = run("get_sales_and_expenses", whole)
         row = next((r for r in out.get("expenses_by_category", []) if r["category"] == cat), None)
@@ -306,6 +308,55 @@ def answer(provider, book, question: str, typed: str, unknown, items_in, run, ca
             span_args = {"start_date": first.isoformat(), "end_date": today().isoformat()}
         return _shop_total(book, typed, span_args, bool(sold), bool(spent), run, bank, calls)
     return None
+
+
+_BIG = re.compile(r"\b(?:biggest|largest|highest|top|sabse\s+(?:bada|bade|badi|zyada))\b.*\b(?:expenses?|kharch\w*)\b", I)
+_WAYS = [("upi", "UPI", r"\b(?:upi|gpay|google\s?pay|phonepe|paytm)\b", "upi"), ("card", "card", r"\bcards?\b", "card"), ("cash", "cash", r"\b(?:cash|nakad|nagad)\b", "")]
+_CAME = re.compile(r"\b(?:sold|sell|sales?|bikri|becha|aay[ae]|aaya|came|come|received?|mil[ae])\b", I)
+
+
+def _biggest_expense(provider, book, typed: str, run, calls: list, bank: bool) -> Reply | None:
+    """The shop's own expenses, and beside them the bank's biggest payments: never "nothing today"."""
+    if book is None or not _BIG.search(typed):
+        return None
+    found = periods.find(typed)
+    if found.problem:
+        return None
+    args = found.span.args() if found.span else {}
+    rows = run("get_largest_expenses", args)["expenses"]
+    if not rows and bank:                                 # only the bank statement has any: its own answer says more
+        calls.pop()
+        return None
+    lines = ["No expenses are saved in your book" + (" for those days." if found.span else " yet.")] if not rows else ["Biggest expenses in your book" + (f" {found.span.start:%d %b} to {found.span.end:%d %b %Y}" if found.span else " so far") + ":",
+             *[f"- {date.fromisoformat(r['date']):%d %b}: **{r['amount']['display']}** · {r['category']}" for r in rows]]
+    if bank:
+        out = run("get_largest_transactions", {"direction": "outflow", "n": 3, **args})
+        if out.get("transactions"):
+            lines += ["Biggest payments in your bank statement:", *[f"- {date.fromisoformat(x['date']):%d %b}: **{x['amount']['display'].lstrip('-')}** · {x['description'][:45]}" for x in out["transactions"]]]
+    return Reply("\n".join(lines), calls)
+
+
+def _by_way(provider, book, typed: str, run, calls: list, bank: bool) -> Reply | None:
+    """"UPI se kitna aaya": only what came by UPI, never everything."""
+    from app.ledger import book as L
+    way = next((w for w in _WAYS if re.search(w[2], typed, I)), None)
+    if way is None or sum(bool(re.search(w[2], typed, I)) for w in _WAYS) > 1 or not _CAME.search(typed) or L.parties_in_text(book, typed) or L.items_in_text(book, typed) \
+            or re.search(r"\b(?:balance|have|hai|flow|spen[dt]|paid|expenses?|deposit\w*|forecast)\b", typed, I):
+        return None
+    found = periods.find(typed)
+    if found.problem or reading.numbers_in(found.rest):
+        return None
+    key, name, _, in_bank = way
+    args = found.args() or {"start_date": "2000-01-01", "end_date": today().isoformat()}
+    out = run("get_sales_and_expenses", args)
+    at = when(out["period"]) if found.span else "so far"
+    got = out["paid_by_method"].get(key)
+    lines = [f"Sales paid by {name} {at}: **{got['display'] if got else '₹0.00'}**", "From entries saved in your book."]
+    if bank and in_bank:
+        tx = run("list_transactions", {**args, "direction": "inflow", "search": in_bank, "limit": 5})
+        if tx.get("matched"):
+            lines.append(f"Your bank statement shows **{tx['total_of_matched']['display']}** coming in by {name} over the same days, across {tx['matched']} entries. It may hold the same sales, so don't add the two.")
+    return Reply("\n".join(lines), calls)
 
 
 def _lines_when(out: dict) -> str:

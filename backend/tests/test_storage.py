@@ -726,6 +726,52 @@ def test_migration_0013_can_run_twice(dburl):
         c.execute((ROOT / "supabase/migrations/0013_returns_losses_home_use.sql").read_text())
 
 
+STOCK = ("sku,fabric_name,unit,opening_stock_m,closing_stock_m,cost_price_per_m_inr,selling_price_per_m_inr,reorder_level_m,supplier,rack_location\n"
+         "ZZ901,Test Lawn,metre,90,70,40,65,20,Loom House,Z1\n")
+
+
+def _import_stock(client, h, shop):
+    import base64
+    r = client.post("/api/import/preview", headers=h, json={"filename": "s.csv", "content_b64": base64.b64encode(STOCK.encode()).decode(), "business_id": shop})
+    assert r.status_code == 200, r.text
+    return r.json()
+
+
+def test_item_details_and_owners_money_are_kept(client, world, dburl):
+    h, shop = _h(world["a"]), world["shop_a"]
+    ask = lambda m: client.post("/api/chat", headers=h, json={"message": m, "business_id": shop, "free_only": True}).json()  # noqa: E731
+    with psycopg.connect(dburl, autocommit=True) as c:                # as it is before migration 0014 is run
+        c.execute("alter table adjustments drop constraint adjustments_kind_check")
+        c.execute("alter table adjustments add constraint adjustments_kind_check check (kind in ('sales_return','purchase_return','stock_loss','own_use'))")
+        c.execute("alter table items drop column cost_price, drop column sell_price, drop column supplier, drop column place")
+    try:
+        r = client.post("/api/ledger/confirm", headers=h, json={"pending": ask("I put 15000 of my own money into the shop")["pending"], "business_id": shop})
+        assert r.status_code == 409 and "0014" in r.json()["detail"] and "Not saved" in r.json()["detail"]
+        early = _import_stock(client, h, shop)
+        assert "0014" in json.dumps(early)                            # said on the slip, never dropped in silence
+        assert client.get(f"/api/book?business_id={shop}", headers=h).status_code == 200
+    finally:
+        with psycopg.connect(dburl, autocommit=True) as c:
+            for _ in range(2):                                        # it can run twice
+                c.execute((ROOT / "supabase/migrations/0014_item_details_and_owner_money.sql").read_text())
+    got = _import_stock(client, h, shop)
+    assert client.post("/api/ledger/confirm", headers=h, json={"pending": got["pending"], "business_id": shop}).status_code == 200
+    it = next(i for i in client.get(f"/api/book?business_id={shop}", headers=h).json()["book"]["items"] if i["name"] == "Test Lawn")
+    assert (float(it["cost"]), float(it["price"]), it["supplier"], it["place"]) == (40, 65, "Loom House", "Z1")
+    assert "₹40.00" in ask("What is the cost price of Test Lawn?")["reply"]
+    assert client.post("/api/ledger/confirm", headers=h, json={"pending": ask("I put 15000 of my own money into the shop")["pending"], "business_id": shop}).status_code == 200
+    last = client.get(f"/api/book?business_id={shop}", headers=h).json()["book"]["adjustments"][-1]
+    assert last["kind"] == "owner_in" and float(last["amount"]) == 15000
+
+
+def test_one_statement_can_be_removed_on_its_own(client, world):
+    h, shop = _h(world["b"]), world["shop_b"]
+    for n in ("one.csv", "two.csv"):
+        assert client.post("/api/statements/save", headers=h, json={"business_id": shop, "name": n, "text": "Date,Description,Debit,Credit,Balance\n01/12/2026,x,,10.00,10.00\n"}).status_code == 200
+    assert client.post("/api/statements/remove", headers=h, json={"business_id": shop, "name": "one.csv"}).json()["removed"] == 1
+    assert [s["name"] for s in client.get(f"/api/book?business_id={shop}", headers=h).json()["statements"]] == ["two.csv"]
+
+
 def test_a_removal_finished_later_keeps_what_came_after(dburl):
     from app.storage import book_store
     from psycopg.rows import dict_row

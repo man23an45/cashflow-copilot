@@ -4160,13 +4160,12 @@
 {
 "message": "5 bori cheeni bik gayi 10500 mein",
 "want": {
-"slip": null,
-"looked_up": [],
-"figures": [
-"₹10,500",
-"₹10,500",
-"₹10,500"
-]
+"slip": "cash_sale",
+"method": "cash",
+"date": "2027-01-01",
+"sku": "SUGAR",
+"qty": "5",
+"amount": "10500.00"
 }
 },
 {
@@ -4683,13 +4682,10 @@
 {
 "message": "Sharma ne 5000 advance diye",
 "want": {
-"slip": null,
-"looked_up": [],
-"figures": [
-"₹5,000",
-"₹200",
-"₹2,100"
-]
+"slip": "payment_in",
+"party": "Sharma Stores",
+"amount": "5000.00",
+"date": "2027-01-01"
 }
 },
 {
@@ -7524,9 +7520,7 @@
 "want": {
 "slip": null,
 "looked_up": [],
-"figures": [
-"₹2,000"
-]
+"figures": []
 }
 },
 {
@@ -9146,11 +9140,7 @@
 "want": {
 "slip": null,
 "looked_up": [],
-"figures": [
-"₹5,000",
-"₹200",
-"₹2,100"
-]
+"figures": []
 }
 },
 {
@@ -10349,11 +10339,10 @@
 "want": {
 "slip": null,
 "looked_up": [
-"get_sales_and_expenses"
+"get_largest_expenses",
+"get_largest_transactions"
 ],
-"figures": [
-"₹27,230.00"
-]
+"figures": []
 }
 },
 {
@@ -10419,7 +10408,7 @@
 "want": {
 "slip": null,
 "looked_up": [
-"get_goods_by_person"
+"get_item_details"
 ],
 "figures": []
 }
@@ -11522,7 +11511,7 @@
 "want": {
 "slip": null,
 "looked_up": [
-"get_goods_by_person"
+"get_item_details"
 ],
 "figures": []
 }
@@ -12760,11 +12749,7 @@
 "want": {
 "slip": null,
 "looked_up": [],
-"figures": [
-"₹5,000",
-"₹200",
-"₹2,100"
-]
+"figures": []
 }
 },
 {
@@ -13870,9 +13855,7 @@
 "message": "how much gst should i file this month",
 "want": {
 "slip": null,
-"looked_up": [
-"list_transactions"
-],
+"looked_up": [],
 "figures": []
 }
 },
@@ -14109,10 +14092,11 @@
 "want": {
 "slip": null,
 "looked_up": [
-"get_sales_and_expenses"
+"get_sales_and_expenses",
+"list_transactions"
 ],
 "figures": [
-"₹1,04,110.00"
+"₹23,310.00"
 ]
 }
 },
@@ -15419,7 +15403,10 @@
 ],
 "want": {
 "slip": null,
-"looked_up": [],
+"looked_up": [
+"get_largest_expenses",
+"get_largest_transactions"
+],
 "figures": []
 }
 },

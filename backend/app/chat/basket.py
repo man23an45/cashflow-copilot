@@ -29,6 +29,8 @@ _SMALL = re.compile(r"\b(?:and|aur|to|from|ko|ne|se|has|have|i|we|maine|humne|au
 def split(text: str, book, adding: bool = False) -> list[dict[str, str]] | None:
     """One entry for each item, as {"say": whole sentence, "label": "1 bread"}; None when it isn't such a sentence."""
     from app.chat.names import Shield
+    if book is not None and not adding and (two := _paid_for(latin(text, book), book)):
+        return two
     if book is None or "?" in text or len(text) > 400 or not re.search(r"\d", latin(text, book)) and not re.search(r"\b(?:one|two|three|ek|do|teen)\b", text, I):
         return None
     shield = Shield(book, latin(text, book))               # "Milk 500 ml", "Flat 105": the figures in a name are never a count
@@ -37,6 +39,36 @@ def split(text: str, book, adding: bool = False) -> list[dict[str, str]] | None:
     except reading.BadDate:
         return None                                        # "on 31 Feb": the usual answer says what is wrong
     return shield.open(parts) if parts else None
+
+
+_PAID_TOO = re.compile(r"[,;]?\s*\b(?:and\s+|aur\s+)?(?:paid|payment\s+done)\s+(?:(?:by|via|in|through)\s+)?(cash|upi|gpay|phonepe|paytm|card|cheque|check|neft|rtgs|bank\s+transfer|online)\b|"
+                       r"[,;]\s*(cash|upi|gpay|phonepe|paytm|card|cheque|check|neft|rtgs|bank\s+transfer|online)\s+se\s+(?:diy[ae]|de\s+diy[ae]|pay\s+kiy[ae]|kiy[ae])\b", I)
+
+
+def _paid_for(text: str, book) -> list[dict[str, str]] | None:
+    """"Bought 20 metres linen from Metro for 6200 paid by bank transfer": the goods and the bill first, then that payment."""
+    from app.chat.names import Shield
+    from app.engine.summary import inr
+    from app.ledger import book as L
+    if "?" in text or not (m := _PAID_TOO.search(text)) or not _IN.search(text) and not re.search(r"\b(?:bought|purchased?|kharid\w*)\b", text, I):
+        return None
+    people = [p for p in L.parties_in_text(book, text) if p.kind == "supplier"]
+    if len(people) != 1 or len(L.parties_in_text(book, text)) != 1 or re.search(r"\b(?:half|aadh[aei]|part|some|baaki|baki|advance|not|nahi)\b", text, I):
+        return None
+    goods = re.sub(r"\s+", " ", text[:m.start()] + " " + text[m.end():]).strip(" ,")
+    shield = Shield(book, reading.expand_numbers(goods))
+    day, rest = reading.find_date(shield.text)
+    count = re.findall(rf"(?<![\w.])(\d+(?:\.\d+)?)\s*(?={_UNIT}\b)", rest, I)
+    whole = re.findall(rf"\b(?:for|total)\s*{_FIG}(?![\w.])", rest, I)
+    each = re.findall(rf"(?:\bat|@)\s*{_FIG}(?:\s*(?:each|per\s+{_UNIT}))?(?![\w.])", rest, I)
+    if len(count) != 1 or len(whole) + len(each) != 1 or len(reading.numbers_in(rest)) != 2 or len(L.items_in_text(shield.book, rest)) != 1:
+        return None
+    from decimal import Decimal
+    amount = Decimal(whole[0].replace(",", "")) if whole else Decimal(each[0].replace(",", "")) * Decimal(count[0])
+    how = (m[1] or m[2]).lower()
+    fig = inr(amount).removesuffix(".00")
+    return [{"say": goods, "label": "the goods and the bill"},
+            {"say": f"Paid {fig} to {people[0].name} by {'bank transfer' if how in ('neft', 'rtgs', 'online', 'cheque', 'check', 'bank transfer') else how}{f' on {day:%d %b %Y}' if day else ''}", "label": f"{fig} paid to {people[0].name}"}]
 
 
 def _split(text: str, book, adding: bool) -> list[dict[str, str]] | None:

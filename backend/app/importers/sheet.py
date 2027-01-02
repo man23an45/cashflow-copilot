@@ -19,16 +19,23 @@ MAX_BYTES = 2_000_000
 
 ITEM_HEADERS = {
     "name": ("item", "item name", "name", "product", "product name", "particulars", "description", "saman",
-             "stock item", "stock item name", "item description"),
+             "stock item", "stock item name", "item description", "fabric name", "fabric", "product title", "material name", "article",
+             "article name", "goods"),
     "unit": ("unit", "units", "uom", "unit of measure", "pack", "usage unit", "primary unit", "base unit"),
-    "stock": ("stock", "qty", "quantity", "opening stock", "stock in hand", "in stock", "closing stock", "balance qty",
-              "stock qty", "stock quantity", "current stock", "closing qty", "available qty", "stock on hand",
-              "quantity on hand", "available stock", "closing quantity", "closing balance quantity",
-              "closing balance qty"),
+    # best first: what is there now, before what was there when the month began
+    "stock": ("closing stock", "current stock", "stock in hand", "stock on hand", "in stock", "available stock", "available qty", "closing qty",
+              "closing quantity", "closing balance quantity", "closing balance qty", "quantity on hand", "balance stock", "balance qty", "stock", "stock qty",
+              "stock quantity", "qty", "quantity", "opening stock"),
     "reorder": ("reorder", "reorder level", "reorder at", "min", "minimum", "min stock", "reorder point",
                 "min stock qty", "minimum stock qty", "low stock level"),
     "note": ("note", "size", "unit note", "pack size", "weight"),
+    "code": ("sku", "item code", "product code", "code", "sku code", "article no", "design no", "barcode", "item no"),
+    "cost": ("cost price", "purchase price", "buying price", "cost", "purchase rate", "landing price", "cost rate", "cp"),
+    "price": ("selling price", "sale price", "sales price", "sell price", "mrp", "selling rate", "sale rate", "sp", "retail price"),
+    "supplier": ("supplier", "supplier name", "vendor", "vendor name"),
+    "place": ("rack", "rack location", "rack no", "location", "shelf", "bin", "rack number", "place", "godown"),
 }
+DETAILS = ("code", "cost", "price", "supplier", "place")
 PARTY_HEADERS = {
     "name": ("name", "party", "party name", "customer", "customer name", "supplier", "supplier name", "ledger",
              "display name", "contact name", "vendor name", "ledger name", "account name", "particulars"),
@@ -50,8 +57,14 @@ class SheetError(ValueError):
     pass
 
 
+_TAIL = re.compile(r"\s+(?:per\s+(?:m|metre|meter|mtr|unit|kg|piece|pc|pcs)\s*)?(?:(?:in\s+)?(?:m|mtrs?|metres?|meters?|kgs?|inr|rs|rupees|nos|pcs))$|\s+per\s+(?:m|metre|meter|mtr|unit|kg|piece|pc)$")
+
+
 def _norm(h: str) -> str:
-    return re.sub(r"[^a-z/ ]+", " ", (h or "").lower()).strip().replace("  ", " ")
+    """"closing_stock_m", "Closing Stock (m)" and "cost_price_per_m_inr" are closing stock and cost price."""
+    w = re.sub(r"\s+", " ", re.sub(r"[^a-z/ ]+", " ", (h or "").lower())).strip()
+    short = _TAIL.sub("", w)
+    return short or w
 
 
 class Row(list):
@@ -160,10 +173,10 @@ def _map(header: list[str], wanted: dict[str, tuple[str, ...]]) -> dict[str, int
     cols: dict[str, int] = {}
     normed = [_norm(h) for h in header]
     for key, names in wanted.items():
-        for i, h in enumerate(normed):
-            if h in names and i not in cols.values():
-                cols[key] = i
-                break
+        order = names if key == "stock" else None          # closing stock beats opening stock, wherever they stand
+        spots = [(order.index(h) if order else i, i) for i, h in enumerate(normed) if h in names and i not in cols.values()]
+        if spots:
+            cols[key] = min(spots)[1]
     return cols
 
 
@@ -172,7 +185,7 @@ def detect(header: list[str]) -> tuple[str, dict[str, int]]:
     if _is_header(header):
         raise SheetError("This looks like a bank statement. Add it under Bank statements instead.")
     items, parties = _map(header, ITEM_HEADERS), _map(header, PARTY_HEADERS)
-    item_score = len(items) + (2 if "unit" in items else 0) + (1 if "stock" in items else 0)
+    item_score = len([k for k in items if k not in DETAILS]) + (2 if "unit" in items else 0) + (1 if "stock" in items else 0)
     # "Category" next to a stock or unit column describes goods, not whether someone is a customer
     if "kind" in parties and _norm(header[parties["kind"]]) == "category" and ("stock" in items or "unit" in items):
         parties.pop("kind")
@@ -184,6 +197,15 @@ def detect(header: list[str]) -> tuple[str, dict[str, int]]:
         return "parties", parties
     raise SheetError("I couldn't tell what this file holds. Use the template: for items the columns are "
                      "Item, Unit, Stock, Reorder level; for people they are Name, Type, Phone, Old dues.")
+
+
+def _price(v: str) -> str:
+    """A price the file gives, or "" when it isn't clear: a price is a detail, never a reason to refuse the row."""
+    try:
+        d = _dec(v, "Old dues")
+    except SheetError:
+        return ""
+    return str(d) if d else ""
 
 
 def _dec(v: str, what: str) -> Decimal:
@@ -314,7 +336,9 @@ def check_rows(book, filename: str, content: bytes, refresh: bool = False) -> di
                     unit, note = L._unit(get(r, "unit")), ""
                 stock, reorder = _dec(qty_cell, "Stock"), _dec(get(r, "reorder"), "Reorder level")
                 new.append({"name": nm, "unit": unit, "qty": str(stock), "reorder": str(reorder),
-                            "unit_note": get(r, "note")[:40]})
+                            "unit_note": get(r, "note")[:40], **{k: v for k, v in (
+                                ("code", get(r, "code")[:40]), ("cost", _price(get(r, "cost"))), ("price", _price(get(r, "price"))),
+                                ("supplier", get(r, "supplier")[:120]), ("place", get(r, "place")[:60])) if v}})
                 res["detail"] = f"{L._num(stock)} {unit}" + (f", reorder at {L._num(reorder)}" if reorder else "") + note
             else:
                 k, phone, dues, note = party(r)
@@ -325,6 +349,12 @@ def check_rows(book, filename: str, content: bytes, refresh: bool = False) -> di
         except (SheetError, L.LedgerError) as exc:
             res.update(status="error", reason=str(exc).rstrip("."))
         results.append(res)
-    return {"kind": kind, "rows": results, "new": new, "updates": updates,
+    notes = []
+    if kind == "items" and "stock" in cols and sum(_norm(h) in ITEM_HEADERS["stock"] for h in rows[0]) > 1:
+        notes.append(f"Stock is taken from the column “{rows[0][cols['stock']].strip()[:40]}”")
+    kept = [w for k, w in (("cost", "cost price"), ("price", "selling price"), ("supplier", "supplier"), ("place", "rack"), ("code", "item code")) if any(k in n for n in new)]
+    if kept:
+        notes.append(f"Also kept for each item: {', '.join(kept)}")
+    return {"kind": kind, "rows": results, "new": new, "updates": updates, "notes": notes,
             "counts": {s: sum(1 for x in results if x["status"] == s)
                        for s in (("new", "update", "skip", "error") if refresh else ("new", "skip", "error"))}}

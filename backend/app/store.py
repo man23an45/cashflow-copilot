@@ -16,10 +16,17 @@ class TransactionStore:
     def __init__(self, rules: list[Rule] | None = None, book=None) -> None:
         self.book = book            # app.ledger.book.Book: stock, invoices, payments (or None)
         self._txs: list[Transaction] = []
+        self.registers: list[tuple[str, list[Transaction]]] = []      # the shop's own sales records: never mixed with bank money
         self.rules = rules or []
         self.sources: list[str] = []
 
     def _add(self, result: ImportResult) -> ImportResult:
+        if result.register:
+            have = {(t.date, t.amount, t.description, t.reference) for _, rows in self.registers for t in rows}
+            fresh = [t for t in result.transactions if (t.date, t.amount, t.description, t.reference) not in have]
+            if fresh:
+                self.registers.append((result.transactions[0].source, sorted(fresh, key=lambda t: t.date)))
+            return result
         categorise_all(result.transactions, self.rules)
         seen = {(t.date, t.amount, t.description, t.balance) for t in self._txs}
         new = [t for t in result.transactions

@@ -142,6 +142,7 @@ class BusinessIn(BaseModel):
 
 
 class RemoveIn(BusinessIn):
+    name: str | None = Field(default=None, max_length=300)     # one statement only
     ago: float = Field(default=0, ge=0, le=31_536_000)     # seconds since it was pressed; what came after is kept
 
 
@@ -196,7 +197,7 @@ def _parse_text(name: str, text: str) -> dict[str, Any]:
     return {
         "name": name, "text": text,
         "imported": len(txs), "skipped_rows": result.skipped_rows,
-        "warnings": result.warnings, "columns": result.columns,
+        "warnings": result.warnings, "columns": result.columns, "register": result.register,
         "from": txs[0].date.isoformat() if txs else None,
         "to": txs[-1].date.isoformat() if txs else None,
     }
@@ -618,6 +619,14 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
             result = check_rows(ledger.effective(book), body.filename, content, refresh=refresh)
         except SheetError as exc:
             raise HTTPException(400, str(exc)) from exc
+        if user is not None and result["kind"] == "items" and any(k in n for n in result["new"] for k in ("cost", "price", "supplier", "place")):
+            with db.as_user(user.id, user.email) as cur:
+                if not book_store.has_item_details(cur):
+                    for n in result["new"]:
+                        for k in ("cost", "price", "supplier", "place"):
+                            n.pop(k, None)
+                    result["notes"] = [x for x in result["notes"] if not x.startswith("Also kept")] + [
+                        "Prices, supplier and rack are left out for now: they need a small update to the shop's database (migration 0014)"]
         c = result["counts"]
         what = "items" if result["kind"] == "items" else "customers and suppliers"
         if body.move and result["kind"] != "parties":
@@ -625,7 +634,7 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
                                      "not a stock report.")
         try:
             pending = ledger.prepare_import(ledger.effective(book), result["kind"], result["new"], body.filename,
-                                            updates=result.get("updates"), move=body.move) \
+                                            updates=result.get("updates"), move=body.move, notes=result.get("notes")) \
                 if (result["new"] or result.get("updates")) else None
         except ledger.LedgerError as exc:
             raise HTTPException(409, str(exc)) from exc
@@ -806,7 +815,7 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
         user = _need_user(request)
         with db.as_user(user.id, user.email) as cur:
             _member(cur, body.business_id, write=True)
-            n = book_store.remove_statements(cur, body.business_id, body.ago)
+            n = book_store.remove_statements(cur, body.business_id, body.ago, body.name)
         return {"removed": n}
 
     @api.get("/chat/history")
@@ -972,6 +981,15 @@ def create_app(provider_factory: Callable[[TransactionStore], Provider] | None =
             out = ChatOut(reply=SOLD_OR_GOT, tool_calls=[], provider="rules", mode="free", outcome="chat")
         if (parts or added) and out.guard is None:
             out.asked, out.then = body.message, (parts or [])[1:]
+        if out.pending is None and out.guard is None and store.registers:      # the shop's own sales file, beside the book's answer
+            from app.chat import register
+            from app.chat.hinglish import normalise
+            from app.chat.phrases import latin
+            said = latin(typed, store.book)
+            if (got := register.answer(store, said) or register.answer(store, normalise(said))):
+                out.reply = register.add_to(out.reply, out.outcome not in ("not_understood", "out_of_scope"), got[0])
+                out.tool_calls = [*out.tool_calls, {"name": "read_sales_file", "input": {}, "output": got[1]}]
+                out.outcome = "answered"
         out.taps = taps(out, store.book, typed, body.lang)
         return out
 

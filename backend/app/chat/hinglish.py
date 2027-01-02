@@ -223,6 +223,8 @@ _RS = r"(?:₹\s*|rs\.?\s*)?\d[\d,]*(?:\.\d+)?(?:\s*(?:rupaye|rupay|rs))?"
 _BY = r"(?:\s+(?:cash|nakad|upi|gpay|phonepe|paytm|online|cheque|neft|card)(?:\s+(?:se|me|mein))?)?"
 # the same few things in every word order people use, brought to one: "X ne N diye", "X ko N diye"
 ORDER: list[tuple[str, str]] = [
+    (rf"^\s*({_RS})\s+((?:staff|helper|worker|naukar)\s+)?(salary|pagar|tankhwah|tankha)\b(.*?)\s+(?:de\s+di|de\s+diy[ae]|diy[ae]|di)\b", r"paid ₹\1 \2salary\4"),
+    (rf"^\s*(.+?)\s+ne\s+({_RS})\s+(?:ka\s+|ke\s+)?(advance|peshgi|bayana)\s*(.*?)\s*(?:de\s+diy[ae]|diy[ae]|bheja|bheje)\b", r"\1 gave ₹\2 advance \4"),
     (rf"^\s*(.+?)\s+ko\s+({_RS})\s+(?:ka\s+|ki\s+)?(salary|pagar|tankhwah|tankha)\s+(?:di|diye|diya|de\s+di)\b", r"paid ₹\2 salary \1"),
     (r"\b(?:rupay|rupey|rupiye|rupaya|rupye|rupe|rupai|rupaiya)\b", "rupaye"), (r"(?<![\w.])(\d+(?:\.\d+)?)(bori|peti|katta|katte|dabba|dabbe|kilo|packet)\b", r"\1 \2"),
     (r"\b(sharma|gupta|patel|verma|singh|mehta|yadav|khan|reddy|nair|jain|agarwal|aggarwal|shah|joshi|mishra)(?:ji|bhai|sahab|saab)\b", r"\1"),

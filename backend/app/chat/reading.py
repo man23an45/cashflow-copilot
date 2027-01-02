@@ -18,7 +18,7 @@ from app.clock import today as _today
 # The words a shop counts in. "g" and "ml" are for goods counted in kg or litres (500 g is 0.5 kg).
 UNIT = (r"cartons?|ctns?|bags?|tins?|packs?|packets?|pkts?|box(?:es)?|cases?|sacks?|kgs?|kilos?|kilograms?|litres?|liters?|ltrs?|"
         r"units?|pieces?|pcs|nos|bottles?|btls?|dozens?|darjan|jars?|pouch(?:es)?|bundles?|rolls?|trays?|cans?|cups?|crates?|"
-        r"sachets?|strips?|grams?|gms?|g|ml")
+        r"sachets?|strips?|metres?|meters?|mtrs?|grams?|gms?|g|ml")
 
 # ---------------------------------------------------------------- numbers --
 def expand_numbers(text: str) -> str:
@@ -229,7 +229,7 @@ _IGNORE = [
     re.compile(r"\b(?:inv|bill|ob\d*|bal\d*)-[\w-]+", re.IGNORECASE),                        # invoice numbers
     re.compile(r"\b(?:no|number|ref|utr|txn|id)\b\.?\s*[:#]?\s*\w*\d[\w-]*|#\s*\d+", re.IGNORECASE),       # cheque no 123456
     re.compile(r"(?:\+?91[\s-]?)?\b[6-9]\d{4}[\s-]?\d{5}\b"),                                  # phone
-    re.compile(r"\b\d+(?:\.\d+)?\s*(?:days?|weeks?|months?|years?|din|hafte|mahine|people|persons?|customers?|bills?|grahak|staff|helpers?|am|pm|baje)\b",
+    re.compile(r"\b\d+(?:\.\d+)?\s*(?:days?|weeks?|months?|years?|din|hafte|mahine|people|persons?|customers?|bills?|grahak|staff(?!\s+(?:salary|salaries|wages|pagar|tankhwah|tankha|lunch|tea|advance)\b)|helpers?(?!\s+(?:salary|wages|pagar|tankhwah|tankha)\b)|am|pm|baje)\b",
                re.IGNORECASE),
     re.compile(rf"\b(?:{_MON})\s+20\d\d\b", re.IGNORECASE),                                      # rent for Dec 2026
     re.compile(r"\b\d+(?:\.\d+)?\s*(?:kg|kgs|gm?|gms|grams?|l|litres?|liters?|ml)\s+(?:wal[aei]\s+)?"

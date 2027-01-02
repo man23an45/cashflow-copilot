@@ -154,6 +154,7 @@ function Parties({ r }: { r: Records }) {
                       : p.open_invoices.length > 1 && <span className="sub-bill">{t.records.bills(p.open_invoices.length)} · </span>}
                     {due ? (p.days_overdue > 0 ? t.today.daysOverdue(p.days_overdue) : word) : t.records.settled}
                   </span>
+                  {p.advance && <span className="sub">{t.records.advance(p.advance.display, kind)}</span>}
                 </span>
                 <span className="fig"><Amount>{p.balance.display}</Amount></span></>}>
               {p.open_invoices.length > 1 && (
@@ -288,12 +289,13 @@ function Cash({ r }: { r: Records }) {
             {w.statements.map((s) => (
               <li key={s.name}><div className="ledger-row"><span>{s.name}<span className="sub">{s.from && s.to ? `${day(s.from)} – ${day(s.to)}` : ""}</span>
                 {s.warnings.map((x, i) => <span key={i} className="sub status-warning">{x}</span>)}</span>
-                <span className="fig">{t.records.transactions(s.imported)}</span></div></li>
+                <span className="fig fig-act"><span>{s.register ? t.records.salesEntries(s.imported) : t.records.transactions(s.imported)}</span>
+                  {w.canSave && w.statements.length > 1 && <button type="button" className="btn-link" aria-label={t.records.removeOneLabel(s.name)} onClick={() => void w.removeStatements(s.name)}>{t.records.removeOne}</button>}</span></div></li>
             ))}
           </ul>
         )}
         {isSample && <p className="meta">{t.records.sampleNote}</p>}
-        {w.canSave && w.statements.length > 0 && <button type="button" className="btn-link" onClick={w.removeStatements}>{t.records.remove}</button>}
+        {w.canSave && w.statements.length > 0 && <button type="button" className="btn-link" onClick={() => void w.removeStatements()}>{w.statements.length > 1 ? t.records.removeAll : t.records.remove}</button>}
       </div>
   );
   return (

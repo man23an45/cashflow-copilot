@@ -79,6 +79,12 @@ def _near(name: str, word: str) -> bool:
 
 
 def latin(text: str, book) -> str:
+    """The message as the rules read it: Hindi script in Roman letters, and lengths of cloth in metres."""
+    from app.chat.lengths import measure
+    return measure(_latin(text, book), book)
+
+
+def _latin(text: str, book) -> str:
     """Hindi script as the rules read it. Names come back spelled by sound, so the book's own spelling is used when only one fits."""
     from app.chat.hinglish import DEV_WORDS, DEVANAGARI, transliterate
     if not DEVANAGARI.search(text):
@@ -86,7 +92,7 @@ def latin(text: str, book) -> str:
     # "Hing (हींग) 10 g" is a name in the book: respelled, it is no longer found and its 10 is read as money
     own = [x.name for x in [*book.items, *book.parties] if DEVANAGARI.search(x.name)] if book else []
     if own and (m := re.search("|".join(re.escape(n) for n in sorted(own, key=len, reverse=True)), text, I)):
-        return latin(text[:m.start()], book) + m[0] + latin(text[m.end():], book)
+        return _latin(text[:m.start()], book) + m[0] + _latin(text[m.end():], book)
     names = {w for p in (book.parties if book else []) for w in re.findall(r"[A-Za-z]{3,}", p.name)}
     out = []
     for w in re.split(r"(\s+)", text):
@@ -113,6 +119,9 @@ def tidy(text: str, book) -> str:
             text = re.sub(r"\bdoodh\s*(?:ke?\s+(?:packets?\s+)?)?" + re.escape(size.split(" ", 1)[1]) + r"|" + re.escape(size.split(" ", 1)[1]) + r"\s*(?:wal[aei]\s+)?doodh\b", size, text, flags=I)
             if size.lower() not in text.lower():
                 text = re.sub(r"\bdoodh\b", size, text, count=1, flags=I)
+    # "7 metre becha 644 mein": for 644, all of it. "mein" after a figure never means a price for each.
+    if L.items_in_text(book, text) and not reading._QUESTION.search(text) and not re.search(r"\?|\btotal\b|\beach\b|\bkul\b|@|\bwal[aei]\b", text, I):
+        text = re.sub(r"(?<![\w.,-])(?:₹|rs\.?\s*)?(?!20[12]\d\s)(\d[\d,]*(?:\.\d+)?)\s*(?:rs|rupees|rupaye|rupay|/-)?\s+(?:mein|me|main|mai)\b(?!\s+(?:se|ek|do|teen|har)\b)", r"total ₹\1", text, count=1, flags=I)
     low = transliterate(text).lower()
     for i in book.items:                                  # "sona masoori rice" is the book's "Rice sona masoori"
         parts = re.findall(r"[a-z]+", i.name.lower())
@@ -310,8 +319,10 @@ def same_as(text: str, history: list[dict], book) -> str:
         return f"Who paid me {_in(w[0])}?"
     if full(r"(?:aaj|today)\s+(?:kitna|kitne|how\s+much)?\s*(?:cash|paisa|paise|nakad)\s+(?:aaya|aaye|came|hua)(?:\s+(?:gall?[ae]|counter)\s*(?:me|mein)?)?|(?:gall?[ae]|counter)\s+(?:me|mein)\s+(?:aaj\s+)?kitna\s+(?:cash|paisa|paise)?\s*(?:aaya|hai)?"):
         return "How much did I sell today?"
-    if full(r"(?:sab\s?a?se\s+)?(?:bada|bade|bara|badaa)\s+(?:grahak|customer|kharidd?aar)\s*(?:kaun)?(?:\s+hai)?|(?:which|what)\s+(?:party|customer|person|grahak)\s+(?:bought|buys|took|takes)\s+(?:the\s+)?most(?:\s+.*)?|(?:sab\s?a?se\s+)(?:bada|zyada)\s+kharcha?\s*(?:kaun\s?sa)?(?:\s+(?:tha|hai))?"):
+    if full(r"(?:sab\s?a?se\s+)?(?:bada|bade|bara|badaa)\s+(?:grahak|customer|kharidd?aar)\s*(?:kaun)?(?:\s+hai)?|(?:which|what)\s+(?:party|customer|person|grahak)\s+(?:bought|buys|took|takes)\s+(?:the\s+)?most(?:\s+.*)?"):
         return "Which customer bought the most?"
+    if full(r"(?:sab\s?a?se\s+)(?:bada|zyada)\s+kharcha?\s*(?:kaun\s?sa)?(?:\s+(?:tha|hai))?"):
+        return "What was my biggest expense?"
     if (m := full(r"(?:how'?s|how\s+is)\s+(?:the\s+|my\s+)?(?:business|shop|dukaa?n)(?:\s+(?:doing|going))?|(?:dhandha|dukaa?n|business)\s+kais[ai]\s+(?:chal\s+raha|chal\s+rahi|hai)")):
         return "How much did I sell this month?"
 

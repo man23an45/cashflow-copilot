@@ -167,6 +167,18 @@ LEDGER_TOOLS: list[dict[str, Any]] = [
     {"name": "get_low_stock",
      "description": "Items below their reorder level, with how short they are and the usual supplier.",
      "input_schema": {"type": "object", "properties": {}}},
+    {"name": "get_stock_value",
+     "description": "What the stock is worth at cost, counting only items whose cost price is saved, and how many have none.",
+     "input_schema": {"type": "object", "properties": {}}},
+    {"name": "get_item_details",
+     "description": "One item's cost price, selling price, the difference, its supplier and where it is kept. A field is null when the owner never gave it.",
+     "input_schema": {"type": "object", "properties": {"item": {"type": "string"}}, "required": ["item"]}},
+    {"name": "get_advances",
+     "description": "Money held before there is a bill for it: advances from customers, advances given to suppliers, and the owner's own money put into the shop.",
+     "input_schema": {"type": "object", "properties": {}}},
+    {"name": "get_largest_expenses",
+     "description": "The biggest shop expenses saved in the book, largest first, optionally between two dates (YYYY-MM-DD).",
+     "input_schema": {"type": "object", "properties": {"start_date": {"type": "string"}, "end_date": {"type": "string"}, "n": {"type": "integer"}}}},
     {"name": "get_balances",
      "description": "Who owes what. With a party name: that customer's or supplier's open invoices "
                     "and total. Without: all unpaid sales invoices and purchase bills.",
@@ -318,6 +330,10 @@ class ToolRunner:
             "run_what_if": self.run_what_if,
             "get_stock": self.get_stock,
             "get_low_stock": self.get_low_stock,
+            "get_stock_value": self.get_stock_value,
+            "get_item_details": self.get_item_details,
+            "get_largest_expenses": self.get_largest_expenses,
+            "get_advances": self.get_advances,
             "get_balances": self.get_balances,
             "list_stock_movements": self.list_stock_movements,
             "get_follow_ups": self.get_follow_ups,
@@ -478,6 +494,34 @@ class ToolRunner:
         rows = L.low_stock(self._book())
         return {"low_stock": rows, "count": len(rows)}
 
+    def get_stock_value(self) -> dict[str, Any]:
+        from app.ledger import book as L
+        b = self._book()
+        have = [(i, L.stock_of(b, i.sku)) for i in b.items]
+        priced = [(i, q) for i, q in have if i.cost]
+        return {"value": _money(sum((i.cost * q for i, q in priced), Decimal("0"))), "items_with_cost": len(priced),
+                "items_without_cost": sum(1 for i, q in have if not i.cost and q > 0)}
+
+    def get_item_details(self, item: str) -> dict[str, Any]:
+        from app.ledger import book as L
+        b = self._book()
+        i = L.find_item(b, item)
+        return {"item": i.name, "unit": i.unit, "cost": _money(i.cost), "price": _money(i.price),
+                "difference": _money(i.price - i.cost) if i.cost and i.price else None,
+                "supplier": L.usual_supplier(b, i.sku), "place": i.place}
+
+    def get_advances(self) -> dict[str, Any]:
+        from app.ledger import book as L
+        b = self._book()
+        held = [(p, L.advance_held(b, p)) for p in b.parties]
+        return {"advances": [{"party": p.name, "kind": p.kind, "amount": _money(a)} for p, a in held if a > 0],
+                "owner_put_in": _money(sum((a.amount for a in b.adjustments if a.kind == "owner_in"), Decimal("0")))}
+
+    def get_largest_expenses(self, start_date: str | None = None, end_date: str | None = None, n: int = 5) -> dict[str, Any]:
+        s, e = _parse(start_date), _parse(end_date)
+        rows = sorted((x for x in self._book().expenses if (s is None or x.date >= s) and (e is None or x.date <= e)), key=lambda x: -x.amount)
+        return {"expenses": [{"date": x.date.isoformat(), "category": x.category, "amount": _money(x.amount)} for x in rows[: max(1, min(int(n), 20))]]}
+
     def get_balances(self, party: str = "") -> dict[str, Any]:
         from app.ledger import book as L
         b = self._book()
@@ -608,7 +652,7 @@ class ToolRunner:
                       category: str = "", kind: str = "", phone: str = "", direction: str = "owes_you",
                       entry: str = "", reason: str = "", reorder: float | None = None,
                       unit_note: str = "", total: float | None = None, damaged: bool = False,
-                      no_money: bool = False) -> dict[str, Any]:
+                      no_money: bool = False, advance: bool = False) -> dict[str, Any]:
         from app.ledger import book as L
         b = self._book()
         if action in ("receive_goods", "sell_goods"):
@@ -621,7 +665,7 @@ class ToolRunner:
                 raise ValueError("How much was paid? Please give the amount in rupees.")
             if not party:
                 raise ValueError("Who was the payment " + ("from?" if action == "payment_in" else "to?"))
-            p = L.prepare_payment(b, party, amount, "in" if action == "payment_in" else "out", invoice, date, method)
+            p = L.prepare_payment(b, party, amount, "in" if action == "payment_in" else "out", invoice, date, method, bool(advance))
         elif action == "cash_sale":
             p = L.prepare_cash_sale(b, amount, item or "", quantity, unit, rate, method or "cash", party, date)
         elif action == "add_item":
@@ -646,6 +690,8 @@ class ToolRunner:
             p = L.prepare_loss(b, item or "", quantity, unit, reason, date)
         elif action == "own_use":
             p = L.prepare_own_use(b, item or "", quantity, unit, amount, method or "cash", date)
+        elif action == "owner_in":
+            p = L.prepare_owner_in(b, amount, method or "cash", date)
         elif action == "expense":
             if amount is None:
                 raise ValueError("How much was the expense? Please give the amount in rupees.")

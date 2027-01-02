@@ -179,7 +179,7 @@ def tally(book: L.Book, start: date | None = None, end: date | None = None) -> t
         used[WALK_IN] = "Sundry Debtors"
     for x in b.expenses:
         used[_expense_ledger(x.category)] = "Indirect Expenses"
-    if any(a.kind == "own_use" and a.amount for a in b.adjustments):
+    if any(a.kind in ("own_use", "owner_in") and a.amount for a in b.adjustments):
         used[DRAWINGS] = "Capital Account"
     masters += [_ledger_master(n, parent) for n, parent in used.items()]     # "Cash" exists in every company
 
@@ -198,9 +198,9 @@ def tally(book: L.Book, start: date | None = None, end: date | None = None) -> t
             continue
         refs = ", ".join(a.invoice for a in p.allocations)
         if p.direction == "in":
-            v.append(_voucher("Receipt", p.id, p.date, f"Received against {refs}", p.party, CASH, p.party, p.amount))
+            v.append(_voucher("Receipt", p.id, p.date, f"Received against {refs}" if refs else "Advance received", p.party, CASH, p.party, p.amount))
         else:
-            v.append(_voucher("Payment", p.id, p.date, f"Paid against {refs}", p.party, p.party, CASH, p.amount))
+            v.append(_voucher("Payment", p.id, p.date, f"Paid against {refs}" if refs else "Advance paid", p.party, p.party, CASH, p.amount))
     for c in b.cash_sales:
         if not _in(c.date, start, end):
             continue
@@ -220,6 +220,8 @@ def tally(book: L.Book, start: date | None = None, end: date | None = None) -> t
         what = _back(b, a) + (f" against {refs}" if refs else "")
         if a.kind == "own_use":
             v.append(_voucher("Payment", a.id, a.date, "Taken for home", money, DRAWINGS, money, a.amount))
+        elif a.kind == "owner_in":
+            v.append(_voucher("Receipt", a.id, a.date, "Owner's money put in", money, money, DRAWINGS, a.amount))
         elif a.kind == "sales_return":
             v.append(_voucher("Payment", a.id, a.date, what, money, SALES, money, a.amount) if a.method else
                      _voucher("Credit Note", a.id, a.date, what, a.party, SALES, a.party, a.amount))
@@ -301,10 +303,11 @@ def zoho(book: L.Book, start: date | None = None, end: date | None = None) -> tu
     for a in b.adjustments:
         if a.amount is None or not _in(a.date, start, end):
             continue
-        if a.kind == "own_use":
+        if a.kind in ("own_use", "owner_in"):
+            out, why = a.kind == "own_use", "Taken for home" if a.kind == "own_use" else "Owner's money put in"
             paid_from = "Petty Cash" if a.method == "cash" else "Bank"
-            journals.append([d(a.date), a.id, "Taken for home", DRAWINGS, _rs(a.amount), ""])
-            journals.append([d(a.date), a.id, "Taken for home", paid_from, "", _rs(a.amount)])
+            journals.append([d(a.date), a.id, why, DRAWINGS if out else paid_from, _rs(a.amount), ""])
+            journals.append([d(a.date), a.id, why, paid_from if out else DRAWINGS, "", _rs(a.amount)])
             continue
         item = next((i.name for i in b.items if i.sku == a.sku), "") if a.sku else "Refund"
         n, rate, note = _split(a.amount, a.qty or Decimal("1"),

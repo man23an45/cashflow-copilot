@@ -13,6 +13,7 @@ export type ToolCall = {
 };
 
 export type Statement = {
+  register?: boolean;                // the shop's own sales file, not a bank statement
   name: string;
   text: string;
   imported: number;
@@ -41,7 +42,7 @@ export type Book = {
   cash_sales?: { id: string; date: string; amount: number | string; method: string; sku?: string;
                  qty?: number | string | null; customer?: string }[];
   expenses?: { id: string; date: string; amount: number | string; category: string; paid_from: string; note?: string }[];
-  adjustments?: { id: string; date: string; kind: "sales_return" | "purchase_return" | "stock_loss" | "own_use"; sku?: string;
+  adjustments?: { id: string; date: string; kind: "sales_return" | "purchase_return" | "stock_loss" | "own_use" | "owner_in"; sku?: string;
                   qty?: number | string | null; restock?: boolean; party?: string; amount?: number | string | null }[];
   log: { id: string; at: string; action: string; summary: string; pending_id?: string }[];
 };
@@ -156,7 +157,7 @@ export async function parseStatement(file: File): Promise<Statement> {
   const form = new FormData();
   form.append("file", file);
   const r = await request<Statement & { name: string }>("/api/statements/parse", { method: "POST", body: form });
-  return { name: r.name, text: r.text, imported: r.imported, from: r.from, to: r.to, warnings: r.warnings };
+  return { name: r.name, text: r.text, imported: r.imported, from: r.from, to: r.to, warnings: r.warnings, register: r.register };
 }
 
 export async function sampleStatement(): Promise<{ name: string; text: string }> {
@@ -343,7 +344,7 @@ export type Records = {
   stock: { item: string; sku: string; quantity: string; unit: string; unit_note?: string; reorder_level: string;
            below_reorder_level: boolean;
            last_movement: null | { date: string; type: string; quantity: string; party?: string } }[];
-  parties: { party: string; kind: "customer" | "supplier"; phone?: string; balance: Money; days_overdue: number;
+  parties: { party: string; kind: "customer" | "supplier"; phone?: string; balance: Money; advance?: Money; days_overdue: number;
              open_invoices: { invoice: string; date: string; due: string; amount: Money; paid: Money;
                               outstanding: Money; days_overdue: number }[] }[];
   dues: Overview["attention"] extends infer A ? (A extends { dues: infer D } ? D : never) | null : never;
@@ -389,18 +390,18 @@ export function saveStatement(name: string, text: string): Promise<{ id: string 
 }
 
 /** `ago`: seconds since it was pressed, when it is finished later. Whatever was added after that stays. */
-const inShop = (at: Where, ago = 0): RequestInit => ({
+const inShop = (at: Where, ago = 0, name?: string): RequestInit => ({
   method: "POST", headers: { "Content-Type": "application/json", Authorization: `Bearer ${at.token}` },
-  body: JSON.stringify({ business_id: at.businessId, ago }),
+  body: JSON.stringify({ business_id: at.businessId, ago, ...(name ? { name } : {}) }),
 });
-export function removeShopStatements(at: Where, ago = 0): Promise<{ removed: number }> {
-  return request("/api/statements/remove", inShop(at, ago));
+export function removeShopStatements(at: Where, ago = 0, name?: string): Promise<{ removed: number }> {
+  return request("/api/statements/remove", inShop(at, ago, name));
 }
 /** The app is being closed: send the removal in a way the browser finishes after the page is gone. */
-export function removeOnLeaving(what: "chat" | "statements", at: Where, ago: number): void {
+export function removeOnLeaving(what: "chat" | "statements", at: Where, ago: number, name?: string): void {
   try {
     void fetch(`${API_URL}${what === "chat" ? "/api/chat/clear" : "/api/statements/remove"}`,
-               { ...inShop(at, ago), keepalive: true }).catch(() => undefined);
+               { ...inShop(at, ago, name), keepalive: true }).catch(() => undefined);
   } catch { /* an old browser: it is finished the next time the app opens */ }
 }
 /** Keep an import's slip in the synced chat (nothing is saved in the book). */

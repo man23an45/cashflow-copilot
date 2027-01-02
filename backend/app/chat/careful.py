@@ -117,6 +117,11 @@ def doubt(book, args: dict[str, Any], original: str, english: str, parties, item
     if action in ("sell_goods", "cash_sale") and re.search(r"^\s*(?:my\s+)?(?:\w+\s+){0,3}?(?:has\s+)?sold\b", _cut_names(english, names, "Qzname"), I) \
             and not re.search(r"^\s*(?:(?:i|we|have|just|today|yesterday|please|also|then|and|record|aaj|maine|humne|only|now|on|\d+|\w*day)\s+)*sold\b", eng if not re.search(r"^\s*Qzname", _cut_names(english, names, "Qzname")) else "x", I):
         return ASK_WHAT
+    if goods:
+        from app.chat.lengths import not_metres
+        it = next((i for i in items if i.name == args["item"]), None)
+        if it is not None and (ask := not_metres(original, it)):
+            return ask
     if goods and (m := UNITS_UNKNOWN.search(original)):
         it = next((i for i in items if i.name == args["item"]), items[0] if items else None)
         if it is not None and m[2].lower() not in it.name.lower():
@@ -175,7 +180,9 @@ def doubt(book, args: dict[str, Any], original: str, english: str, parties, item
         if WHOLE_PERIOD.search(re.sub(r"\btotal\s+(?:cash\s+|upi\s+|counter\s+)?(?:sales?|bikri)\b|\baaj\b|\btoday\w*", " ", said, flags=I)):
             return ASK_PERIOD
     if action == "own_use" and re.search(r"\bghar\s+se\b|\bfrom\s+home\b|\bbrought\b", said, I):
-        return "Did it come from home into the shop? I can't record money or goods you bring in yet." + END
+        if items or re.search(rf"\d\s*{reading.UNIT}\b", said, I):
+            return "Did it come from home into the shop? I can't record goods you bring in from home yet." + END
+        return "Did it come from home into the shop? If it is your own money, say **I put ₹5,000 of my own money into the shop**." + END
     if action == "stock_loss" and re.search(r"\b(?:about|soon|near|expire\s+on|expires|expiring)\b", said, I):
         return "If it hasn't gone bad yet, there's nothing to record. Tell me once it has, for example **3 tins of oil expired**." + END
     if action == "sales_return" and re.search(r"\b(?:one|some|ek|half)\s+(?:is\s+|was\s+)?(?:damaged|broken|kharab)\b", said, I):
@@ -203,7 +210,7 @@ def unused(original: str, names: list[str], extra: str) -> list[str]:
     """Words the app neither knows nor used: shown on the slip, never silently dropped."""
     from app.chat import hinglish
     if not _RULE_WORDS:
-        _RULE_WORDS.update(numbers.PLUS, numbers.HALF, "yday mujhe maine humne hume humko tarikh tareekh budh shukr lot all altogether together apiece pehle pahle din days weeks ago night tarso tarson narso narson parsoo parsu last mon tue tues wed thu thur thurs fri sat sun night morning evening afternoon subah shaam raat dopahar exactly around".split())
+        _RULE_WORDS.update(numbers.PLUS, numbers.HALF, "yday withdrew withdraw added business advance peshgi bayana daale daala daali dukaan dukan apne apna mujhe maine humne hume humko tarikh tareekh budh shukr lot all altogether together apiece pehle pahle din days weeks ago night tarso tarson narso narson parsoo parsu last mon tue tues wed thu thur thurs fri sat sun night morning evening afternoon subah shaam raat dopahar exactly around".split())
         _RULE_WORDS.update(re.findall(r"[a-z]{3,}", " ".join(p.lower() for t in (hinglish.RULES, hinglish.TIDY, hinglish.SAID, hinglish.ENGLISH, hinglish.ORDER) for p, _ in t)))
         _RULE_WORDS.difference_update("cheeni chini sugar atta aata chawal rice dal daal tel oil chai doodh milk maal sabun namak soap salt maida poha ghee besan biscuit biscuits eggs tea".split())
     left = _cut_names(original, names)

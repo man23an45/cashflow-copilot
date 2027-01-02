@@ -213,6 +213,8 @@ class RulesProvider(Provider):
         if book is not None and _SHOP_WORDS.search(q) and not _BANK_WORDS.search(q):
             return Reply(NOT_BANK, calls, confident=False)
         if not cov["loaded"]:
+            if self.tools.store.registers and re.search(r"balance|cash|bank|forecast|next \d+ days|run (?:out|short)", t):
+                return Reply("Your sales file doesn't show a bank balance, so I can't tell your cash or forecast it. Add a bank statement to see that.", calls)
             if book is not None:
                 return Reply(ledger_help(book), calls, confident=False)
             return Reply("Please upload a bank statement CSV first (or try the sample data), "
@@ -304,6 +306,9 @@ class RulesProvider(Provider):
             return Reply(_NOT_HAPPENED[kind], calls, confident=False)
         if reading.numbers_in(q) and not asks._ASKS.search(shield.text) and "?" not in shield.text and not re.search(r"^\s*(?:forecast|next|will|compare|top|biggest)\b", q, re.IGNORECASE):
             from app.chat.careful import NOT_READ
+            from app.chat.ledger_rules import _sort_of
+            if kind == "happened" and len(several := _sort_of(shield.book, q.lower())) > 1 and not w.unknown:      # "6 metres of silk": which one?
+                return Reply(shield.open(f"Which item do you mean: {' or '.join(i.name for i in several[:6])}? Nothing has been recorded yet."), calls, confident=False)
             return Reply(_NOT_HAPPENED[kind] if kind in ("negative", "plan") else NOT_READ, calls, confident=False)
         if w.parties:
             p = w.parties[0]

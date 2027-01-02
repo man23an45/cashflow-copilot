@@ -139,7 +139,7 @@ def build_records(book: ledger.Book | None, store, as_of: date | None = None,
             bal = ledger.party_balance(book, p, as_of)
             total = bal.get("owes_you") or bal.get("you_owe")
             parties.append({"party": p.name, "kind": p.kind, "phone": p.phone,
-                            "balance": total, "open_invoices": bal["open_invoices"],
+                            "balance": total, **({"advance": bal["advance"]} if "advance" in bal else {}), "open_invoices": bal["open_invoices"],
                             "days_overdue": max((r["days_overdue"] for r in bal["open_invoices"]), default=0)})
         out["parties"] = sorted(parties, key=lambda r: (r["kind"], -Decimal(r["balance"]["value"]), r["party"]))
         out["dues"] = _dues(book, as_of)

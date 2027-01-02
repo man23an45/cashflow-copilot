@@ -15,6 +15,24 @@ These are the totals after the last day typed into the live shop. They move with
 | To pay suppliers | ₹89,717.60 |
 | Bank balance (statement to 31 Dec 2026) | ₹2,46,130.60 |
 
+## Fabric shop files tried: 2 Jan 2027
+
+A stock report of 30 fabrics and a month's sales file were added to the live shop on purpose, so Stock there lists 104 items
+and Cash has a second file. The general store's own stock, dues and low items above haven't changed.
+
+| What | Status |
+|---|---|
+| 200 cm counted as 200 metres; thaan, gaj and yards counted as metres; "sold 4m chiffon 700" read as ₹700 a metre | fixed: converts cm, asks for the rest |
+| A shop's own sales file was added to the bank money, doubling totals and the forecast | fixed: kept apart, can be asked about |
+| A stock report's opening stock was used instead of closing; cost, price, supplier and rack were dropped | fixed (the details need migration 0014) |
+| Unreadable and repeated rows weren't named, and repeats counted twice | fixed |
+| "7 metre becha 644 mein" asked each or total; purchases already paid failed in English | fixed: 113 of 113 sales, 24 of 24 purchases, both languages |
+| No way to record a customer's advance, or the owner's own money put in | fixed (own money needs migration 0014) |
+| Codes, "half metre", jorjet and shifon not understood | fixed |
+| Biggest expense, refunds, UPI only, stock value, prices, reorder level, supplier, rack answered wrongly or not at all | fixed |
+| Two items sharing one price ("2 metre satin aur 3 metre net 905") | by choice: asks for one at a time, the split isn't known |
+| Comparing two halves of a month | open |
+
 ## Daily run: 1 Jan 2027, evening
 
 No trading day to log (the first is 2 Jan). Live totals, bank balance, low stock, Today, Insights, Records and Chat read and compared with the

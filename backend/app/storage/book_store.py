@@ -49,7 +49,8 @@ def load_book(cur: psycopg.Cursor, business_id: str) -> ledger.Book:
     q = lambda sql: (cur.execute(sql, (business_id,)), cur.fetchall())[1]  # noqa: E731
     items = [ledger.Item(sku=r["sku"], name=r["name"], unit=r["unit"], unit_note=r["unit_note"],
                          reorder_level=_d(r["reorder_level"]), aliases=r["aliases"],
-                         added_by=r["entry_id"] if r["entry_id"] and r["entry_id"].startswith("E") else "")
+                         added_by=r["entry_id"] if r["entry_id"] and r["entry_id"].startswith("E") else "",
+                         cost=r.get("cost_price"), price=r.get("sell_price"), supplier=r.get("supplier") or "", place=r.get("place") or "")
              for r in q("select * from public.items where business_id = %s order by created_at, sku")]
     parties = [ledger.Party(name=r["name"], kind=r["kind"], phone=r["phone"],
                             added_by=r["entry_id"] if r["entry_id"] and r["entry_id"].startswith("E") else "")
@@ -106,6 +107,13 @@ def _has_upi(cur: psycopg.Cursor) -> bool:
     return bool(cur.fetchone()["ok"])
 
 
+def has_item_details(cur: psycopg.Cursor) -> bool:
+    """Until migration 0014 is run there is nowhere to keep prices, supplier and rack."""
+    cur.execute("select exists (select 1 from information_schema.columns where table_schema = 'public'"
+                " and table_name = 'items' and column_name = 'place') as ok")
+    return bool(cur.fetchone()["ok"])
+
+
 def save_setup(cur: psycopg.Cursor, business_id: str, setup: ledger.BookSetup) -> None:
     """Owner only (RLS). Not a book entry: it changes what the app offers, not any figure."""
     if _has_upi(cur):
@@ -135,11 +143,11 @@ def save_statement(cur: psycopg.Cursor, business_id: str, name: str, text: str) 
     return cur.fetchone()["id"]
 
 
-def remove_statements(cur: psycopg.Cursor, business_id: str, ago: float = 0) -> int:
-    """`ago`: seconds since the owner pressed Remove, when it is finished later; anything added since stays."""
+def remove_statements(cur: psycopg.Cursor, business_id: str, ago: float = 0, name: str | None = None) -> int:
+    """One by its name, or all of them. `ago`: seconds since the owner pressed Remove, when it is finished later; anything added since stays."""
     cur.execute("""update public.statements set removed_at = now()
-                   where business_id = %s and removed_at is null
-                   and created_at <= now() - make_interval(secs => %s)""", (business_id, ago))
+                   where business_id = %s and removed_at is null and (%s::text is null or name = %s)
+                   and created_at <= now() - make_interval(secs => %s)""", (business_id, name, name, ago))
     return cur.rowcount
 
 
@@ -155,12 +163,22 @@ def append_commit(cur: psycopg.Cursor, business_id: str, old: ledger.Book, new: 
                    values (%s, %s, %s, %s, %s, %s, %s, %s)""",
                 (business_id, entry.id, int(entry.id[1:]), entry.action, entry.summary,
                  entry.fingerprint, entry.pending_id, entry.at))
+    if any(a.kind == "owner_in" for a in new.adjustments[len(old.adjustments):]) and not has_item_details(cur):
+        raise ledger.LedgerError("Money you put in needs a small update to the shop's database (migration 0014). Not saved. "
+                                 "Everything else works as before.")
     have = lambda rows, key: {key(r) for r in rows}  # noqa: E731
+    known = have(old.items, lambda r: r.sku)
+    details = len(new.items) > len(old.items) and has_item_details(cur)
     for it in new.items:
-        if it.sku not in have(old.items, lambda r: r.sku):
-            cur.execute("""insert into public.items (business_id, sku, name, unit, unit_note, reorder_level, aliases, entry_id)
-                           values (%s,%s,%s,%s,%s,%s,%s,%s)""",
-                        (business_id, it.sku, it.name, it.unit, it.unit_note, it.reorder_level, it.aliases, entry.id))
+        if it.sku not in known:
+            row = (business_id, it.sku, it.name, it.unit, it.unit_note, it.reorder_level, it.aliases, entry.id)
+            if details:
+                cur.execute("""insert into public.items (business_id, sku, name, unit, unit_note, reorder_level, aliases, entry_id,
+                               cost_price, sell_price, supplier, place) values (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)""",
+                            (*row, it.cost, it.price, it.supplier, it.place))
+            else:
+                cur.execute("""insert into public.items (business_id, sku, name, unit, unit_note, reorder_level, aliases, entry_id)
+                               values (%s,%s,%s,%s,%s,%s,%s,%s)""", row)
     for p in new.parties[len(old.parties):]:      # by position: a cancelled party's name may be used again
         cur.execute("""insert into public.parties (business_id, name, kind, phone, entry_id)
                        values (%s,%s,%s,%s,%s)""", (business_id, p.name, p.kind, p.phone, entry.id))

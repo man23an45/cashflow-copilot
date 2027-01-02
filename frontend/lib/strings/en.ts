@@ -244,6 +244,9 @@ export const en = {
     useSample: "Use a sample statement",
     remove: "Remove statements",
     removed: "Bank statements removed.",
+    advance: (a: string, kind: "customer" | "supplier") => (kind === "customer" ? `Advance with you: ${a}` : `Advance you paid: ${a}`),
+    removeOne: "Remove", removeOneLabel: (n: string) => `Remove ${n}`, removedOne: (n: string) => `${n} removed.`,
+    removeAll: "Remove all statements", salesEntries: (n: number) => `${n} sales file entries`,
     transactions: (n: number) => `${n} transactions`,
     sampleNote: "Sample statement is made up: a Bengaluru agency, Sep–Nov 2026.",
     balance: "Bank balance",
@@ -315,7 +318,7 @@ export const en = {
     undo: "Undo",
   },
   slip: {
-    titles: { receive_goods: "Goods received", sell_goods: "Goods sold", payment_in: "Payment received", payment_out: "Payment made", cash_sale: "Sale paid now", expense: "Expense", add_party: "New customer or supplier", opening_due: "Money owed from before", correction: "Correction", add_item: "New item", import_rows: "Spreadsheet import", sales_return: "Customer return", purchase_return: "Returned to supplier", stock_loss: "Damaged or lost", own_use: "Taken for home" } as Record<string, string>,
+    titles: { receive_goods: "Goods received", sell_goods: "Goods sold", payment_in: "Payment received", payment_out: "Payment made", cash_sale: "Sale paid now", expense: "Expense", add_party: "New customer or supplier", opening_due: "Money owed from before", correction: "Correction", add_item: "New item", import_rows: "Spreadsheet import", sales_return: "Customer return", purchase_return: "Returned to supplier", stock_loss: "Damaged or lost", own_use: "Taken for home", owner_in: "Your own money put in" } as Record<string, string>,
     fallbackTitle: "Entry to save",
     status: { open: "Not saved yet", saving: "Saving…", saved: "Saved", cancelled: "Cancelled", failed: "Not saved",
               waiting: "Waiting for signal", duplicate: "Not saved again" },

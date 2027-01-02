@@ -76,6 +76,77 @@ def _at(p: str) -> str:
     return w[0].lower() + w[1:] if re.match(r"(?:Aaj|Kal|Is|Pichhl)", w) else w
 
 
+# Item facts, the shop's own sales file, advances and the owner's own money (the fabric shop test, 2 Jan 2027).
+_WHATS = {"sales": "Bikri", "money in": "Aaya paisa", "refunds to customers": "Grahakon ko wapsi", "money the owner took out": "Aapne ghar ke liye nikaala",
+          "stock purchases": "Maal ki kharid", "shop expenses": "Dukaan ka kharcha", "advances from customers": "Grahakon ka advance", "your own money put in": "Aapka apna paisa"}
+_BYS = {"cash": "cash se", "UPI": "UPI se", "card": "card se", "bank transfer": "bank transfer se", "cheque": "cheque se"}
+
+
+def _what(w: str) -> str:
+    """"Sales of Velvet to Anita Boutique by UPI" """
+    w, by = re.sub(r" by (cash|UPI|card|bank transfer|cheque)$", "", w), re.search(r" by (cash|UPI|card|bank transfer|cheque)$", w)
+    tail = f" ({_BYS[by[1]]})" if by else ""
+    if m := re.fullmatch(r"[Ss]ales(?: of (?P<i>.+?))?(?: to (?P<p>.+))?", w):
+        who = " ".join(x for x in (f"{m['p']} ko" if m["p"] else "", f"{m['i']} ki" if m["i"] else "") if x)
+        return (f"{who} bikri" if who else "Bikri") + tail
+    return _WHATS.get(w[0].lower() + w[1:], w) + tail
+
+
+FABRIC_RULES: list[tuple[str, Repl]] = [
+    (r"No fabric is below its reorder level right now\. I checked (?P<n>\d+)\.", r"Abhi koi kapda reorder level se neeche nahi hai. Maine \g<n> dekhe."),
+    (r"(?P<n>\d+) fabrics? (?:is|are) below the reorder level:", r"\g<n> kapde reorder level se neeche hain:"),
+    (r"(?P<i>\*\*.+?\*\*): (?P<q>\S+ \S+) in stock\. That's above its reorder level of (?P<r>[\d.,]+), so it isn't running low\.", r"\g<i>: \g<q> stock mein. Ye reorder level \g<r> se upar hai, kam nahi hai."),
+    (r"(?P<i>\*\*.+?\*\*): (?P<q>\S+ \S+) in stock\. That's below its reorder level of (?P<r>[\d.,]+)\.", r"\g<i>: \g<q> stock mein. Ye reorder level \g<r> se neeche hai."),
+    (r"(?P<i>\*\*.+?\*\*): (?P<q>\S+ \S+) in stock\. No reorder level is set for it\.", r"\g<i>: \g<q> stock mein. Iska reorder level set nahi hai."),
+    (rf"Your stock is worth \*\*(?P<a>{A})\*\* at cost, for (?P<n>\d+) items\.(?: (?P<l>\d+) items? ha(?:s|ve) no cost price saved, so (?:it is|they are) not counted\.)?",
+     lambda m: f"Aapke maal ki kharid keemat **{m['a']}** hai, {m['n']} item ki." + (f" {m['l']} item ka kharid daam nahi likha hai, isliye wo nahi gine." if m["l"] else "")),
+    (r"I can't work out what your stock is worth, because no cost prices are saved\. Import your stock report with a \*\*cost price\*\* column \(Records → Stock → Import\) and I can\.",
+     "Maal ki keemat main nahi nikaal sakta, kyunki kharid daam nahi likhe hain. Records → Stock → Import se **cost price** wali stock report daaliye, phir bata dunga."),
+    (rf"(?P<i>\*\*.+?\*\*) costs you \*\*(?P<a>{A})\*\* a (?P<u>\S+), from your stock report\.", r"\g<i> aapko **\g<a>** per \g<u> padta hai, aapki stock report ke hisaab se."),
+    (rf"(?P<i>\*\*.+?\*\*) sells at \*\*(?P<a>{A})\*\* a (?P<u>\S+), from your stock report\.", r"\g<i> ka bikri rate **\g<a>** per \g<u> hai, aapki stock report ke hisaab se."),
+    (rf"(?P<i>\*\*.+?\*\*): you last (?P<w>bought|sold) it at (?P<a>{A}) a (?P<u>\S+), on (?P<d>{D})\.", lambda m: f"{m['i']}: pichhli baar aapne {m['a']} per {m['u']} mein {'kharida' if m['w'] == 'bought' else 'becha'}, {m['d']} ko."),
+    (rf"(?P<i>\*\*.+?\*\*): sells at (?P<a>{A}), costs (?P<b>{A}), so (?P<c>{A}) on each (?P<u>\S+)", r"\g<i>: bikri \g<a>, kharid \g<b>, yaani har \g<u> par \g<c>"),
+    (r"Biggest difference between selling and cost price:", "Bikri aur kharid daam ka sabse bada antar:"),
+    (r"From the prices in your stock report, before rent and other expenses\.", "Aapki stock report ke daam se, kiraya aur doosre kharche nikaale bina."),
+    (r"I can't work that out, because I don't have both a cost price and a selling price\. Import your stock report with both columns and I can\.",
+     "Ye main nahi nikaal sakta, kyunki kharid aur bikri dono daam mere paas nahi hain. Dono column wali stock report import kijiye, phir bata dunga."),
+    (r"(?P<i>\*\*.+?\*\*) is kept at (?P<p>\*\*.+?\*\*)\.", r"\g<i> \g<p> par rakha hai."),
+    (r"(?P<i>\*\*.+?\*\*) comes from (?P<p>\*\*.+?\*\*)\.", r"\g<i> \g<p> se aata hai."),
+    (r"No (?P<w>cost price|selling price|supplier|rack or shelf) is saved for (?P<i>.+)\.", lambda m: f"{m['i']} ka {({'cost price': 'kharid daam', 'selling price': 'bikri daam', 'rack or shelf': 'rack ya shelf'}).get(m['w'], m['w'])} nahi likha hai."),
+    (r"\*\*(?P<q>[\d.,]+ \S+)\*\* of fabric in stock, across (?P<n>\d+):", r"Kul **\g<q>** kapda stock mein hai, \g<n> tarah ka:"),
+    (r"Together: (?P<q>\*\*.+\*\*)", r"Kul milakar: \g<q>"),
+    (r"From your file (?P<f>\*\*.+\*\*)(?: \((?P<o>.+)\))?, kept apart from your book and bank:", lambda m: f"Aapki file {m['f']}" + (f" ({m['o'].replace(' to ', ' se ')})" if m["o"] else "") + " se, jo aapke khate aur bank se alag hai:"),
+    (rf"(?P<w>[A-Z][^:*]*): \*\*(?P<a>{A})\*\* across (?P<n>\d+) entr(?:y|ies)(?P<q>, [\d.]+ metre)?", lambda m: f"{_what(m['w'])}: **{m['a']}**, {m['n']} entry{m['q'] or ''}"),
+    (rf"(?P<w>Sales|Advances from customers|Your own money put in): (?P<a>{A})", lambda m: f"{_what(m['w'])}: {m['a']}"),
+    (rf"Stock purchases are separate: \*\*(?P<a>{A})\*\* across (?P<n>\d+) entries\.", r"Maal ki kharid alag hai: **\g<a>**, \g<n> entry."),
+    (r"No (?P<w>.+) in that period\.", lambda m: f"Us samay mein {_what(m['w']).lower()} nahi hai."),
+    (r"Customers who bought the most, by amount:", "Sabse zyada khareedne wale grahak, rakam se:"),
+    (r"Sold the most, by length:", "Sabse zyada bika, lambai se:"), (r"Sold the most:", "Sabse zyada bika:"),
+    (rf"By money, the most is (?P<i>\*\*.+?\*\*): (?P<a>{A})\.", r"Rakam ke hisaab se sabse aage \g<i>: \g<a>."),
+    (rf"Sales paid by (?P<w>\w+) (?P<p>.+): \*\*(?P<a>{A})\*\*", lambda m: f"{m['w']} se hui bikri, {_at(m['p'])}: **{m['a']}**"),
+    (rf"Your bank statement shows \*\*(?P<a>{A})\*\* coming in by (?P<w>\w+) over the same days, across (?P<n>\d+) entries\. It may hold the same sales, so don't add the two\.",
+     r"Bank statement mein unhi dino \g<w> se **\g<a>** aaya, \g<n> entry. Isme wahi bikri ho sakti hai, isliye dono ko jodiye mat."),
+    (r"No expenses are saved in your book(?P<w> yet| for those days)\.", lambda m: "Aapke khate mein " + ("abhi" if "yet" in m["w"] else "un dino") + " koi kharcha nahi likha hai."),
+    (r"Biggest expenses in your book so far:", "Aapke khate ke sabse bade kharche ab tak:"),
+    (r"Biggest expenses in your book (?P<a>.+) to (?P<b>.+):", r"Aapke khate ke sabse bade kharche, \g<a> se \g<b> tak:"), (r"Biggest expenses:", "Sabse bade kharche:"),
+    (r"Biggest payments in your bank statement:", "Bank statement ke sabse bade bhugtaan:"),
+    (rf"Biggest stock purchase: \*\*(?P<a>{A})\*\*, (?P<i>.+) from (?P<p>.+) on (?P<d>.+)", r"Maal ki sabse badi kharid: **\g<a>**, \g<p> se \g<i>, \g<d> ko"),
+    (r"(?P<i>.+) is counted in (?P<u>\w+)\. (?P<n>\S+ \w+) is about (?P<q>[\d.]+) \w+\. How many \w+ should I write\? Nothing has been recorded yet\.",
+     r"\g<i> \g<u> mein gina jaata hai. \g<n> lagbhag \g<q> \g<u> hota hai. Kitne \g<u> likhun? Abhi kuch darj nahi hua."),
+    (r"A full roll isn't the same length everywhere, so please tell me the (?P<u>\w+)\.", r"Har jagah thaan ki lambai alag hoti hai, isliye kripya \g<u> mein bataiye."),
+    (rf"Your own money put into the shop: (?P<a>{A})", r"Aapka apna paisa dukaan mein: \g<a>"), (r"Put in as: (?P<w>.+)", r"Kaise daala: \g<w>"),
+    (r"This is your own money, so it isn't counted as a sale\.", "Ye aapka apna paisa hai, isliye bikri mein nahi gina jaayega."),
+    (r"Advances not yet used against a bill:", "Advance jo abhi kisi bill mein nahi laga:"), (r"No advance is held (?:for (?P<p>.+) )?right now\.", lambda m: f"{m['p']} ka abhi koi advance nahi hai." if m["p"] else "Abhi koi advance nahi hai."),
+    (rf"(?P<i>\*\*.+?\*\*): (?P<a>{A}), paid by (?P<w>them to you|you to them)", lambda m: f"{m['i']}: {m['a']}, " + ("unhone aapko diya" if m["w"] == "them to you" else "aapne unko diya")),
+    (rf"Your own money put into the shop so far: \*\*(?P<a>{A})\*\*", r"Aapka apna paisa dukaan mein ab tak: **\g<a>**"),
+    (rf"Advance: (?P<a>{A}), taken off their next udhaar sale by itself", r"Advance: \g<a>, unki agli udhaar bikri se apne aap kat jaayega"),
+    (rf"Advance: (?P<a>{A}), taken off (?P<r>.+)", r"Advance: \g<a>, aage ke bill se apne aap kat jaayega"),
+    (r"I can't record goods you bring in from home yet\.", "Ghar se laaye maal ki entry main abhi nahi kar sakta."),
+    (r"Your sales file doesn't show a bank balance, so I can't tell your cash or forecast it\. Add a bank statement to see that\.",
+     "Aapki bikri ki file mein bank balance nahi hai, isliye main cash ya forecast nahi bata sakta. Uske liye bank statement jodiye."),
+]
+
+
 # Questions back to the owner, and what the app says instead of guessing (31 Dec 2026 test round).
 _WHO = {"customer": "grahak", "supplier": "supplier", "customer or supplier": "grahak ya supplier"}
 _GOODS_LINE = rf"(?P<q>{N}) (?P<u>\S+) of (?P<i>.+?)"
@@ -93,7 +164,7 @@ MORE_RULES: list[tuple[str, Repl]] = [
     (r"Did (?P<n>.+) pay on the spot, or is it on credit\?", r"Kya \g<n> ne turant paise diye, ya udhaar hai?"),
     (r"If paid, add \*\*cash\*\* or \*\*UPI\*\*\.", "Paise diye hon to **cash** ya **UPI** jodiye."),
     (r"If it's on credit, tell me the name, for example (?P<x>\*\*.+\*\*)\.", r"Udhaar hai to naam bataiye, jaise \g<x>."),
-    (r"Did it come from home into the shop\?", "Kya ye ghar se dukaan mein aaya?"), (r"I can't record money or goods you bring in yet\.", "Ghar se laaye paise ya maal ki entry main abhi nahi kar sakta."),
+    (r"Did it come from home into the shop\?", "Kya ye ghar se dukaan mein aaya?"), (r"If it is your own money, say (?P<x>\*\*.+\*\*)\.", r"Apna paisa ho to likhiye \g<x>."),
     (r"Did that money come in or go out\?", "Ye paise aaye ya gaye?"), (r"Please say it like (?P<x>\*\*.+?\*\*) or (?P<y>\*\*.+?\*\*)\.", r"Kripya aise likhiye: \g<x> ya \g<y>."),
     (r"Please say it like (?P<x>\*\*[^*]+\*\*)\.", r"Kripya aise likhiye: \g<x>."),
     (r"Did the goods come from (?P<n>.+), or go to them\?", r"Maal \g<n> se aaya, ya unko gaya?"), (r"Please say (?P<x>\*\*.+?\*\*) or (?P<y>\*\*.+?\*\*)\.", r"Kripya likhiye \g<x> ya \g<y>."),
@@ -234,6 +305,8 @@ MORE_RULES: list[tuple[str, Repl]] = [
     (rf"Returned by customers: (?P<a>{A})", r"Grahakon ne wapas kiya: \g<a>"),
     (rf"Sales after returns: \*\*(?P<a>{A})\*\*", r"Wapsi ghatakar bikri: **\g<a>**"),
     (rf"Taken for home, not counted as an expense: (?P<a>{A})", r"Ghar ke liye liya, kharche mein nahi gina: \g<a>"),
+    (r"Money you put in needs a small update to the shop's database \(migration 0014\)\. Not saved\. Everything else works as before\.",
+     "Apna paisa dukaan mein likhne ke liye database mein ek chhota update (migration 0014) chahiye. Save nahi hua. Baaki sab pehle jaisa chalega."),
     (r"Returns, damaged goods and home use need a small update to the shop's database \(migration 0013\)\. Not saved\. Everything else works as before\.",
      "Wapsi, kharab maal aur ghar ke kharche ke liye database mein ek chhota update (migration 0013) chahiye. Save nahi hua. Baaki sab pehle jaisa chalega."),
     (r"Return (?P<e>\S+) is applied to (?P<b>\S+) from (?P<o>\S+)\. Cancel that return first\.",
@@ -468,6 +541,7 @@ RULES: list[tuple[str, Repl]] = [
     (r"That's goods and a balance in one message\. Please tell me one at a time, so each one is saved correctly\. Nothing has been recorded yet\.",
      "Ismein maal bhi hai aur baaki bhi. Kripya ek-ek karke bataiye, taaki sab sahi save ho. Abhi kuch darj nahi hua."),
     (rf"You owe \*\*(?P<n>.+?)\*\* \*\*(?P<a>{A})\*\*:", r"**\g<n>** ko aapko **\g<a>** dene hain:"),
+    (rf"\*\*(?P<n>.+?)\*\* has nothing outstanding\. An advance of \*\*(?P<a>{A})\*\* is still with (?P<w>you|them)\.", lambda m: f"**{m['n']}** ka kuch baaki nahi hai. Unka **{m['a']}** advance abhi aapke paas hai." if m["w"] == "you" else f"**{m['n']}** ka kuch baaki nahi hai. Aapka **{m['a']}** advance abhi unke paas hai."),
     (r"\*\*(?P<n>.+?)\*\* has nothing outstanding\.", r"**\g<n>** ka kuch baaki nahi hai."),
     # ---- the shop's own sales and expenses ----
     (rf"Sold most (?P<p>{_PERIODS}):", lambda m: f"{_in(m['p'])} sabse zyada bika:"),
@@ -764,7 +838,7 @@ ROW_RULES: list[tuple[str, Repl]] = [
     (rf"you owe (?P<a>{A}) → (?P<b>{A})", r"inhe dena \g<a> → \g<b>"),
 ]
 
-_COMPILED = [(re.compile(p), r) for p, r in [*MORE_RULES, *RULES]]
+_COMPILED = [(re.compile(p), r) for p, r in [*FABRIC_RULES, *MORE_RULES, *RULES]]
 _ROW_COMPILED = [(re.compile(p), r) for p, r in ROW_RULES]
 _BULLET = re.compile(r"^(\s*(?:[-•*]\s+|\d+\.\s+)?)(.*?)(\s*)$")
 

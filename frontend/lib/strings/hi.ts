@@ -74,7 +74,7 @@ export const hi = {
       receive_goods: "Maal aaya", sell_goods: "Maal becha", payment_in: "Payment aaya", payment_out: "Payment kiya",
       cash_sale: "Bikri, paise abhi mile", expense: "Kharcha", add_party: "Naya grahak ya supplier",
       opening_due: "Pehle ka baaki", correction: "Sudhaar (correction)", add_item: "Naya item", import_rows: "Spreadsheet import",
-      sales_return: "Grahak ki wapsi", purchase_return: "Supplier ko wapsi", stock_loss: "Nuksaan", own_use: "Ghar ke liye",
+      sales_return: "Grahak ki wapsi", purchase_return: "Supplier ko wapsi", stock_loss: "Nuksaan", own_use: "Ghar ke liye", owner_in: "Apna paisa dukaan mein",
     } as Record<string, string>,
     fallbackTitle: "Save karne wali entry",
     status: { open: "Abhi save nahi hua", saving: "Save ho raha hai…", saved: "Save ho gaya", cancelled: "Cancel kiya", failed: "Save nahi hua",

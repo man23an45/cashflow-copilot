@@ -108,10 +108,10 @@ const recent = (messages: Message[]) => messages.filter((m, i) => i >= messages.
 // A removal whose Undo is still open is noted on this device, so closing the app can't bring back what was removed.
 const MOST_STATEMENTS = 12;                                 // what one question can carry (the server's limit)
 const LEAVING_KEY = "cashflow-copilot:removing:v1";
-type Removal = { what: "chat" | "statements"; shop: string; user: string; at: number; tab: string };
+type Removal = { what: "chat" | "statements"; shop: string; user: string; at: number; tab: string; name?: string };
 const TAB = Math.random().toString(36).slice(2);
 const readRemovals = () => list<Removal>(read<unknown>(LEAVING_KEY, [])).filter((x) => x && typeof x.at === "number" && !!x.shop);
-const sameRemoval = (a: Removal, b: Removal) => a.what === b.what && a.shop === b.shop && a.user === b.user;
+const sameRemoval = (a: Removal, b: Removal) => a.what === b.what && a.shop === b.shop && a.user === b.user && a.name === b.name;
 const noteRemoval = (r: Removal) => write(LEAVING_KEY, [...readRemovals().filter((x) => !sameRemoval(x, r)), r]);
 const forgetRemoval = (r: Removal) => { if (readRemovals().some((x) => sameRemoval(x, r))) write(LEAVING_KEY, readRemovals().filter((x) => !sameRemoval(x, r))); };
 /** Is the tab that pressed it still open? It answers within a moment if so. */
@@ -193,7 +193,7 @@ type Ctx = {
   cancel: (index: number) => void;
   onFiles: (files: FileList | null) => Promise<void>;
   useSample: () => Promise<void>;
-  removeStatements: () => void;
+  removeStatements: (name?: string) => void;      // one by its name, or all of them
   newConversation: () => void;
   resetBook: () => Promise<void>;
   announce: string;
@@ -284,8 +284,8 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
       await r.run();
     }
   }, []);
-  const removeLater = useCallback((key: "chat" | "statements", shop: string, run: () => Promise<unknown>, failed: () => void) => {
-    const note: Removal = { what: key, shop, user: userRef.current, at: Date.now(), tab: TAB };
+  const removeLater = useCallback((key: "chat" | "statements", shop: string, run: () => Promise<unknown>, failed: () => void, name?: string) => {
+    const note: Removal = { what: key, shop, user: userRef.current, at: Date.now(), tab: TAB, ...(name ? { name } : {}) };
     noteRemoval(note);
     // it stays noted until the server has done it: with no signal, it is finished the next time the app opens
     const go = async () => { await run().then(() => forgetRemoval(note)).catch(failed); };
@@ -308,7 +308,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     // the app is closed (or the page reloaded) with an Undo still open: that settles it
     const leaving = () => {
       for (const [key, r] of removals.current) {
-        if (tokenRef.current) removeOnLeaving(key, { token: tokenRef.current, businessId: r.note.shop }, secondsSince(r.note.at));
+        if (tokenRef.current) removeOnLeaving(key, { token: tokenRef.current, businessId: r.note.shop }, secondsSince(r.note.at), r.note.name);
         clearTimeout(r.timer);
         removals.current.delete(key);
         if (undoOf.current === key) { undoOf.current = null; setUndo(null); }
@@ -396,7 +396,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     for (const r of readRemovals().filter((x) => x.shop === shopId && x.user === info.user.id && x.tab !== TAB)) {
       if (secondsSince(r.at) < 15 && await otherTabOpen(r.tab)) continue;
       const at = { token, businessId: shopId };
-      await (r.what === "chat" ? clearChat(at, secondsSince(r.at)) : removeShopStatements(at, secondsSince(r.at)))
+      await (r.what === "chat" ? clearChat(at, secondsSince(r.at)) : removeShopStatements(at, secondsSince(r.at), r.name))
         .then(() => forgetRemoval(r))
         .catch((e) => { if (e instanceof ApiError && !passing(e)) forgetRemoval(r); });      // refused for good: don't ask again
     }
@@ -557,7 +557,7 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
         taken.set(st.name, st.text);
         if (signedRef.current) await saveStatement(st.name, st.text);   // kept with the shop
         setStatements((l) => [...l.filter((x) => x.name !== st.name), st]);
-        added.push(`${st.name}: ${st.imported} transactions added.`);
+        added.push(st.register ? `${st.name}: ${st.imported} entries added as a sales file, kept apart from your bank money.` : `${st.name}: ${st.imported} transactions added.`);
       } catch (e) {
         problems.push(`${file.name}: ${(e as Error).message}`);
       }
@@ -585,15 +585,16 @@ export function WorkspaceProvider({ children }: { children: ReactNode }) {
     setUploading(false);
   }, []);
 
-  const removeStatements = useCallback(() => {
+  const removeStatements = useCallback(async (name?: string) => {
+    await runRemoval("statements");                     // one removed a moment ago settles first, so its Undo can't bring this one back
     const before = statements;
-    setStatements([]);
+    setStatements(name ? before.filter((s) => s.name !== name) : []);
     const at = signedHere();
     const cancel = signedRef.current && at
-      ? removeLater("statements", at.businessId, () => removeShopStatements(at), () => setNotice(t.records.error)) : () => {};
+      ? removeLater("statements", at.businessId, () => removeShopStatements(at, 0, name), () => setNotice(t.records.error), name) : () => {};
     undoOf.current = "statements";
-    setUndo({ message: t.records.removed, undo: () => { cancel(); setStatements(before); } });
-  }, [statements, removeLater]);
+    setUndo({ message: name ? t.records.removedOne(name) : t.records.removed, undo: () => { cancel(); setStatements(before); } });
+  }, [statements, removeLater, runRemoval]);
 
   const newConversation = useCallback(() => {
     const before = messages;

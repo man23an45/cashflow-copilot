@@ -39,6 +39,7 @@ def _fig(m: re.Match | None) -> Decimal | None:
 
 OUT_OF_SCOPE = re.compile(
     r"\b(file|filing|return|itr|deduct\w*|claim|save)\b.{0,30}\b(tax|gst|tds)\b|"
+    r"\b(?:gst|tax|tds)\b.{0,25}\b(?:do\s+(?:i|we)\s+owe|bharna|to\s+pay)\b(?!.*\d)|\b(?:how\s+much|kitna)\s+(?:gst|tax|tds)\b(?!.*\b(?:paid|spent|diya|bhara|did)\b)|"
     r"\b(tax|gst|tds)\b.{0,20}\b(advice|filing|return|rate|slab|rules?|law|planning)\b|"
     r"\b(legal|lawyer|advocate|court|sue|lawsuit|notice|contract|agreement|police)\b|"
     r"\b(should|can|shall|could) (i|we)\b.{0,25}\b(take|get|apply for|borrow)\b.{0,12}\bloans?\b|"
@@ -178,7 +179,7 @@ class _Ask(Exception):
 
 
 _ENTRY_ACTIONS = ("payment_in", "payment_out", "expense", "cash_sale", "sell_goods", "receive_goods", "opening_due",
-                  "sales_return", "purchase_return", "stock_loss", "own_use")
+                  "sales_return", "purchase_return", "stock_loss", "own_use", "owner_in")
 _NOT_HAPPENED = {
     "negative": "You said this hasn't happened, so I haven't made an entry.",
     "plan": "That sounds like something still to come, so I haven't made an entry. Tell me once it's done.",
@@ -344,7 +345,7 @@ def _sort_of(book, t: str) -> list:
     """"How much oil is left?" in a shop with three oils: all three."""
     for w in re.findall(r"[a-z]{3,}", t):
         w = w[:-1] if w.endswith("s") and len(w) > 4 else w
-        if w in ("stock", "left", "much", "many", "pack", "loose", "what", "have", "item", "kg", "how", "the", "are", "available", "remaining", "good"):
+        if w in ("stock", "left", "much", "many", "pack", "loose", "what", "have", "item", "kg", "how", "the", "are", "available", "remaining", "good", "fabric", "cloth", "kapda", "total"):
             continue
         hits = [i for i in book.items if re.search(rf"\b{re.escape(w)}s?\b", i.name.lower())]
         if hits:
@@ -360,7 +361,8 @@ def dues_of(run, name: str, calls: list) -> Reply:
     key = "owes_you" if "owes_you" in out else "you_owe"
     total = out[key]["display"]
     if not out["open_invoices"]:
-        return Reply(f"**{name}** has nothing outstanding.", calls)
+        held = out.get("advance")
+        return Reply(f"**{name}** has nothing outstanding." + (f" An advance of **{held['display']}** is still with {'them' if out.get('kind') == 'supplier' else 'you'}." if held else ""), calls)
     head = (f"**{name}** owes you **{total}**:" if key == "owes_you"
             else f"You owe **{name}** **{total}**:")
     rows = [f"- {r['invoice']} ({date.fromisoformat(r['date']):%d %b}): {r['outstanding']['display']} "
@@ -368,6 +370,35 @@ def dues_of(run, name: str, calls: list) -> Reply:
             + (f" · {r['days_overdue']} day{'' if r['days_overdue'] == 1 else 's'} overdue" if r["days_overdue"] else "")
             for r in out["open_invoices"]]
     return Reply("\n".join([head] + rows), calls)
+
+
+def _only_kind(book, t: str) -> list:
+    hits = _sort_of(book, t)
+    from app.chat.item_facts import SUPPLIER
+    return hits if len(hits) == 1 or SUPPLIER.search(t) else []
+
+
+_ADVANCE = re.compile(r"\b(?:advance|peshgi|bayana)\b", re.IGNORECASE)
+_MINE = re.compile(r"\b(?:own\s+money|my\s+(?:own\s+)?(?:money|pocket|savings)|owner(?:'s)?\s+(?:money|added|put|contribut\w*)|apn[aei]\s+(?:paise|paisa|jeb|taraf|₹|rs|\d)|capital\s+(?:added|introduced)|apne\s+\d)", re.IGNORECASE)
+_INTO = re.compile(r"\b(?:put|added|add|invested|introduced|contribut\w*|brought|daal\w*|dale|lagay\w*|lagaa?ye|jama)\b", re.IGNORECASE)
+
+
+def _ahead(book, question: str, typed: str, parties, unknown, items, asking, when, slip) -> Reply | None:
+    """"Mehta gave 7,500 advance" and "I put 15,000 of my own money into the shop"."""
+    from app.ledger import book as L
+    both = f"{typed} {question}"
+    nums = reading.numbers_in(question)
+    if asking or len(nums) != 1 or items or re.search(r"\b(?:how|what|who|which|kitn[aei]|kya|did|salary|staff|helper)\b", both, re.IGNORECASE):
+        return None
+    method = L.payment_method(both, default="") or None
+    if _ADVANCE.search(both) and (parties or unknown) and not re.search(r"\b(?:nahi|not|no|will|return\w*|wapas|adjust\w*|chahiye|wants?|maang\w*)\b", both, re.IGNORECASE):
+        who = parties[0] if parties else None
+        out = who.kind == "supplier" if who else bool(re.search(r"\b(?:i|we|maine|humne)\b.*\b(?:paid|gave|diya)\b|\bpaid\b.*\bto\b", both, re.IGNORECASE))
+        return slip({"action": "payment_out" if out else "payment_in", "party": who.name if who else unknown, "amount": float(nums[0]),
+                     "advance": True, "date": when, **({"method": method} if method else {})})
+    if _MINE.search(both) and _INTO.search(both) and not parties and not re.search(r"\b(?:sold|sale|bikri|expense|kharch\w*|ghar|home|withdr\w*|took|nikal\w*)\b", both, re.IGNORECASE):
+        return slip({"action": "owner_in", "amount": float(nums[0]), "method": method or "cash", "date": when})
+    return None
 
 
 def _ledger_reply(provider, question: str, original: str, calls: list[dict[str, Any]], shield: Shield) -> Reply | None:
@@ -440,6 +471,21 @@ def _ledger_reply(provider, question: str, original: str, calls: list[dict[str, 
         who = parties[0]
         return Reply((f"**{who.name}**: {who.phone}, as saved in your book." if who.phone else f"No phone number is saved for **{who.name}**.")
                      + " I only know what you've added yourself: a name and a phone number, never an address.", calls)
+
+    if not HYPOTHETICAL.search(question):
+        from app.chat import item_facts
+        if (done := item_facts.reply(book, f"{typed}" if typed == question else f"{typed} {question}", items or _only_kind(book, t), run, calls)):
+            return done
+    if re.search(r"\b(?:advance|peshgi|bayana)\b", typed, re.IGNORECASE) and (asking or re.search(r"\b(?:list|show|dikhao|batao|kitn[aei]|kis\w*)\b", typed, re.IGNORECASE)) and not reading.numbers_in(question):
+        rows = [r for r in run("get_advances", {})["advances"] if not parties or r["party"] in {shield.open(p.name) for p in parties} | {p.name for p in parties}]
+        if not rows:
+            return Reply("No advance is held " + (f"for {' and '.join(p.name for p in parties)} " if parties else "") + "right now.", calls)
+        return Reply("\n".join(["Advances not yet used against a bill:", *[f"- **{r['party']}**: {r['amount']['display']}, {'paid by them to you' if r['kind'] == 'customer' else 'paid by you to them'}" for r in rows]]), calls)
+    if _MINE.search(typed) and _INTO.search(typed) and not reading.numbers_in(question) and re.search(r"\b(?:how\s+much|kitn[aei])\b", typed, re.IGNORECASE):
+        return Reply(f"Your own money put into the shop so far: **{run('get_advances', {})['owner_put_in']['display']}**\nFrom entries saved in your book.", calls)
+    # ---- money before there is a bill for it, and the owner's own money ------------------------
+    if (done := _ahead(book, question, typed, parties, unknown, items, asking, when, _slip)):
+        return done
 
     # ---- how much in December, on 22 Dec, in the last 30 days -------------------------------
     if not HYPOTHETICAL.search(question):
@@ -775,6 +821,10 @@ def _ledger_reply(provider, question: str, original: str, calls: list[dict[str, 
                 others = []                                # "1 carton and 5 packets": the 5 is not a price
             if len(others) == 1 and (Decimal(qty) == 1 or (money == others[0] and is_sale and method_said)):
                 total = others[0]
+            elif len(others) == 1 and is_sale and items:    # the price on record says which it is; the slip shows both sums
+                from app.chat.item_facts import each_or_total
+                meant = each_or_total(book, (after or items)[0], Decimal(qty), others[0])
+                total, rate = (others[0], None) if meant == "total" else (None, others[0]) if meant == "each" else (None, None)
         num = lambda v: float(v) if v is not None else None  # noqa: E731
         part_paid = rate is not None and bool(reading.leftover_numbers(question, [Decimal(qty), rate, Decimal(qty) * rate]))
         if is_sale and items and not on_credit and not part_paid and (
@@ -906,7 +956,10 @@ def _ledger_reply(provider, question: str, original: str, calls: list[dict[str, 
         return Reply("\n\n".join(lines), calls)
     if not items and (kinds := _sort_of(book, t)) and re.search(r"\bstock\b|\bleft\b|remaining|how (much|many)|available|in hand|do (i|we) have", t) and not re.search(r"\b(sold|sell|bought|owe|spent|paid)\b", t):
         rows = [run("get_stock", {"item": i.name}) for i in kinds[:8]]
-        return Reply("\n".join(["Current stock:", *[f"- {r['item']}: {r['quantity']} {r['unit']}{' ⚠ low' if r['below_reorder_level'] else ''}" for r in rows]]), calls)
+        together = ""
+        if re.search(r"\b(?:total|altogether|in all|kul|sab)\b", t) and len({r["unit"] for r in rows}) == 1 and len(rows) == len(kinds) > 1:
+            together = f"\nTogether: **{L._num(sum((Decimal(r['quantity']) for r in rows), Decimal(0)))} {rows[0]['unit']}**"
+        return Reply("\n".join(["Current stock:", *[f"- {r['item']}: {r['quantity']} {r['unit']}{' ⚠ low' if r['below_reorder_level'] else ''}" for r in rows]]) + together, calls)
     if not book.items and re.search(r"\bstock\b|\binventory\b", t):
         return Reply(ledger_help(book), calls, confident=False)
     if re.search(r"\bwhat stock\b|\b(all|full|current|whole|total) stock\b|stock (list|position|report|summary)|\binventory\b|"

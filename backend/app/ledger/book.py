@@ -45,6 +45,11 @@ class Item(BaseModel):
     reorder_level: Num
     aliases: list[str] = Field(default_factory=list)
     added_by: str = ""                # entry that added this item from the chat ("" = set up with the book)
+    # what the shop's own stock report says about it, when it says so (never worked out by the app)
+    cost: Num | None = None           # what one costs the shop
+    price: Num | None = None          # what one is sold for
+    supplier: str = ""
+    place: str = ""                   # rack or shelf
 
 
 class Party(BaseModel):
@@ -113,7 +118,7 @@ class Expense(BaseModel):
     note: str = ""
 
 
-ADJUSTMENTS = ("sales_return", "purchase_return", "stock_loss", "own_use")
+ADJUSTMENTS = ("sales_return", "purchase_return", "stock_loss", "own_use", "owner_in")
 
 
 class Adjustment(BaseModel):
@@ -121,10 +126,11 @@ class Adjustment(BaseModel):
     sales_return     a customer brought goods back (stock up unless damaged; dues down, or money given back)
     purchase_return  goods sent back to a supplier (stock down; what you owe down, or money received back)
     stock_loss       damaged, expired or lost goods (stock down, no money)
-    own_use          goods or money the owner took for home (never an expense or a sale)"""
+    own_use          goods or money the owner took for home (never an expense or a sale)
+    owner_in         the owner's own money put into the shop (never a sale)"""
     id: str
     date: date
-    kind: Literal["sales_return", "purchase_return", "stock_loss", "own_use"]
+    kind: Literal["sales_return", "purchase_return", "stock_loss", "own_use", "owner_in"]
     sku: str = ""
     qty: Num | None = None
     restock: bool = True              # sales_return only: False when the goods came back damaged
@@ -212,6 +218,7 @@ class Book(BaseModel):
     adjustments: list[Adjustment] = Field(default_factory=list)
     reversals: list[Reversal] = Field(default_factory=list)
     log: list[LogEntry] = Field(default_factory=list)
+    _ahead: Any = PrivateAttr(default=None)               # see _advances(): never saved, never sent
     _seen: Any = PrivateAttr(default=None)                # see _index(): never saved, never sent
 
     @model_validator(mode="after")
@@ -229,7 +236,7 @@ class Pending(BaseModel):
     id: str
     action: Literal["receive_goods", "sell_goods", "payment_in", "payment_out", "cash_sale", "expense",
                     "add_party", "opening_due", "correction", "add_item", "import_rows",
-                    "sales_return", "purchase_return", "stock_loss", "own_use"]
+                    "sales_return", "purchase_return", "stock_loss", "own_use", "owner_in"]
     summary: str                      # what the user sees before confirming
     lines: list[str]                  # the summary as bullet lines
     data: dict                        # exactly what will be saved
@@ -252,7 +259,7 @@ def _num(x: Decimal) -> str:
 
 def _many(q: Decimal, unit: str) -> str:
     """'1 bag', '2 bags', '3 kg'."""
-    one = next((k for k, v in UNIT_PLURALS.items() if v == unit and len(k) < len(v)), None)
+    one = None if UNIT_PLURALS.get(unit) == unit else next((k for k, v in UNIT_PLURALS.items() if v == unit and len(k) < len(v)), None)
     if one is None and re.fullmatch(r"(?:cup|tube|tub|sachet|bar|strip|can|crate|pair|plate|tablet|pad|book|pen)s", unit):
         one = unit[:-1]
     return f"{_num(q)} {one if one and q == 1 else unit}"
@@ -513,12 +520,42 @@ def low_stock(book: Book) -> list[dict]:
 
 def usual_supplier(book: Book, sku: str) -> str:
     ms = [m for m in book.movements if m.sku == sku and m.type == "received" and m.party]
-    return max(ms, key=lambda m: m.date).party if ms else ""
+    return max(ms, key=lambda m: m.date).party if ms else next((i.supplier for i in book.items if i.sku == sku), "")
+
+
+def _advances(book: Book) -> tuple[dict[tuple[str, str], Decimal], dict[str, Decimal]]:
+    """Money taken (or given) before there was a bill for it. It settles that person's later bills by itself, oldest first:
+    (what is still held for each party, how much of each bill it has covered). Worked out, never written down twice."""
+    key = (len(book.payments), len(book.invoices), len(book.adjustments), id(book.payments), id(book.invoices))
+    if book._ahead is None or book._ahead[0] != key:
+        held: dict[tuple[str, str], Decimal] = {}
+        for p in book.payments:
+            extra = p.amount - sum((a.amount for a in p.allocations), Decimal("0"))
+            if extra > 0:
+                k = ("sale" if p.direction == "in" else "purchase", p.party)
+                held[k] = held.get(k, Decimal("0")) + extra
+        cover: dict[str, Decimal] = {}
+        for inv in sorted(book.invoices, key=lambda i: (i.date, i.id)) if held else []:
+            k = (inv.kind, inv.party)
+            if held.get(k, 0) > 0:
+                left = inv.amount - returned_on(book, inv.id) - _allocated(book, inv.id)
+                take = min(held[k], max(left, Decimal("0")))
+                if take > 0:
+                    cover[inv.id], held[k] = take, held[k] - take
+        book._ahead = (key, held, cover)
+    return book._ahead[1], book._ahead[2]
+
+
+def advance_held(book: Book, p: Party) -> Decimal:
+    return _advances(book)[0].get(("sale" if p.kind == "customer" else "purchase", p.name), Decimal("0"))
+
+
+def _allocated(book: Book, invoice_id: str) -> Decimal:
+    return sum((a.amount for p in book.payments for a in p.allocations if a.invoice == invoice_id), Decimal("0"))
 
 
 def paid_on(book: Book, invoice_id: str) -> Decimal:
-    return sum((a.amount for p in book.payments for a in p.allocations if a.invoice == invoice_id),
-               Decimal("0"))
+    return _allocated(book, invoice_id) + _advances(book)[1].get(invoice_id, Decimal("0"))
 
 
 def returned_on(book: Book, invoice_id: str) -> Decimal:
@@ -554,6 +591,7 @@ def party_balance(book: Book, party: Party, as_of: date | None = None) -> dict:
     total = sum((Decimal(r["outstanding"]["value"]) for r in rows), Decimal("0"))
     return {"party": party.name, "kind": party.kind,
             "owes_you" if party.kind == "customer" else "you_owe": _money(total),
+            **({"advance": _money(a)} if (a := advance_held(book, party)) > 0 else {}),
             "open_invoices": rows}
 
 
@@ -657,8 +695,8 @@ def _pending(action: str, lines: list[str], data: dict, headline: str | None = N
 
 
 _SAME_UNIT = {"packet": "pack", "pkt": "pack", "ctn": "carton", "btl": "bottle", "ltr": "litre", "liter": "litre", "kilo": "kg",
-              "kilogram": "kg", "pc": "piece", "no": "piece", "darjan": "dozen", "gram": "g", "gm": "g", "boxe": "box", "pouche": "pouch"}
-_HOLDS_MANY = {"tray", "dozen", "carton", "case", "crate", "kg", "litre"}
+              "kilogram": "kg", "pc": "piece", "no": "piece", "darjan": "dozen", "meter": "metre", "mtr": "metre", "m": "metre", "gram": "g", "gm": "g", "boxe": "box", "pouche": "pouch"}
+_HOLDS_MANY = {"tray", "dozen", "carton", "case", "crate", "kg", "litre", "metre"}
 
 
 def _one_unit(u: str) -> str:
@@ -829,20 +867,24 @@ def _allocate(book: Book, party: Party, amount: Decimal, invoice: str | None) ->
 
 
 def prepare_payment(book: Book, party: str, amount, direction: str, invoice: str | None = None,
-                    on: str | date | None = None, method: str | None = None) -> Pending:
+                    on: str | date | None = None, method: str | None = None, advance: bool = False) -> Pending:
+    """`advance`: the owner said so. Anything above what is due is then kept for the next bill."""
     kind = "customer" if direction == "in" else "supplier"
     p = find_party(book, party, kind)
     a = _amount(amount)
     day = _on(on)
-    allocs = _allocate(book, p, a, invoice)
+    due = _owed(book, p)
+    allocs = ([] if due <= 0 else _allocate(book, p, min(a, due), None)) if advance and not invoice else _allocate(book, p, a, invoice)
     before = sum((outstanding(book, i) for i in book.invoices
                   if i.party == p.name and i.kind == ("sale" if kind == "customer" else "purchase")),
                  Decimal("0"))
     verb = "Payment received from" if direction == "in" else "Payment made to"
     lines = [f"{verb} {p.name}: {inr(a)}", f"Date: {day:%d %b %Y}",
-             "Applied to: " + ", ".join(f"{x['invoice']} ({inr(Decimal(x['amount']))})" for x in allocs),
-             f"{'They owe you' if kind == 'customer' else 'You owe them'} after saving: "
-             f"{inr(before)} → {inr(before - a)}"]
+             *(["Applied to: " + ", ".join(f"{x['invoice']} ({inr(Decimal(x['amount']))})" for x in allocs)] if allocs else []),
+             *([f"{'They owe you' if kind == 'customer' else 'You owe them'} after saving: "
+                f"{inr(before)} → {inr(before - sum(Decimal(x['amount']) for x in allocs))}"] if allocs else [])]
+    if (extra := a - sum((Decimal(x["amount"]) for x in allocs), Decimal("0"))) > 0:
+        lines.append(f"Advance: {inr(extra)}, taken off {'their next udhaar sale' if kind == 'customer' else 'their next bill'} by itself")
     data = {"party": p.name, "amount": str(a), "allocations": allocs, "date": day.isoformat()}
     if method:                                    # only when the owner said how it was paid
         m = _method(method)
@@ -862,6 +904,7 @@ EXPENSE_CATEGORIES: list[tuple[str, str]] = [
     (r"packing|packaging|polythene|carry ?bags?|\bthaili|stationery|register|bill book|\bjhadu\b|\bpocha\b|\bbroom", "Shop supplies & packing"),
     (r"repair|maintenance|mistri|plumber|electrician|\bfix|\bcleaning\b|\bsafai\b", "Repairs & maintenance"),
     (r"\btea\b|\bchai\b|snacks?|\bfood\b|lunch|nashta|khana", "Tea, food & staff"),
+    (r"marketing|advert\w*|\bads?\b|pamphlets?|banners?|promotion|visiting cards?|hoarding", "Marketing & ads"),
     (r"\bphone\b|mobile (bill|recharge)|recharge|internet|broadband|wifi|data pack", "Phone & internet"),
     (r"bank charges?|\bcharges\b|\bfees?\b|commission", "Bank charges & fees"),
     (r"\bgst\b|\btax\b|licen[cs]e|municipal|trade licen", "Taxes, licences & fees"),
@@ -1136,7 +1179,8 @@ def goods_received(book: Book, sku: str = "", party: str = "", start: date | Non
             "received": [{"item": names[k].name, "unit": names[k].unit, "quantity": _num(v)} for k, v in sorted(by.items(), key=lambda kv: -kv[1]) if k in names]}
 
 
-ADJUSTED = {"sales_return": "Returned by customers", "purchase_return": "Sent back to suppliers", "stock_loss": "Damaged or lost", "own_use": "Taken for home"}
+ADJUSTED = {"sales_return": "Returned by customers", "purchase_return": "Sent back to suppliers", "stock_loss": "Damaged or lost", "own_use": "Taken for home",
+            "owner_in": "Your own money put into the shop"}
 
 
 def adjustments_in(book: Book, kind: str, sku: str = "", party: str = "", start: date | None = None, end: date | None = None,
@@ -1354,7 +1398,8 @@ UNIT_PLURALS = {"carton": "cartons", "bag": "bags", "tin": "tins", "pack": "pack
                 "box": "boxes", "case": "cases", "sack": "sacks", "kg": "kg", "kgs": "kg", "kilo": "kg",
                 "kilogram": "kg", "litre": "litres", "liter": "litres", "ltr": "litres", "unit": "units",
                 "piece": "pieces", "pcs": "pieces", "nos": "pieces", "bottle": "bottles", "dozen": "dozen",
-                "jar": "jars", "pouch": "pouches", "bundle": "bundles", "roll": "rolls", "tray": "trays"}
+                "jar": "jars", "pouch": "pouches", "bundle": "bundles", "roll": "rolls", "tray": "trays",
+                "metre": "metre", "meter": "metre", "mtr": "metre", "m": "metre"}
 
 
 def _unit(u: str) -> str:
@@ -1404,7 +1449,7 @@ def prepare_add_item(book: Book, name: str, unit: str, qty=0, reorder=0, unit_no
 
 
 def prepare_import(book: Book, kind: str, rows: list[dict], filename: str = "",
-                   updates: list[dict] | None = None, move: bool = False) -> Pending:
+                   updates: list[dict] | None = None, move: bool = False, notes: list[str] | None = None) -> Pending:
     """One slip for all the new rows from a checked spreadsheet (app/importers/sheet.py).
     `updates`: balance changes for parties already in the book (only when the other app is the book).
     `move`: the one-time move of old balances from the shop's other app."""
@@ -1446,6 +1491,7 @@ def prepare_import(book: Book, kind: str, rows: list[dict], filename: str = "",
                          f"{inr(Decimal(u['before']))} → {inr(Decimal(u['after']))}")
         if len(updates) > 8:
             lines.append(f"…and {len(updates) - 8} more, all shown in the preview.")
+    lines += notes or []
     lines.append("You can undo the whole import later as one correction.")
     what = "items" if kind == "items" else "customers and suppliers"
     src = SOFTWARE.get(book.setup.software, "") if book.setup.software not in ("none", "other") else ""
@@ -1599,6 +1645,16 @@ def prepare_loss(book: Book, item: str, qty, unit: str | None = None, reason: st
                     headline=f"{_many(q, it.unit)} of {it.name} {why.lower()}")
 
 
+def prepare_owner_in(book: Book, amount=None, method: str | None = "cash", on: str | date | None = None) -> Pending:
+    """The owner's own money put into the shop."""
+    if amount in (None, ""):
+        raise LedgerError("How much did you put in? Please give the amount in rupees.")
+    a, day, m = _amount(amount), _on(on), _method(method)
+    return _pending("owner_in", [f"Your own money put into the shop: {inr(a)}", f"Date: {day:%d %b %Y}", f"Put in as: {METHOD_WORD[m]}",
+                                 "This is your own money, so it isn't counted as a sale."],
+                    {"amount": str(a), "method": m, "date": day.isoformat()}, headline=f"{inr(a)} of your own money put into the shop ({METHOD_WORD[m]})")
+
+
 def prepare_own_use(book: Book, item: str = "", qty=None, unit: str | None = None, amount=None,
                     method: str | None = "cash", on: str | date | None = None) -> Pending:
     """Goods from the shop, or money from the counter or bank, that the owner took for home."""
@@ -1740,7 +1796,10 @@ def commit(book: Book, pending: Pending, now: datetime | None = None, again: str
             if d["kind"] == "items":
                 sku = _sku(new, r["name"])
                 new.items.append(Item(sku=sku, name=r["name"], unit=r["unit"], unit_note=r.get("unit_note", ""),
-                                      reorder_level=Decimal(r["reorder"]), added_by=entry_id))
+                                      reorder_level=Decimal(r["reorder"]), added_by=entry_id,
+                                      aliases=[c] if (c := r.get("code", "")) and not any(c.lower() in (x.name.lower(), x.sku.lower(), *map(str.lower, x.aliases)) for x in new.items) else [],
+                                      cost=Decimal(r["cost"]) if r.get("cost") else None, price=Decimal(r["price"]) if r.get("price") else None,
+                                      supplier=r.get("supplier", ""), place=r.get("place", "")))
                 if Decimal(r["qty"]) > 0:
                     new.movements.append(Movement(id=f"OPEN{i}-{entry_id}", date=day, type="opening", sku=sku,
                                                   qty=Decimal(r["qty"]), note="Stock in hand (spreadsheet import)"))

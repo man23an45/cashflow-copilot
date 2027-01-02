@@ -20,6 +20,7 @@ class Transaction:
     reference: str = ""
     source: str = ""
     category: str = "Uncategorised"
+    detail: dict | None = None       # a row of the shop's own sales record: kind, item, qty, party, how it was paid
     account: int = 0                 # statements of one bank account share a number (app/store.py)
     direction: str = field(init=False)
 
@@ -33,3 +34,4 @@ class ImportResult:
     columns: dict[str, str]          # role -> header found in the file
     skipped_rows: int = 0
     warnings: list[str] = field(default_factory=list)
+    register: bool = False           # the shop's own record of sales and expenses, not a bank's
