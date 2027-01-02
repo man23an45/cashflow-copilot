@@ -1797,7 +1797,7 @@ def commit(book: Book, pending: Pending, now: datetime | None = None, again: str
                 sku = _sku(new, r["name"])
                 new.items.append(Item(sku=sku, name=r["name"], unit=r["unit"], unit_note=r.get("unit_note", ""),
                                       reorder_level=Decimal(r["reorder"]), added_by=entry_id,
-                                      aliases=[c] if (c := r.get("code", "")) and not any(c.lower() in (x.name.lower(), x.sku.lower(), *map(str.lower, x.aliases)) for x in new.items) else [],
+                                      aliases=[c] if (c := r.get("code", "")) and not any(c.lower() in (x.name.lower(), x.sku.lower(), *map(str.lower, x.aliases)) for x in [*view.items, *(n for n in new.items if n.added_by == entry_id)]) else [],
                                       cost=Decimal(r["cost"]) if r.get("cost") else None, price=Decimal(r["price"]) if r.get("price") else None,
                                       supplier=r.get("supplier", ""), place=r.get("place", "")))
                 if Decimal(r["qty"]) > 0:

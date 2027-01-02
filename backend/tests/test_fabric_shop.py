@@ -234,3 +234,10 @@ def test_an_advance_can_be_asked_about(client, shop):
     assert "₹15,000.00" in ask(client, book, "How much of my own money did I put in?")["reply"]
     row = next(p for p in client.post("/api/records", json={"book": book}).json()["parties"] if p["party"] == "Anita Boutique")
     assert row["advance"]["display"] == "₹7,500.00"
+
+
+def test_codes_survive_undoing_an_import_and_doing_it_again(client, shop):
+    book = confirm(client, shop, slip(client, shop, "Cancel E0001"))
+    r = client.post("/api/import/preview", json={"filename": "stock.csv", "content_b64": base64.b64encode(STOCK.encode()).decode(), "book": book}).json()
+    book = confirm(client, book, r["pending"])
+    assert "Mango Lawn" in ask(client, book, "CL001 kitna hai")["reply"]
