@@ -1,0 +1,215 @@
+{
+ "date": "2027-01-02",
+ "typed_on": "2027-01-02",
+ "live": "no",
+ "kind": "delivery vans",
+ "seed": 249077407066416,
+ "monthly": [],
+ "wording": [
+  "Sold {q} {u} of {i} for {t} by {m}{en}",
+  "Paid {t} to {w} by UPI{en}",
+  "{w} ne {q} {u} {i} bheja {p} ke hisaab se{hi}",
+  "New customer {w}",
+  "Add item {i}, {u}, {q} in stock, reorder at {r}",
+  "{w} delivered {q} {u} of {i} at {p} each{en}",
+  "Sold {q} {u} of {i} for {m} at {p} each{en}",
+  "Sold ₹{t} {m}{en}",
+  "{w} se {q} {u} {i} kharida {p} wala{hi}",
+  "{w} ko {t} diye UPI se{hi}",
+  "{m} mein {t} ki sale hui{hi}",
+  "{q} {u} {i} becha {m} mein {p} wala{hi}",
+  "Sold {q} {u} {i} at {p} each, paid by {m}{en}",
+  "{q} {u} {i} aaya {w} se {p} ke hisaab se{hi}",
+  "a cheque that bounced/0",
+  "a what-if/2",
+  "more than they owe/2",
+  "a day that doesn't exist/0"
+ ],
+ "messages": [
+  {
+   "say": "Should I give D'Souza Bakery 2 packs of Papad 200 g on credit?",
+   "lang": "hinglish",
+   "expect": {
+    "refuse": true,
+    "why": "a what-if"
+   }
+  },
+  {
+   "say": "Sold 5.5 kg of Wheat atta loose for 209 by cash",
+   "lang": "en",
+   "expect": {
+    "action": "cash_sale",
+    "item": "Wheat atta loose",
+    "qty": "5.5",
+    "amount": "209",
+    "method": "cash",
+    "date": "today"
+   }
+  },
+  {
+   "say": "Paid 450 to Raj Stationery & Novelties by UPI",
+   "lang": "en",
+   "expect": {
+    "action": "payment_out",
+    "party": "Raj Stationery & Novelties",
+    "amount": "450",
+    "date": "today"
+   }
+  },
+  {
+   "say": "Mahavir Wholesale ne 48 packs Sugar 1 kg pack bheja 58 ke hisaab se",
+   "lang": "hinglish",
+   "expect": {
+    "action": "receive_goods",
+    "item": "Sugar 1 kg pack",
+    "qty": "48",
+    "party": "Mahavir Wholesale",
+    "amount": "2784",
+    "date": "today"
+   }
+  },
+  {
+   "say": "New customer Lata Tea Stall",
+   "lang": "en",
+   "expect": {
+    "action": "add_party",
+    "party": "Lata Tea Stall"
+   }
+  },
+  {
+   "say": "Add item Honey 250 g, bottles, 12 in stock, reorder at 7",
+   "lang": "en",
+   "expect": {
+    "action": "add_item",
+    "item": "Honey 250 g",
+    "qty": "12"
+   }
+  },
+  {
+   "say": "Received ₹11775 from D'Souza Bakery",
+   "lang": "en",
+   "expect": {
+    "refuse": true,
+    "why": "more than they owe"
+   }
+  },
+  {
+   "say": "Om Pooja Bhandar delivered 60 boxes of Camphor (kapoor) 50 g at 62 each",
+   "lang": "en",
+   "expect": {
+    "action": "receive_goods",
+    "item": "Camphor (kapoor) 50 g",
+    "qty": "60",
+    "party": "Om Pooja Bhandar",
+    "amount": "3720",
+    "date": "today"
+   }
+  },
+  {
+   "say": "Sold 5 packs of Tea powder 250 g for upi at 125 each",
+   "lang": "en",
+   "expect": {
+    "action": "cash_sale",
+    "item": "Tea powder 250 g",
+    "qty": "5",
+    "amount": "625",
+    "method": "upi",
+    "date": "today"
+   }
+  },
+  {
+   "say": "Sold ₹2505 upi",
+   "lang": "en",
+   "expect": {
+    "action": "cash_sale",
+    "amount": "2505",
+    "method": "upi",
+    "date": "today"
+   }
+  },
+  {
+   "say": "City FMCG Distributors se 30 packs Baby diapers (M) kharida 118 wala",
+   "lang": "hinglish",
+   "expect": {
+    "action": "receive_goods",
+    "item": "Baby diapers (M)",
+    "qty": "30",
+    "party": "City FMCG Distributors",
+    "amount": "3540",
+    "date": "today"
+   }
+  },
+  {
+   "say": "Annapurna Masala Co ko 2100 diye UPI se",
+   "lang": "hinglish",
+   "expect": {
+    "action": "payment_out",
+    "party": "Annapurna Masala Co",
+    "amount": "2100",
+    "date": "today"
+   }
+  },
+  {
+   "say": "cash mein 3666 ki sale hui",
+   "lang": "hinglish",
+   "expect": {
+    "action": "cash_sale",
+    "amount": "3666",
+    "method": "cash",
+    "date": "today"
+   }
+  },
+  {
+   "say": "D'Souza Bakery paid 2 on 30 Feb",
+   "lang": "en",
+   "expect": {
+    "refuse": true,
+    "why": "a day that doesn't exist"
+   }
+  },
+  {
+   "say": "18 pieces Shampoo sachet becha upi mein 1 wala",
+   "lang": "hinglish",
+   "expect": {
+    "action": "cash_sale",
+    "item": "Shampoo sachet",
+    "qty": "18",
+    "amount": "18",
+    "method": "upi",
+    "date": "today"
+   }
+  },
+  {
+   "say": "sold 1 box mosquito coil at 38 each, paid by cash",
+   "lang": "en",
+   "expect": {
+    "action": "cash_sale",
+    "item": "Mosquito coil",
+    "qty": "1",
+    "amount": "38",
+    "method": "cash",
+    "date": "today"
+   }
+  },
+  {
+   "say": "D'Souza Bakery ka 5100 ka cheque bounce ho gaya",
+   "lang": "hinglish",
+   "expect": {
+    "refuse": true,
+    "why": "a cheque that bounced"
+   }
+  },
+  {
+   "say": "6 kg Maida aaya Mahavir Wholesale se 38 ke hisaab se",
+   "lang": "hinglish",
+   "expect": {
+    "action": "receive_goods",
+    "item": "Maida",
+    "qty": "6",
+    "party": "Mahavir Wholesale",
+    "amount": "228",
+    "date": "today"
+   }
+  }
+ ]
+}
